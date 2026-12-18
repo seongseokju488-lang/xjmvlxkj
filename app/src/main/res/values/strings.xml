@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">왕좌의 무게</string>
+    <string name="app_subtitle">절대군주 시뮬레이터</string>
+    <string name="btn_start_reign">통치 시작하기</string>
+    <string name="btn_continue_reign">통치 이어하기</string>
+    <string name="btn_next_month">다음 달로 진행</string>
+    <string name="tab_court">어전 회의</string>
+    <string name="tab_officials">관료 인사</string>
+    <string name="tab_estate">영지 건설</string>
+    <string name="tab_finance">세무·법률</string>
+    <string name="tab_military">군사·외교</string>
+    <string name="tab_chronicle">왕실 연대기</string>
+</resources>

@@ -1,0 +1,6 @@
+{
+  "name": "왕좌의 무게",
+  "description": "중세 왕권 통치, 3D 영지 건설·영토 확장 및 초정밀 전술 전쟁 시뮬레이터",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
