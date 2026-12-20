@@ -1,0 +1,1941 @@
+package com.example.anno3d
+
+import android.content.res.Resources
+import android.graphics.Bitmap
+import android.opengl.GLES20
+import android.opengl.GLUtils
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * Lightweight 16-bit indexed 3D mesh chunk (keeps vertex indices < 32,767 for compact GPU buffers).
+ */
+class IndexedTerrainChunk(
+    val verts: FloatArray,
+    val indices: ShortArray
+)
+
+/**
+ * Prepared CPU-side geometry & PBR textures for the 10,000x expanded multi-continent world.
+ * Built asynchronously off the UI thread without blocking or altering the locked Anno 1800 village.
+ */
+class WorldExpansionData(
+    val indexedChunks: List<IndexedTerrainChunk>,
+    val propsChunks: List<IndexedTerrainChunk>,
+    val settlementChunks: List<WorldMatChunk>,
+    val shadowVerts: FloatArray,
+    val oceanVerts: FloatArray,
+    val bathyBitmap: Bitmap,
+    val atlasBitmap: Bitmap,
+    val pbrBitmaps: WorldPbrBitmaps
+)
+
+/**
+ * High-Precision PBR 3D World Expansion Renderer (14,400 x 12,400 = 10,000x area).
+ *
+ * Calibrated mathematically 1:1 with the locked Anno 1800 village (`MAIN_FS`, `AnnoVillageTextures`,
+ * and `AnnoVillageBuilder`): exact gamma-2.0 ground albedo + closeFade micro-detail curve, exact
+ * botanical leaf `(tex * tex) * vColor` foliage shader on GL_TEXTURE6..7, exact 6-lobe oak & 5-lobe
+ * conifer silhouettes, soft directional afternoon tree shadows, GGX specular, foliage translucency,
+ * golden breeze sway, aerial perspective haze, and ACES Filmic color grading — without touching
+ * any locked village asset, texture, mesh, or shader.
+ */
+class WorldExpansionRenderer {
+
+    private data class IndexedVbo(
+        val vboId: Int,
+        val iboId: Int,
+        val indexCount: Int,
+        val cx: Float,
+        val cy: Float,
+        val cz: Float,
+        val radius: Float
+    )
+
+    private data class MatIndexedVbo(
+        val mat: MatId,
+        val vboId: Int,
+        val iboId: Int,
+        val indexCount: Int,
+        val cx: Float,
+        val cy: Float,
+        val cz: Float,
+        val radius: Float,
+        val customMat: CustomWorldMat
+    )
+
+    // Reusable 6-plane Gribb-Hartmann frustum array (a, b, c, d per plane)
+    private val frustumPlanes = FloatArray(24)
+
+    private var terrainProgram = 0
+    private var shadowBlobProgram = 0
+    private var oceanProgram = 0
+
+    // Terrain & Props PBR shader locations (all 8 OpenGL ES 2.0 texture units)
+    private var tUVp = -1
+    private var tUCamPos = -1
+    private var tUTime = -1
+    private var tUPropsMode = -1
+    private var tUGrassDiff = -1
+    private var tUGrassBr = -1
+    private var tURockDiff = -1
+    private var tURockBr = -1
+    private var tUSandSnowDiff = -1
+    private var tUSandSnowBr = -1
+    private var tUFoliageDiff = -1
+    private var tUFoliageBr = -1
+    private var tAPos = -1
+    private var tANorm = -1
+    private var tACol = -1
+    private var tAMatParams = -1
+
+    // Directional tree ground-shadow shader locations
+    private var sUVp = -1
+    private var sUCamPos = -1
+    private var sAPos = -1
+    private var sAUv = -1
+
+    // Ocean shader locations
+    private var oUVp = -1
+    private var oUCamPos = -1
+    private var oUTime = -1
+    private var oUBathyTex = -1
+    private var oUWaveBrTex = -1
+    private var oAPos = -1
+    private var oAUv = -1
+
+    private val terrainVbos = ArrayList<IndexedVbo>()
+    private val propsVbos = ArrayList<IndexedVbo>()
+    private val settlementVbos = ArrayList<MatIndexedVbo>()
+    private var shadowVbo = 0
+    private var shadowVertCount = 0
+    private var oceanVbo = 0
+    private var oceanVertCount = 0
+    private var bathyTexId = 0
+    private var pbrGl: WorldPbrGl? = null
+
+    @Volatile
+    var worldAtlasBitmap: Bitmap? = null
+        private set
+
+    fun onSurfaceCreated() {
+        terrainProgram = linkProgram(TERRAIN_VS, TERRAIN_FS)
+        shadowBlobProgram = linkProgram(SHADOW_BLOB_VS, SHADOW_BLOB_FS)
+        oceanProgram = linkProgram(OCEAN_VS, OCEAN_FS)
+
+        tUVp = GLES20.glGetUniformLocation(terrainProgram, "uVP")
+        tUCamPos = GLES20.glGetUniformLocation(terrainProgram, "uCamPos")
+        tUTime = GLES20.glGetUniformLocation(terrainProgram, "uTime")
+        tUPropsMode = GLES20.glGetUniformLocation(terrainProgram, "uPropsMode")
+        tUGrassDiff = GLES20.glGetUniformLocation(terrainProgram, "uGrassDiff")
+        tUGrassBr = GLES20.glGetUniformLocation(terrainProgram, "uGrassBr")
+        tURockDiff = GLES20.glGetUniformLocation(terrainProgram, "uRockDiff")
+        tURockBr = GLES20.glGetUniformLocation(terrainProgram, "uRockBr")
+        tUSandSnowDiff = GLES20.glGetUniformLocation(terrainProgram, "uSandSnowDiff")
+        tUSandSnowBr = GLES20.glGetUniformLocation(terrainProgram, "uSandSnowBr")
+        tUFoliageDiff = GLES20.glGetUniformLocation(terrainProgram, "uFoliageDiff")
+        tUFoliageBr = GLES20.glGetUniformLocation(terrainProgram, "uFoliageBr")
+
+        tAPos = GLES20.glGetAttribLocation(terrainProgram, "aPos")
+        tANorm = GLES20.glGetAttribLocation(terrainProgram, "aNormal")
+        tACol = GLES20.glGetAttribLocation(terrainProgram, "aColor")
+        tAMatParams = GLES20.glGetAttribLocation(terrainProgram, "aMatParams")
+
+        sUVp = GLES20.glGetUniformLocation(shadowBlobProgram, "uVP")
+        sUCamPos = GLES20.glGetUniformLocation(shadowBlobProgram, "uCamPos")
+        sAPos = GLES20.glGetAttribLocation(shadowBlobProgram, "aPos")
+        sAUv = GLES20.glGetAttribLocation(shadowBlobProgram, "aUv")
+
+        oUVp = GLES20.glGetUniformLocation(oceanProgram, "uVP")
+        oUCamPos = GLES20.glGetUniformLocation(oceanProgram, "uCamPos")
+        oUTime = GLES20.glGetUniformLocation(oceanProgram, "uTime")
+        oUBathyTex = GLES20.glGetUniformLocation(oceanProgram, "uBathyTex")
+        oUWaveBrTex = GLES20.glGetUniformLocation(oceanProgram, "uWaveBrTex")
+        oAPos = GLES20.glGetAttribLocation(oceanProgram, "aPos")
+        oAUv = GLES20.glGetAttribLocation(oceanProgram, "aUv")
+
+        // Bind static texture-unit sampler uniforms ONCE instead of every frame
+        GLES20.glUseProgram(terrainProgram)
+        GLES20.glUniform1i(tUGrassDiff, 0)
+        GLES20.glUniform1i(tUGrassBr, 1)
+        GLES20.glUniform1i(tURockDiff, 2)
+        GLES20.glUniform1i(tURockBr, 3)
+        GLES20.glUniform1i(tUSandSnowDiff, 4)
+        GLES20.glUniform1i(tUSandSnowBr, 5)
+        GLES20.glUniform1i(tUFoliageDiff, 6)
+        GLES20.glUniform1i(tUFoliageBr, 7)
+
+        GLES20.glUseProgram(oceanProgram)
+        GLES20.glUniform1i(oUBathyTex, 0)
+        GLES20.glUniform1i(oUWaveBrTex, 1)
+        GLES20.glUseProgram(0)
+
+        terrainVbos.clear()
+        propsVbos.clear()
+        settlementVbos.clear()
+        shadowVbo = 0
+        shadowVertCount = 0
+        oceanVbo = 0
+        oceanVertCount = 0
+        bathyTexId = 0
+        pbrGl = null
+    }
+
+    fun upload(data: WorldExpansionData) {
+        worldAtlasBitmap = data.atlasBitmap
+
+        val texIds = IntArray(1)
+        GLES20.glGenTextures(1, texIds, 0)
+        bathyTexId = texIds[0]
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, bathyTexId)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, data.bathyBitmap, 0)
+        data.bathyBitmap.recycle()
+
+        pbrGl = WorldPbrTextures.uploadAndRecycle(data.pbrBitmaps)
+
+        terrainVbos.clear()
+        for (chunk in data.indexedChunks) {
+            if (chunk.indices.isNotEmpty()) {
+                val sphere = computeBoundingSphere(chunk.verts, pad = 90f)
+                terrainVbos.add(
+                    IndexedVbo(
+                        vboId = uploadFloatVbo(chunk.verts),
+                        iboId = uploadShortIbo(chunk.indices),
+                        indexCount = chunk.indices.size,
+                        cx = sphere[0],
+                        cy = sphere[1],
+                        cz = sphere[2],
+                        radius = sphere[3]
+                    )
+                )
+            }
+        }
+
+        propsVbos.clear()
+        for (chunk in data.propsChunks) {
+            if (chunk.indices.isNotEmpty()) {
+                val sphere = computeBoundingSphere(chunk.verts, pad = 28f)
+                propsVbos.add(
+                    IndexedVbo(
+                        vboId = uploadFloatVbo(chunk.verts),
+                        iboId = uploadShortIbo(chunk.indices),
+                        indexCount = chunk.indices.size,
+                        cx = sphere[0],
+                        cy = sphere[1],
+                        cz = sphere[2],
+                        radius = sphere[3]
+                    )
+                )
+            }
+        }
+
+        // Upload world-wide Anno 1800 settlement chunks: dirt roads FIRST (under plazas & buildings!)
+        settlementVbos.clear()
+        val sortedSettlements = data.settlementChunks.sortedBy {
+            when (it.customMat) {
+                CustomWorldMat.DIRT_ROAD -> -1
+                CustomWorldMat.NONE -> it.mat.ordinal
+                CustomWorldMat.PLOWED_SOIL -> 998
+            }
+        }
+        for (chunk in sortedSettlements) {
+            if (chunk.indices.isNotEmpty()) {
+                settlementVbos.add(
+                    MatIndexedVbo(
+                        mat = chunk.mat,
+                        vboId = uploadFloatVbo(chunk.verts),
+                        iboId = uploadShortIbo(chunk.indices),
+                        indexCount = chunk.indices.size,
+                        cx = chunk.cx,
+                        cy = chunk.cy,
+                        cz = chunk.cz,
+                        radius = chunk.radius,
+                        customMat = chunk.customMat
+                    )
+                )
+            }
+        }
+
+        if (data.shadowVerts.isNotEmpty()) {
+            shadowVbo = uploadFloatVbo(data.shadowVerts)
+            shadowVertCount = data.shadowVerts.size / 5
+        }
+
+        if (data.oceanVerts.isNotEmpty()) {
+            oceanVbo = uploadFloatVbo(data.oceanVerts)
+            oceanVertCount = data.oceanVerts.size / 5
+        }
+        uploadScratch = null
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+    }
+
+    private var uploadScratch: ByteBuffer? = null
+
+    private fun acquireScratch(byteCount: Int): ByteBuffer {
+        var buf = uploadScratch
+        if (buf == null || buf.capacity() < byteCount) {
+            buf = ByteBuffer.allocateDirect(byteCount).order(ByteOrder.nativeOrder())
+            uploadScratch = buf
+        }
+        buf.clear()
+        return buf
+    }
+
+    fun updateFrustum(vpMat: FloatArray) {
+        extractFrustumPlanes(vpMat)
+    }
+
+    fun draw(vpMat: FloatArray, camX: Float, camY: Float, camZ: Float, elapsed: Float) {
+        updateFrustum(vpMat)
+        drawOpaqueAndShadows(vpMat, camX, camY, camZ, elapsed)
+        drawOcean(vpMat, camX, camY, camZ, elapsed)
+    }
+
+    fun drawOpaqueAndShadows(vpMat: FloatArray, camX: Float, camY: Float, camZ: Float, elapsed: Float) {
+        val pbr = pbrGl ?: return
+        if (terrainVbos.isEmpty()) return
+
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        GLES20.glDepthMask(true)
+        GLES20.glDisable(GLES20.GL_BLEND)
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
+
+        // 1. Bind Terrain & Props PBR program + all 8 seamless PBR textures (GL_TEXTURE0..GL_TEXTURE7)
+        GLES20.glUseProgram(terrainProgram)
+        GLES20.glUniformMatrix4fv(tUVp, 1, false, vpMat, 0)
+        GLES20.glUniform3f(tUCamPos, camX, camY, camZ)
+        GLES20.glUniform1f(tUTime, elapsed)
+
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, pbr.grassDiffTex)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, pbr.grassBrTex)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, pbr.rockDiffTex)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, pbr.rockBrTex)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE4)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, pbr.sandSnowDiffTex)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE5)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, pbr.sandSnowBrTex)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE6)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, pbr.foliageDiffTex)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE7)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, pbr.foliageBrTex)
+
+        val stride = VERTEX_FLOATS * 4
+        GLES20.glEnableVertexAttribArray(tAPos)
+        GLES20.glEnableVertexAttribArray(tANorm)
+        GLES20.glEnableVertexAttribArray(tACol)
+        GLES20.glEnableVertexAttribArray(tAMatParams)
+
+        // 1a. Draw 3-tier stitched multi-continent PBR terrain rings (frustum-culled per chunk)
+        GLES20.glUniform1f(tUPropsMode, 0f)
+        for (i in terrainVbos.indices) {
+            val chunk = terrainVbos[i]
+            if (isSphereVisible(chunk.cx, chunk.cy, chunk.cz, chunk.radius)) {
+                drawIndexedChunk(chunk, stride)
+            }
+        }
+
+        // 1b. Draw sculpted multi-lobe Anno trees, borderland groves, settlements, mesas & icebergs
+        if (propsVbos.isNotEmpty()) {
+            GLES20.glUniform1f(tUPropsMode, 1f)
+            for (i in propsVbos.indices) {
+                val chunk = propsVbos[i]
+                if (isSphereVisible(chunk.cx, chunk.cy, chunk.cz, chunk.radius)) {
+                    drawIndexedChunk(chunk, stride)
+                }
+            }
+        }
+
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
+        GLES20.glDisableVertexAttribArray(tAPos)
+        GLES20.glDisableVertexAttribArray(tANorm)
+        GLES20.glDisableVertexAttribArray(tACol)
+        GLES20.glDisableVertexAttribArray(tAMatParams)
+
+        // 1c. Draw soft directional afternoon sun shadows beneath borderland & continental trees
+        if (shadowVbo != 0 && shadowVertCount > 0) {
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            GLES20.glDepthMask(false)
+            GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
+            GLES20.glPolygonOffset(-1.5f, -2.0f)
+
+            GLES20.glUseProgram(shadowBlobProgram)
+            GLES20.glUniformMatrix4fv(sUVp, 1, false, vpMat, 0)
+            GLES20.glUniform3f(sUCamPos, camX, camY, camZ)
+
+            val sStride = 5 * 4
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, shadowVbo)
+            GLES20.glEnableVertexAttribArray(sAPos)
+            GLES20.glVertexAttribPointer(sAPos, 3, GLES20.GL_FLOAT, false, sStride, 0)
+            GLES20.glEnableVertexAttribArray(sAUv)
+            GLES20.glVertexAttribPointer(sAUv, 2, GLES20.GL_FLOAT, false, sStride, 3 * 4)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, shadowVertCount)
+
+            GLES20.glDisableVertexAttribArray(sAPos)
+            GLES20.glDisableVertexAttribArray(sAUv)
+            GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
+            GLES20.glDepthMask(true)
+            GLES20.glDisable(GLES20.GL_BLEND)
+        }
+    }
+
+    fun drawOcean(vpMat: FloatArray, camX: Float, camY: Float, camZ: Float, elapsed: Float) {
+        val pbr = pbrGl ?: return
+        if (oceanVbo == 0 || oceanVertCount <= 0 || bathyTexId == 0) return
+
+        // 2. Draw sunlit ocean, turquoise coral lagoons, fjords, inland lakes & rivers
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        GLES20.glDepthMask(true)
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+
+        GLES20.glUseProgram(oceanProgram)
+        GLES20.glUniformMatrix4fv(oUVp, 1, false, vpMat, 0)
+        GLES20.glUniform3f(oUCamPos, camX, camY, camZ)
+        GLES20.glUniform1f(oUTime, elapsed)
+
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, bathyTexId)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, pbr.sandSnowBrTex)
+
+        val oStride = 5 * 4
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, oceanVbo)
+        GLES20.glEnableVertexAttribArray(oAPos)
+        GLES20.glVertexAttribPointer(oAPos, 3, GLES20.GL_FLOAT, false, oStride, 0)
+        GLES20.glEnableVertexAttribArray(oAUv)
+        GLES20.glVertexAttribPointer(oAUv, 2, GLES20.GL_FLOAT, false, oStride, 3 * 4)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, oceanVertCount)
+
+        GLES20.glDisableVertexAttribArray(oAPos)
+        GLES20.glDisableVertexAttribArray(oAUv)
+        GLES20.glDisable(GLES20.GL_BLEND)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+    }
+
+    /**
+     * Renders all frustum-visible world-wide Anno 1800 settlements using the locked village's
+     * active MAIN_VS/MAIN_FS PBR shader and MatId textures (houses, market halls, stalls,
+     * warehouses, silos, sheep pastures, wells, carts, wheat fields, lighthouses & roads).
+     */
+    fun drawSettlements(
+        materials: Map<MatId, MaterialGl>,
+        bindMaterialAndWind: (MaterialGl, Float, Float) -> Unit,
+        aPos: Int,
+        aNorm: Int,
+        aUv: Int,
+        aCol: Int
+    ) {
+        if (settlementVbos.isEmpty()) return
+        val stride = WorldSettlementBuilder.VERTEX_FLOATS * 4
+        GLES20.glEnableVertexAttribArray(aPos)
+        GLES20.glEnableVertexAttribArray(aNorm)
+        GLES20.glEnableVertexAttribArray(aUv)
+        GLES20.glEnableVertexAttribArray(aCol)
+
+        var lastKey = Int.MIN_VALUE
+        var blendActive = false
+        for (chunk in settlementVbos) {
+            if (!isSphereVisible(chunk.cx, chunk.cy, chunk.cz, chunk.radius)) continue
+            val key = when (chunk.customMat) {
+                CustomWorldMat.NONE -> chunk.mat.ordinal
+                CustomWorldMat.PLOWED_SOIL -> -1
+                CustomWorldMat.DIRT_ROAD -> -2
+            }
+            if (key != lastKey) {
+                val isDirtRoad = chunk.customMat == CustomWorldMat.DIRT_ROAD
+                val isWheatBlades = chunk.customMat == CustomWorldMat.NONE && chunk.mat == MatId.WHEAT_BLADES
+                val isCropPlants = chunk.customMat == CustomWorldMat.NONE && chunk.mat == MatId.CROP_PLANTS
+                val mat = when (chunk.customMat) {
+                    CustomWorldMat.PLOWED_SOIL -> pbrGl?.plowedSoilMat
+                    CustomWorldMat.DIRT_ROAD -> materials[MatId.DIRT_ROAD]
+                    CustomWorldMat.NONE -> materials[chunk.mat]
+                } ?: continue
+                if (isDirtRoad && !blendActive) {
+                    GLES20.glEnable(GLES20.GL_BLEND)
+                    GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+                    GLES20.glDepthMask(false)
+                    GLES20.glDepthFunc(GLES20.GL_LEQUAL)
+                    GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
+                    GLES20.glPolygonOffset(-2.0f, -4.0f)
+                    blendActive = true
+                } else if (!isDirtRoad && blendActive) {
+                    GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
+                    GLES20.glDepthFunc(GLES20.GL_LESS)
+                    GLES20.glDepthMask(true)
+                    GLES20.glDisable(GLES20.GL_BLEND)
+                    blendActive = false
+                }
+                val isTreeLeaves = chunk.customMat == CustomWorldMat.NONE && chunk.mat == MatId.TREE_LEAVES
+                val isFoliage = chunk.customMat == CustomWorldMat.NONE && chunk.mat == MatId.FOLIAGE
+                val isPastureGrass = chunk.customMat == CustomWorldMat.NONE && chunk.mat == MatId.PASTURE_GRASS
+                val isSheepWool = chunk.customMat == CustomWorldMat.NONE && chunk.mat == MatId.SHEEP_WOOL
+                val windAmt = when {
+                    isWheatBlades -> -0.135f
+                    isCropPlants -> -0.052f
+                    isPastureGrass -> -0.048f
+                    isTreeLeaves -> 0.068f
+                    isFoliage -> 0.048f
+                    chunk.customMat == CustomWorldMat.NONE && chunk.mat == MatId.WHEAT_GOLD -> 0.028f
+                    else -> 0f
+                }
+                val groundMode = when {
+                    isDirtRoad -> -1f
+                    isWheatBlades || isCropPlants || isPastureGrass -> -3f
+                    isTreeLeaves -> -7f
+                    isSheepWool -> -8f
+                    else -> 0f
+                }
+                bindMaterialAndWind(mat, windAmt, groundMode)
+                lastKey = key
+            }
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, chunk.vboId)
+            GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, stride, 0)
+            GLES20.glVertexAttribPointer(aNorm, 3, GLES20.GL_FLOAT, false, stride, 3 * 4)
+            GLES20.glVertexAttribPointer(aUv, 2, GLES20.GL_FLOAT, false, stride, 6 * 4)
+            GLES20.glVertexAttribPointer(aCol, 3, GLES20.GL_FLOAT, false, stride, 8 * 4)
+            GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, chunk.iboId)
+            GLES20.glDrawElements(GLES20.GL_TRIANGLES, chunk.indexCount, GLES20.GL_UNSIGNED_SHORT, 0)
+        }
+        if (blendActive) {
+            GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
+            GLES20.glDepthFunc(GLES20.GL_LESS)
+            GLES20.glDepthMask(true)
+            GLES20.glDisable(GLES20.GL_BLEND)
+        }
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
+    }
+
+    private fun drawIndexedChunk(chunk: IndexedVbo, stride: Int) {
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, chunk.vboId)
+        GLES20.glVertexAttribPointer(tAPos, 3, GLES20.GL_FLOAT, false, stride, 0)
+        GLES20.glVertexAttribPointer(tANorm, 3, GLES20.GL_FLOAT, false, stride, 3 * 4)
+        GLES20.glVertexAttribPointer(tACol, 3, GLES20.GL_FLOAT, false, stride, 6 * 4)
+        GLES20.glVertexAttribPointer(tAMatParams, 4, GLES20.GL_FLOAT, false, stride, 9 * 4)
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, chunk.iboId)
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, chunk.indexCount, GLES20.GL_UNSIGNED_SHORT, 0)
+    }
+
+    private fun computeBoundingSphere(verts: FloatArray, pad: Float): FloatArray {
+        var minX = Float.POSITIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY
+        var minZ = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        var maxZ = Float.NEGATIVE_INFINITY
+        var i = 0
+        while (i + 2 < verts.size) {
+            val x = verts[i]
+            val y = verts[i + 1]
+            val z = verts[i + 2]
+            if (x < minX) minX = x; if (x > maxX) maxX = x
+            if (y < minY) minY = y; if (y > maxY) maxY = y
+            if (z < minZ) minZ = z; if (z > maxZ) maxZ = z
+            i += VERTEX_FLOATS
+        }
+        val cx = (minX + maxX) * 0.5f
+        val cy = (minY + maxY) * 0.5f
+        val cz = (minZ + maxZ) * 0.5f
+        val dx = (maxX - minX) * 0.5f
+        val dy = (maxY - minY) * 0.5f
+        val dz = (maxZ - minZ) * 0.5f
+        val radius = sqrt(dx * dx + dy * dy + dz * dz) + pad
+        return floatArrayOf(cx, cy, cz, radius)
+    }
+
+    private fun extractFrustumPlanes(m: FloatArray) {
+        fun setPlane(idx: Int, a: Float, b: Float, c: Float, d: Float) {
+            val inv = 1f / max(1e-6f, sqrt(a * a + b * b + c * c))
+            val o = idx * 4
+            frustumPlanes[o] = a * inv
+            frustumPlanes[o + 1] = b * inv
+            frustumPlanes[o + 2] = c * inv
+            frustumPlanes[o + 3] = d * inv
+        }
+        // Left, Right, Bottom, Top, Near, Far from OpenGL column-major VP matrix
+        setPlane(0, m[3] + m[0], m[7] + m[4], m[11] + m[8], m[15] + m[12])
+        setPlane(1, m[3] - m[0], m[7] - m[4], m[11] - m[8], m[15] - m[12])
+        setPlane(2, m[3] + m[1], m[7] + m[5], m[11] + m[9], m[15] + m[13])
+        setPlane(3, m[3] - m[1], m[7] - m[5], m[11] - m[9], m[15] - m[13])
+        setPlane(4, m[3] + m[2], m[7] + m[6], m[11] + m[10], m[15] + m[14])
+        setPlane(5, m[3] - m[2], m[7] - m[6], m[11] - m[10], m[15] - m[14])
+    }
+
+    fun isSphereVisible(cx: Float, cy: Float, cz: Float, radius: Float): Boolean {
+        for (p in 0 until 6) {
+            val o = p * 4
+            val dist = frustumPlanes[o] * cx +
+                frustumPlanes[o + 1] * cy +
+                frustumPlanes[o + 2] * cz +
+                frustumPlanes[o + 3]
+            if (dist < -radius) return false
+        }
+        return true
+    }
+
+    private fun uploadFloatVbo(data: FloatArray): Int {
+        val ids = IntArray(1)
+        GLES20.glGenBuffers(1, ids, 0)
+        val byteLen = data.size * 4
+        val fb = acquireScratch(byteLen).asFloatBuffer()
+        fb.put(data).position(0)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, ids[0])
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, byteLen, fb, GLES20.GL_STATIC_DRAW)
+        return ids[0]
+    }
+
+    private fun uploadShortIbo(data: ShortArray): Int {
+        val ids = IntArray(1)
+        GLES20.glGenBuffers(1, ids, 0)
+        val byteLen = data.size * 2
+        val sb = acquireScratch(byteLen).asShortBuffer()
+        sb.put(data).position(0)
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, ids[0])
+        GLES20.glBufferData(GLES20.GL_ELEMENT_ARRAY_BUFFER, byteLen, sb, GLES20.GL_STATIC_DRAW)
+        return ids[0]
+    }
+
+    private fun compileShader(type: Int, src: String): Int {
+        val id = GLES20.glCreateShader(type)
+        GLES20.glShaderSource(id, src)
+        GLES20.glCompileShader(id)
+        return id
+    }
+
+    private fun linkProgram(vs: String, fs: String): Int {
+        val vsId = compileShader(GLES20.GL_VERTEX_SHADER, vs)
+        val fsId = compileShader(GLES20.GL_FRAGMENT_SHADER, fs)
+        val p = GLES20.glCreateProgram()
+        GLES20.glAttachShader(p, vsId)
+        GLES20.glAttachShader(p, fsId)
+        GLES20.glLinkProgram(p)
+        GLES20.glDeleteShader(vsId)
+        GLES20.glDeleteShader(fsId)
+        return p
+    }
+
+    /**
+     * Compact 16-bit indexed mesh builder for sculpted 3D trees, shrubs, rocks, mesas & icebergs.
+     * Automatically splits into chunks of <= 30,000 vertices so signed Short indices never overflow.
+     */
+    private class IndexedPropBuilder {
+        private val completedChunks = ArrayList<IndexedTerrainChunk>()
+        private var verts = FloatArray(16384 * VERTEX_FLOATS)
+        private var vertCount = 0
+        private var indices = ShortArray(32768)
+        private var idxCount = 0
+
+        private fun ensureChunkCapacity(addVerts: Int) {
+            if (vertCount + addVerts > 30000) {
+                flushChunk()
+            }
+            val neededFloats = (vertCount + addVerts) * VERTEX_FLOATS
+            if (neededFloats > verts.size) {
+                var next = verts.size * 2
+                while (next < neededFloats) next *= 2
+                verts = verts.copyOf(next)
+            }
+        }
+
+        private fun ensureIndexCapacity(addIndices: Int) {
+            if (idxCount + addIndices > indices.size) {
+                var next = indices.size * 2
+                while (next < idxCount + addIndices) next *= 2
+                indices = indices.copyOf(next)
+            }
+        }
+
+        private fun flushChunk() {
+            if (idxCount > 0) {
+                completedChunks.add(
+                    IndexedTerrainChunk(
+                        verts = verts.copyOf(vertCount * VERTEX_FLOATS),
+                        indices = indices.copyOf(idxCount)
+                    )
+                )
+            }
+            vertCount = 0
+            idxCount = 0
+        }
+
+        fun pushVert(
+            px: Float, py: Float, pz: Float,
+            nx: Float, ny: Float, nz: Float,
+            lr: Float, lg: Float, lb: Float,
+            rough: Float, translu: Float, rockW: Float, sandSnowW: Float
+        ): Int {
+            val id = vertCount++
+            val o = id * VERTEX_FLOATS
+            verts[o] = px; verts[o + 1] = py; verts[o + 2] = pz
+            verts[o + 3] = nx; verts[o + 4] = ny; verts[o + 5] = nz
+            verts[o + 6] = lr; verts[o + 7] = lg; verts[o + 8] = lb
+            verts[o + 9] = rough; verts[o + 10] = translu
+            verts[o + 11] = rockW; verts[o + 12] = sandSnowW
+            return id
+        }
+
+        fun pushTri(a: Int, b: Int, c: Int) {
+            ensureIndexCapacity(3)
+            indices[idxCount++] = a.toShort()
+            indices[idxCount++] = b.toShort()
+            indices[idxCount++] = c.toShort()
+        }
+
+        /**
+         * Smooth Phong-shaded ellipsoid lobe matching AnnoVillageBuilder.addSmoothLobe
+         * (identical aoStrength = 0.36 vertical shading and smooth outward normals).
+         */
+        fun addSmoothLobe(
+            cx: Float, cy: Float, cz: Float,
+            rx: Float, ry: Float, rz: Float,
+            r: Float, g: Float, b: Float,
+            rough: Float, translu: Float,
+            rockW: Float = 0f, sandSnowW: Float = 0f,
+            aoStrength: Float = 0.36f
+        ) {
+            val count = (SPHERE_RINGS + 1) * (SPHERE_SEGS + 1)
+            ensureChunkCapacity(count)
+            val base = vertCount
+            val lr = linProp(r); val lg = linProp(g); val lb = linProp(b)
+            val minShade = 1f - aoStrength
+            var uIdx = 0
+            for (k in 0 until count) {
+                val ux = SPHERE_UNIT[uIdx++]
+                val uy = SPHERE_UNIT[uIdx++]
+                val uz = SPHERE_UNIT[uIdx++]
+                var nx = ux / max(0.05f, rx)
+                var ny = uy / max(0.05f, ry)
+                var nz = uz / max(0.05f, rz)
+                val invLen = 1f / max(1e-5f, sqrt(nx * nx + ny * ny + nz * nz))
+                nx *= invLen; ny *= invLen; nz *= invLen
+                val shade = (minShade + aoStrength * (ny * 0.5f + 0.5f)).coerceIn(0.52f, 1.10f)
+                pushVert(
+                    cx + ux * rx, cy + uy * ry, cz + uz * rz,
+                    nx, ny, nz,
+                    lr * shade, lg * shade, lb * shade,
+                    rough, translu, rockW, sandSnowW
+                )
+            }
+            val rowStride = SPHERE_SEGS + 1
+            for (ri in 0 until SPHERE_RINGS) {
+                for (si in 0 until SPHERE_SEGS) {
+                    val i0 = base + ri * rowStride + si
+                    val i1 = i0 + 1
+                    val i2 = i0 + rowStride
+                    val i3 = i2 + 1
+                    if (ri > 0) pushTri(i0, i2, i1)
+                    if (ri < SPHERE_RINGS - 1) pushTri(i1, i2, i3)
+                }
+            }
+        }
+
+        /**
+         * Sculpted organic botanical foliage cluster with harmonic 3D bough-tuft ruffling
+         * and deeper underside-to-sunlit-crown shading (eliminates smooth sphere/balloon look!).
+         */
+        fun addSculptedFoliageCluster(
+            cx: Float, cy: Float, cz: Float,
+            rx: Float, ry: Float, rz: Float,
+            r: Float, g: Float, b: Float,
+            rough: Float, translu: Float,
+            seed: Float, ruffle: Float = 0.17f,
+            aoStrength: Float = 0.44f
+        ) {
+            val count = (SPHERE_RINGS + 1) * (SPHERE_SEGS + 1)
+            ensureChunkCapacity(count)
+            val base = vertCount
+            val lr = linProp(r); val lg = linProp(g); val lb = linProp(b)
+            val minShade = 1f - aoStrength
+            var uIdx = 0
+            for (k in 0 until count) {
+                val ux = SPHERE_UNIT[uIdx++]
+                val uy = SPHERE_UNIT[uIdx++]
+                val uz = SPHERE_UNIT[uIdx++]
+                val tuft = 1f + ruffle * (
+                    sin(ux * 3.8f + seed) * cos(uz * 3.4f - seed * 0.7f) * 0.65f +
+                    sin(uy * 4.2f + ux * 2.7f + seed * 1.3f) * 0.35f
+                )
+                var nx = ux / max(0.05f, rx)
+                var ny = uy / max(0.05f, ry)
+                var nz = uz / max(0.05f, rz)
+                val invLen = 1f / max(1e-5f, sqrt(nx * nx + ny * ny + nz * nz))
+                nx *= invLen; ny *= invLen; nz *= invLen
+                val shade = (minShade + aoStrength * (ny * 0.5f + 0.5f) + (tuft - 1f) * 0.45f).coerceIn(0.46f, 1.14f)
+                pushVert(
+                    cx + ux * rx * tuft, cy + uy * ry * tuft, cz + uz * rz * tuft,
+                    nx, ny, nz,
+                    lr * shade, lg * shade, lb * shade,
+                    rough, translu, 0f, 0f
+                )
+            }
+            val rowStride = SPHERE_SEGS + 1
+            for (ri in 0 until SPHERE_RINGS) {
+                for (si in 0 until SPHERE_SEGS) {
+                    val i0 = base + ri * rowStride + si
+                    val i1 = i0 + 1
+                    val i2 = i0 + rowStride
+                    val i3 = i2 + 1
+                    if (ri > 0) pushTri(i0, i2, i1)
+                    if (ri < SPHERE_RINGS - 1) pushTri(i1, i2, i3)
+                }
+            }
+        }
+
+        /**
+         * Real angled 3D tapered bark limb connecting trunk to canopy clusters.
+         */
+        fun addAngledLimb(
+            x0: Float, y0: Float, z0: Float,
+            x1: Float, y1: Float, z1: Float,
+            r0: Float, r1: Float, segs: Int,
+            r: Float, g: Float, b: Float
+        ) {
+            ensureChunkCapacity(segs * 2)
+            val dx = x1 - x0; val dy = y1 - y0; val dz = z1 - z0
+            val len = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.01f)
+            val ax = dx / len; val ay = dy / len; val az = dz / len
+            var ux = 0f; var uy = 1f; var uz = 0f
+            if (abs(ay) > 0.90f) { ux = 1f; uy = 0f }
+            var tx = uy * az - uz * ay
+            var ty = uz * ax - ux * az
+            var tz = ux * ay - uy * ax
+            val tl = sqrt(tx * tx + ty * ty + tz * tz).coerceAtLeast(1e-5f)
+            tx /= tl; ty /= tl; tz /= tl
+            val bx = ay * tz - az * ty; val by = az * tx - ax * tz; val bz = ax * ty - ay * tx
+            val lr = linProp(r); val lg = linProp(g); val lb = linProp(b)
+            val base = vertCount
+            for (i in 0 until segs) {
+                val ang = (i.toFloat() / segs) * TWO_PI
+                val cs = cos(ang); val sn = sin(ang)
+                val nx = tx * cs + bx * sn; val ny = ty * cs + by * sn; val nz = tz * cs + bz * sn
+                pushVert(x0 + nx * r0, y0 + ny * r0, z0 + nz * r0, nx, ny, nz, lr * 0.70f, lg * 0.70f, lb * 0.70f, 0.86f, 0f, 0.58f, 0f)
+                pushVert(x1 + nx * r1, y1 + ny * r1, z1 + nz * r1, nx, ny, nz, lr * 0.88f, lg * 0.88f, lb * 0.88f, 0.86f, 0f, 0.58f, 0f)
+            }
+            for (i in 0 until segs) {
+                val n = (i + 1) % segs
+                val b0 = base + i * 2; val t0 = b0 + 1
+                val b1 = base + n * 2; val t1 = b1 + 1
+                pushTri(b0, t0, b1)
+                pushTri(b1, t0, t1)
+            }
+        }
+
+        /**
+         * Tapered cylinder with optional flat top cap (tree trunks, palm stems, stepped red mesas, tabular icebergs).
+         */
+        fun addTaperedCylinder(
+            cx: Float, y0: Float, cz: Float,
+            rBot: Float, rTop: Float, h: Float,
+            segs: Int, rot: Float,
+            r: Float, g: Float, b: Float,
+            rough: Float, rockW: Float, sandSnowW: Float = 0f,
+            capTop: Boolean = false,
+            botShade: Float = 0.68f, topShade: Float = 1.04f
+        ) {
+            val need = segs * 2 + if (capTop) segs + 1 else 0
+            ensureChunkCapacity(need)
+            val lr = linProp(r); val lg = linProp(g); val lb = linProp(b)
+            val yTop = y0 + h
+            val slopeY = (rBot - rTop) / max(0.01f, h)
+            val base = vertCount
+            for (i in 0 until segs) {
+                val ang = rot + (i.toFloat() / segs) * TWO_PI
+                val cs = cos(ang); val sn = sin(ang)
+                val invLen = 1f / sqrt(1f + slopeY * slopeY)
+                val nx = cs * invLen; val ny = slopeY * invLen; val nz = sn * invLen
+                pushVert(cx + cs * rBot, y0, cz + sn * rBot, nx, ny, nz, lr * botShade, lg * botShade, lb * botShade, rough, 0f, rockW, sandSnowW)
+                pushVert(cx + cs * rTop, yTop, cz + sn * rTop, nx, ny, nz, lr * topShade, lg * topShade, lb * topShade, rough, 0f, rockW, sandSnowW)
+            }
+            for (i in 0 until segs) {
+                val n = (i + 1) % segs
+                val b0 = base + i * 2
+                val t0 = b0 + 1
+                val b1 = base + n * 2
+                val t1 = b1 + 1
+                pushTri(b0, t0, b1)
+                pushTri(b1, t0, t1)
+            }
+            if (capTop) {
+                val topColorMul = topShade * 1.04f
+                val centerId = pushVert(cx, yTop, cz, 0f, 1f, 0f, lr * topColorMul, lg * topColorMul, lb * topColorMul, rough, 0f, rockW, sandSnowW)
+                val ringBase = vertCount
+                for (i in 0 until segs) {
+                    val ang = rot + (i.toFloat() / segs) * TWO_PI
+                    pushVert(cx + cos(ang) * rTop, yTop, cz + sin(ang) * rTop, 0f, 1f, 0f, lr * topColorMul, lg * topColorMul, lb * topColorMul, rough, 0f, rockW, sandSnowW)
+                }
+                for (i in 0 until segs) {
+                    val n = (i + 1) % segs
+                    pushTri(centerId, ringBase + n, ringBase + i)
+                }
+            }
+        }
+
+        fun build(): List<IndexedTerrainChunk> {
+            flushChunk()
+            return completedChunks
+        }
+    }
+
+    /**
+     * Compact builder for soft directional afternoon sun-cast shadow ellipses on the terrain
+     * beneath every tree & shrub outside the locked village (matching the locked village's PCF shadows).
+     */
+    private class ShadowQuadBuilder {
+        private var data = FloatArray(16384)
+        private var size = 0
+
+        private fun ensure(add: Int) {
+            if (size + add > data.size) {
+                var next = data.size * 2
+                while (next < size + add) next *= 2
+                data = data.copyOf(next)
+            }
+        }
+
+        fun addTreeShadow(x: Float, z: Float, radius: Float, stretch: Float) {
+            // Strictly outside locked village bounds so inner village PCF shadows stay untouched
+            if (abs(x) < 72.2f && abs(z) < 62.2f) return
+            // Sun is at L = (-0.5831, 0.6429, -0.4934), so afternoon shadow falls along (+0.763, +0.646)
+            val sx = 0.763f; val sz = 0.646f
+            val px = -sz; val pz = sx
+            val cx = x + sx * radius * 0.68f
+            val cz = z + sz * radius * 0.68f
+            val halfL = radius * stretch
+            val halfW = radius * 0.96f
+
+            val x0 = cx - sx * halfL - px * halfW; val z0 = cz - sz * halfL - pz * halfW
+            val x1 = cx + sx * halfL - px * halfW; val z1 = cz + sz * halfL - pz * halfW
+            val x2 = cx + sx * halfL + px * halfW; val z2 = cz + sz * halfL + pz * halfW
+            val x3 = cx - sx * halfL + px * halfW; val z3 = cz - sz * halfL + pz * halfW
+
+            // Skip only if a corner enters the opaque inner core (allowing smooth blending on the feathered rim)
+            if ((abs(x0) < 65.0f && abs(z0) < 56.0f) ||
+                (abs(x1) < 65.0f && abs(z1) < 56.0f) ||
+                (abs(x2) < 65.0f && abs(z2) < 56.0f) ||
+                (abs(x3) < 65.0f && abs(z3) < 56.0f)
+            ) return
+
+            val y0 = WorldGeography.sampleTerrain(x0, z0).height + 0.08f
+            val y1 = WorldGeography.sampleTerrain(x1, z1).height + 0.08f
+            val y2 = WorldGeography.sampleTerrain(x2, z2).height + 0.08f
+            val y3 = WorldGeography.sampleTerrain(x3, z3).height + 0.08f
+
+            ensure(30)
+            fun emit(vx: Float, vy: Float, vz: Float, u: Float, v: Float) {
+                data[size++] = vx; data[size++] = vy; data[size++] = vz
+                data[size++] = u; data[size++] = v
+            }
+            emit(x0, y0, z0, -1f, -1f); emit(x1, y1, z1, 1f, -1f); emit(x2, y2, z2, 1f, 1f)
+            emit(x0, y0, z0, -1f, -1f); emit(x2, y2, z2, 1f, 1f); emit(x3, y3, z3, -1f, 1f)
+        }
+
+        fun toArray(): FloatArray = data.copyOf(size)
+    }
+
+    companion object {
+        private const val VERTEX_FLOATS = 13
+        private const val TWO_PI = (PI * 2.0).toFloat()
+        private const val SPHERE_RINGS = 3
+        private const val SPHERE_SEGS = 6
+
+        // Precomputed unit sphere directions (smooth outward normals for multi-lobe canopies)
+        private val SPHERE_UNIT: FloatArray = FloatArray((SPHERE_RINGS + 1) * (SPHERE_SEGS + 1) * 3).also { arr ->
+            var idx = 0
+            for (r in 0..SPHERE_RINGS) {
+                val phi = (r.toFloat() / SPHERE_RINGS) * PI.toFloat()
+                val sinP = sin(phi)
+                val cosP = cos(phi)
+                for (s in 0..SPHERE_SEGS) {
+                    val th = (s.toFloat() / SPHERE_SEGS) * TWO_PI
+                    arr[idx++] = sinP * cos(th)
+                    arr[idx++] = cosP
+                    arr[idx++] = sinP * sin(th)
+                }
+            }
+        }
+
+        // Subtle natural botanical tints for WorldForestBuilder (applied over studio-photographed oak/conifer leaf textures)
+        private val VILLAGE_OAK_PAL = arrayOf(
+            floatArrayOf(0.98f, 1.00f, 0.90f),
+            floatArrayOf(0.88f, 0.94f, 0.84f),
+            floatArrayOf(1.06f, 1.02f, 0.84f),
+            floatArrayOf(0.84f, 0.92f, 0.86f),
+            floatArrayOf(1.04f, 1.04f, 0.88f)
+        )
+        private val VILLAGE_CONIFER_PAL = arrayOf(
+            floatArrayOf(0.84f, 0.94f, 0.86f),
+            floatArrayOf(0.76f, 0.88f, 0.82f),
+            floatArrayOf(0.92f, 0.98f, 0.88f)
+        )
+
+        // Terrain uses exact gamma 2.0 (c * c) matching MAIN_FS `tex * tex` on MatId.GROUND!
+        private fun linTerrain(c: Float): Float {
+            val v = c.coerceIn(0f, 1f)
+            return v * v
+        }
+
+        // Props use exact gamma 2.2 matching AnnoVillageBuilder.lin(c) on MatId.FOLIAGE & TIMBER_DARK!
+        private fun linProp(c: Float): Float = c.coerceIn(0f, 1f).pow(2.2f)
+
+        /**
+         * Builds the complete 10,000x expanded multi-continent PBR terrain, sculpted Anno flora,
+         * directional ground shadows, geological landmarks, and procedural PBR texture maps.
+         */
+        fun buildWorldData(resources: Resources? = null): WorldExpansionData {
+            val workers = min(4, Runtime.getRuntime().availableProcessors().coerceAtLeast(2))
+            val pool = Executors.newFixedThreadPool(workers) { r ->
+                Thread(r, "WorldBuildWorker").apply {
+                    isDaemon = true
+                    priority = Thread.NORM_PRIORITY - 1
+                }
+            }
+            return try {
+                val pbrF = pool.submit(Callable { WorldPbrTextures.generateBitmaps(resources) })
+                val atlasF = pool.submit(Callable { WorldGeography.generateAtlasAndBathymetryBitmaps() })
+                val tier0F = pool.submit(Callable {
+                    buildIndexedGridMesh(
+                        minX = -600f, maxX = 600f,
+                        minZ = -600f, maxZ = 600f,
+                        cols = 72, rows = 72,
+                        cutoutHalfW = 58f, cutoutHalfD = 48f,
+                        stitchOuterMultiple = 3
+                    )
+                })
+                val tier1F = pool.submit(Callable {
+                    buildIndexedGridMesh(
+                        minX = -2400f, maxX = 2400f,
+                        minZ = -2400f, maxZ = 2400f,
+                        cols = 96, rows = 96,
+                        cutoutHalfW = 600f, cutoutHalfD = 600f,
+                        stitchOuterMultiple = 2
+                    )
+                })
+                val tier2F = pool.submit(Callable {
+                    buildIndexedGridMesh(
+                        minX = -WorldGeography.HALF_W, maxX = WorldGeography.HALF_W,
+                        minZ = -WorldGeography.HALF_D, maxZ = WorldGeography.HALF_D,
+                        cols = 144, rows = 124,
+                        cutoutHalfW = 2400f, cutoutHalfD = 2400f,
+                        stitchOuterMultiple = 1
+                    )
+                })
+                val propsF = pool.submit(Callable { buildWorldPropsAndShadows() })
+                val settlementsF = pool.submit(Callable { WorldSettlementBuilder.buildSettlements() })
+                val oceanF = pool.submit(Callable { buildOceanMesh() })
+
+                val pbrBitmaps = pbrF.get()
+                val (atlasBmp, bathyBmp) = atlasF.get()
+                val tier0Chunk = tier0F.get()
+                val tier1Chunk = tier1F.get()
+                val tier2Chunk = tier2F.get()
+                val (propsChunks, forestChunks, propShadows) = propsF.get()
+                val settlementData = settlementsF.get()
+                val oceanVerts = oceanF.get()
+
+                val allShadows = FloatArray(propShadows.size + settlementData.shadowVerts.size)
+                System.arraycopy(propShadows, 0, allShadows, 0, propShadows.size)
+                System.arraycopy(settlementData.shadowVerts, 0, allShadows, propShadows.size, settlementData.shadowVerts.size)
+
+                val allSettlementAndForestChunks = ArrayList<WorldMatChunk>(settlementData.matChunks.size + forestChunks.size)
+                allSettlementAndForestChunks.addAll(settlementData.matChunks)
+                allSettlementAndForestChunks.addAll(forestChunks)
+
+                WorldExpansionData(
+                    indexedChunks = listOf(tier0Chunk, tier1Chunk, tier2Chunk),
+                    propsChunks = propsChunks,
+                    settlementChunks = allSettlementAndForestChunks,
+                    shadowVerts = allShadows,
+                    oceanVerts = oceanVerts,
+                    bathyBitmap = bathyBmp,
+                    atlasBitmap = atlasBmp,
+                    pbrBitmaps = pbrBitmaps
+                )
+            } finally {
+                pool.shutdownNow()
+            }
+        }
+
+        private fun buildIndexedGridMesh(
+            minX: Float, maxX: Float,
+            minZ: Float, maxZ: Float,
+            cols: Int, rows: Int,
+            cutoutHalfW: Float, cutoutHalfD: Float,
+            stitchOuterMultiple: Int
+        ): IndexedTerrainChunk {
+            val vx = cols + 1
+            val vz = rows + 1
+            val vertCount = vx * vz
+            val dx = (maxX - minX) / cols
+            val dz = (maxZ - minZ) / rows
+
+            val heights = FloatArray(vertCount)
+            val verts = FloatArray(vertCount * VERTEX_FLOATS)
+
+            for (iz in 0 until vz) {
+                val z = minZ + iz * dz
+                val rowOff = iz * vx
+                for (ix in 0 until vx) {
+                    val x = minX + ix * dx
+                    val idx = rowOff + ix
+                    val s = WorldGeography.sampleTerrain(x, z)
+                    heights[idx] = s.height
+                    val o = idx * VERTEX_FLOATS
+                    verts[o] = x
+                    verts[o + 1] = s.height
+                    verts[o + 2] = z
+                    verts[o + 6] = linTerrain(s.r)
+                    verts[o + 7] = linTerrain(s.g)
+                    verts[o + 8] = linTerrain(s.b)
+                    verts[o + 9] = s.roughness
+                    verts[o + 10] = s.lavaGlow
+                    verts[o + 11] = s.rockWeight
+                    verts[o + 12] = s.sandSnowWeight
+                }
+            }
+
+            // Seamlessly stitch outer border heights & PBR parameters to next LOD ring (zero cracks!)
+            if (stitchOuterMultiple > 1) {
+                val m = stitchOuterMultiple
+                for (ix in 0 until vx) {
+                    val rem = ix % m
+                    if (rem != 0) {
+                        val i0 = ix - rem
+                        val i1 = (i0 + m).coerceAtMost(cols)
+                        val t = rem.toFloat() / max(1, i1 - i0)
+                        for (iz in intArrayOf(0, rows)) {
+                            val id = iz * vx + ix
+                            val a = iz * vx + i0
+                            val b = iz * vx + i1
+                            val h = heights[a] + (heights[b] - heights[a]) * t
+                            heights[id] = h
+                            val oi = id * VERTEX_FLOATS
+                            val oa = a * VERTEX_FLOATS
+                            val ob = b * VERTEX_FLOATS
+                            verts[oi + 1] = h
+                            for (k in 6..12) {
+                                verts[oi + k] = verts[oa + k] + (verts[ob + k] - verts[oa + k]) * t
+                            }
+                        }
+                    }
+                }
+                for (iz in 0 until vz) {
+                    val rem = iz % m
+                    if (rem != 0) {
+                        val j0 = iz - rem
+                        val j1 = (j0 + m).coerceAtMost(rows)
+                        val t = rem.toFloat() / max(1, j1 - j0)
+                        for (ix in intArrayOf(0, cols)) {
+                            val id = iz * vx + ix
+                            val a = j0 * vx + ix
+                            val b = j1 * vx + ix
+                            val h = heights[a] + (heights[b] - heights[a]) * t
+                            heights[id] = h
+                            val oi = id * VERTEX_FLOATS
+                            val oa = a * VERTEX_FLOATS
+                            val ob = b * VERTEX_FLOATS
+                            verts[oi + 1] = h
+                            for (k in 6..12) {
+                                verts[oi + k] = verts[oa + k] + (verts[ob + k] - verts[oa + k]) * t
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Smooth central-difference vertex normals
+            for (iz in 0 until vz) {
+                val iz0 = (iz - 1).coerceAtLeast(0)
+                val iz1 = (iz + 1).coerceAtMost(rows)
+                val invSpanZ = 1f / max(1e-3f, (iz1 - iz0) * dz)
+                val rowOff = iz * vx
+                val row0 = iz0 * vx
+                val row1 = iz1 * vx
+                for (ix in 0 until vx) {
+                    val ix0 = (ix - 1).coerceAtLeast(0)
+                    val ix1 = (ix + 1).coerceAtMost(cols)
+                    val invSpanX = 1f / max(1e-3f, (ix1 - ix0) * dx)
+                    val dhdx = (heights[rowOff + ix1] - heights[rowOff + ix0]) * invSpanX
+                    val dhdz = (heights[row1 + ix] - heights[row0 + ix]) * invSpanZ
+                    val nx = -dhdx; val ny = 1f; val nz = -dhdz
+                    val invLen = 1f / max(1e-5f, sqrt(nx * nx + ny * ny + nz * nz))
+                    val o = (rowOff + ix) * VERTEX_FLOATS
+                    verts[o + 3] = nx * invLen
+                    verts[o + 4] = ny * invLen
+                    verts[o + 5] = nz * invLen
+                }
+            }
+
+            val rawIdx = ShortArray(cols * rows * 6)
+            var iPos = 0
+            for (iz in 0 until rows) {
+                val zMid = minZ + (iz + 0.5f) * dz
+                val rowOff = iz * vx
+                for (ix in 0 until cols) {
+                    val xMid = minX + (ix + 0.5f) * dx
+                    if (abs(xMid) < cutoutHalfW && abs(zMid) < cutoutHalfD) continue
+                    val i00 = (rowOff + ix).toShort()
+                    val i10 = (rowOff + ix + 1).toShort()
+                    val i01 = (rowOff + vx + ix).toShort()
+                    val i11 = (rowOff + vx + ix + 1).toShort()
+                    rawIdx[iPos++] = i00; rawIdx[iPos++] = i01; rawIdx[iPos++] = i11
+                    rawIdx[iPos++] = i00; rawIdx[iPos++] = i11; rawIdx[iPos++] = i10
+                }
+            }
+
+            return IndexedTerrainChunk(verts, rawIdx.copyOf(iPos))
+        }
+
+        private fun buildWorldPropsAndShadows(): Triple<List<IndexedTerrainChunk>, List<WorldMatChunk>, FloatArray> {
+            val builder = IndexedPropBuilder()
+            val forest = WorldForestBuilder()
+            val shadows = ShadowQuadBuilder()
+            val rng = FastRng(73199)
+            var treeSeed = 101
+
+            // Photorealistic 3D European Oak (identical bark, limbs & 3D alpha-cutout oak leaf boughs as village!)
+            fun addDetailedAnnoOak(x: Float, y0: Float, z: Float, s: Float, rot: Float, pal: FloatArray) {
+                forest.addOakTree(x, y0, z, s, rot, treeSeed++, pal[0], pal[1], pal[2], detailed = true)
+                shadows.addTreeShadow(x, z, 2.08f * s, 1.38f)
+            }
+
+            // Photorealistic 3D European Oak for distant continents
+            fun addMacroAnnoOak(x: Float, y0: Float, z: Float, s: Float, rot: Float, pal: FloatArray) {
+                forest.addOakTree(x, y0, z, s, rot, treeSeed++, pal[0], pal[1], pal[2], detailed = false)
+                shadows.addTreeShadow(x, z, 2.02f * s, 1.35f)
+            }
+
+            // Photorealistic 3D Layered Norway Spruce / Conifer
+            fun addAnnoConifer(x: Float, y0: Float, z: Float, s: Float, rot: Float, pal: FloatArray, detailed: Boolean = true) {
+                forest.addConiferTree(x, y0, z, s, rot, treeSeed++, pal[0], pal[1], pal[2], detailed = detailed)
+                shadows.addTreeShadow(x, z, 1.65f * s, 1.55f)
+            }
+
+            fun addJungleTree(x: Float, y0: Float, z: Float, s: Float, rot: Float, r: Float, g: Float, b: Float) {
+                forest.addJungleTree(x, y0, z, s, rot, treeSeed++, r, g, b)
+                shadows.addTreeShadow(x, z, 2.55f * s, 1.35f)
+            }
+
+            fun addSavannaAcacia(x: Float, y0: Float, z: Float, s: Float, rot: Float) {
+                forest.addSavannaAcacia(x, y0, z, s, rot, treeSeed++)
+                shadows.addTreeShadow(x, z, 2.45f * s, 1.32f)
+            }
+
+            fun addOasisPalm(x: Float, y0: Float, z: Float, s: Float, rot: Float) {
+                forest.addOasisPalm(x, y0, z, s, rot, treeSeed++)
+                shadows.addTreeShadow(x, z, 1.55f * s, 1.50f)
+            }
+
+            fun addRedMesaButte(x: Float, y0: Float, z: Float, rad: Float, h: Float, rot: Float) {
+                builder.addTaperedCylinder(x, y0 - 8f, z, rad * 1.24f, rad * 0.92f, h * 0.45f + 8f, 6, rot, 0.66f, 0.34f, 0.20f, 0.88f, 1.0f, 0f, capTop = true, botShade = 0.68f, topShade = 0.96f)
+                builder.addTaperedCylinder(x + cos(rot) * rad * 0.08f, y0 + h * 0.42f, z + sin(rot) * rad * 0.08f, rad * 0.86f, rad * 0.68f, h * 0.58f, 6, rot + 0.35f, 0.74f, 0.40f, 0.24f, 0.84f, 1.0f, 0f, capTop = true, botShade = 0.74f, topShade = 1.06f)
+            }
+
+            fun addBoulder(x: Float, y0: Float, z: Float, s: Float, r: Float, g: Float, b: Float) {
+                builder.addSmoothLobe(x, y0 + 0.35f * s, z, 1.15f * s, 0.68f * s, 0.95f * s, r, g, b, 0.86f, 0f, rockW = 1.0f)
+            }
+
+            // =========================================================================
+            // A. SEAMLESS ANNO VILLAGE BORDERLANDS (strictly outside ±72 x ±62, within ±560)
+            // Tightly stitches the perimeter woodland right across ±72 x ±62 with ZERO empty moat,
+            // matching exact locked 6-lobe oaks, 5-tier conifers, shrubs, density & scale!
+            // =========================================================================
+            val borderTrees = ArrayList<FloatArray>(340)
+
+            // A1. Close perimeter stitch band (0.8 .. 42 units outside the locked rectangle)
+            for (i in 0 until 540) {
+                if (borderTrees.size >= 115) break
+                val x = (rng.nextFloat() - 0.5f) * 232f
+                val z = (rng.nextFloat() - 0.5f) * 212f
+                if (abs(x) < 72.8f && abs(z) < 62.8f) continue
+                // Keep clear of radiating countryside dirt roads & immediate suburb plots
+                if ((abs(z - 11f) < 6f && abs(x) < 230f) || (abs(x - 12f) < 6f && z < -62f && z > -210f) ||
+                    (abs(x - 24f) < 6f && z > 62f && z < 205f)
+                ) continue
+                val s = WorldGeography.sampleTerrain(x, z)
+                if (s.waterDepth > 0f || s.biome == WorldBiome.RIVER_LAKE) continue
+
+                val edgeDist = max(0f, max(abs(x) - 72f, abs(z) - 62f))
+                val minGap = 4.2f + edgeDist * 0.075f
+                var tooClose = false
+                for (bt in borderTrees) {
+                    val ddx = bt[0] - x; val ddz = bt[1] - z
+                    if (ddx * ddx + ddz * ddz < minGap * minGap) { tooClose = true; break }
+                }
+                if (tooClose) continue
+
+                val sc = (0.80f + rng.nextFloat() * 0.68f) * (1f + edgeDist * 0.0038f)
+                val isCon = rng.nextFloat() < 0.28f
+                val rot = rng.nextFloat() * TWO_PI
+                borderTrees.add(floatArrayOf(x, z))
+                if (isCon) {
+                    val pal = VILLAGE_CONIFER_PAL[rng.nextInt(VILLAGE_CONIFER_PAL.size)]
+                    addAnnoConifer(x, s.height - 0.15f, z, sc, rot, pal)
+                } else {
+                    val pal = VILLAGE_OAK_PAL[rng.nextInt(VILLAGE_OAK_PAL.size)]
+                    addDetailedAnnoOak(x, s.height - 0.15f, z, sc, rot, pal)
+                }
+            }
+
+            // A2. Outer borderland groves & rolling Aurelia hills (within ±560)
+            for (i in 0 until 820) {
+                if (borderTrees.size >= 310) break
+                val ringT = rng.nextFloat().pow(1.45f)
+                val radius = 78f + ringT * 480f
+                val ang = rng.nextFloat() * TWO_PI
+                val x = cos(ang) * radius * 1.08f
+                val z = sin(ang) * radius * 0.95f
+                if (abs(x) < 73.5f && abs(z) < 63.5f) continue
+                // Keep trees clear of the 4 nearby Anno 1800 countryside farmsteads & radiating dirt roads
+                if (hypot(x + 152f, z - 16f) < 34f || hypot(x - 158f, z - 8f) < 34f ||
+                    hypot(x - 16f, z + 142f) < 34f || hypot(x - 32f, z - 138f) < 34f
+                ) continue
+                if ((abs(z - 11f) < 6f && abs(x) < 230f) || (abs(x - 12f) < 6f && z < -62f && z > -210f) ||
+                    (abs(x - 24f) < 6f && z > 62f && z < 205f)
+                ) continue
+                val s = WorldGeography.sampleTerrain(x, z)
+                if (s.waterDepth > 0f || s.biome == WorldBiome.RIVER_LAKE) continue
+
+                val edgeDist = max(0f, max(abs(x) - 72f, abs(z) - 62f))
+                val minGap = 6.8f + edgeDist * 0.042f
+                var tooClose = false
+                for (bt in borderTrees) {
+                    val ddx = bt[0] - x; val ddz = bt[1] - z
+                    if (ddx * ddx + ddz * ddz < minGap * minGap) { tooClose = true; break }
+                }
+                if (tooClose) continue
+
+                val sc = (0.82f + rng.nextFloat() * 0.70f) * (1f + edgeDist * 0.0046f)
+                val isCon = rng.nextFloat() < (0.28f + edgeDist * 0.0004f)
+                val rot = rng.nextFloat() * TWO_PI
+                borderTrees.add(floatArrayOf(x, z))
+                if (isCon) {
+                    val pal = VILLAGE_CONIFER_PAL[rng.nextInt(VILLAGE_CONIFER_PAL.size)]
+                    addAnnoConifer(x, s.height - 0.15f, z, sc, rot, pal)
+                } else {
+                    val pal = VILLAGE_OAK_PAL[rng.nextInt(VILLAGE_OAK_PAL.size)]
+                    if (edgeDist < 190f) {
+                        addDetailedAnnoOak(x, s.height - 0.15f, z, sc, rot, pal)
+                    } else {
+                        addMacroAnnoOak(x, s.height - 0.15f, z, sc, rot, pal)
+                    }
+                }
+            }
+
+            // Perimeter rounded shrubs & mossy boulders tucked right along the outer treeline
+            for (i in 0 until 150) {
+                val x: Float
+                val z: Float
+                if (i < 55) {
+                    x = (rng.nextFloat() - 0.5f) * 210f
+                    z = (rng.nextFloat() - 0.5f) * 190f
+                } else {
+                    val ringT = rng.nextFloat().pow(1.60f)
+                    val radius = 75f + ringT * 420f
+                    val ang = rng.nextFloat() * TWO_PI
+                    x = cos(ang) * radius * 1.06f
+                    z = sin(ang) * radius * 0.94f
+                }
+                if (abs(x) < 72.8f && abs(z) < 62.8f) continue
+                if ((abs(z - 11f) < 5f && abs(x) < 230f) || (abs(x - 12f) < 5f && z < -62f && z > -210f) ||
+                    (abs(x - 24f) < 5f && z > 62f && z < 205f)
+                ) continue
+                val s = WorldGeography.sampleTerrain(x, z)
+                if (s.waterDepth > 0f || s.biome == WorldBiome.RIVER_LAKE) continue
+                val edgeDist = max(0f, max(abs(x) - 72f, abs(z) - 62f))
+                val sc = (0.48f + rng.nextFloat() * 0.56f) * (1f + edgeDist * 0.0036f)
+                if (rng.nextFloat() < 0.78f) {
+                    val pal = VILLAGE_OAK_PAL[rng.nextInt(VILLAGE_OAK_PAL.size)]
+                    forest.addShrub(x, s.height - 0.04f, z, sc, treeSeed++, pal[0] * 0.94f, pal[1] * 0.96f, pal[2] * 0.92f)
+                    shadows.addTreeShadow(x, z, 1.05f * sc, 1.25f)
+                } else {
+                    addBoulder(x, s.height - 0.10f, z, sc * 1.05f, 0.44f, 0.43f, 0.40f)
+                }
+            }
+
+            // =========================================================================
+            // B. POLAR TABULAR & TWIN-PEAKED GLACIAL ICEBERGS (Arctic & Antarctic)
+            // =========================================================================
+            for (berg in WorldGeography.polarIcebergs) {
+                val bx = berg[0]; val bz = berg[1]; val rad = berg[2]; val h = berg[3]; val rot = berg[4]
+                builder.addTaperedCylinder(bx, -8f, bz, rad * 1.08f, rad * 0.78f, h * 0.72f + 8f, 6, rot, 0.78f, 0.91f, 0.97f, 0.30f, 0.05f, 0.95f, capTop = true, botShade = 0.62f, topShade = 1.08f)
+                builder.addTaperedCylinder(bx + cos(rot) * rad * 0.36f, -6f, bz + sin(rot) * rad * 0.36f, rad * 0.62f, rad * 0.32f, h * 1.02f + 6f, 5, rot + 0.7f, 0.85f, 0.95f, 0.99f, 0.28f, 0.05f, 0.95f, capTop = true, botShade = 0.68f, topShade = 1.08f)
+            }
+
+            // =========================================================================
+            // C. GUARANTEED SAHARANIA OASIS PALM GROVES
+            // =========================================================================
+            val oasisCenters = arrayOf(floatArrayOf(-4420f, 2550f), floatArrayOf(-3380f, 3450f))
+            for (oc in oasisCenters) {
+                for (p in 0 until 14) {
+                    val ang = (p.toFloat() / 14f) * TWO_PI + rng.nextFloat() * 0.35f
+                    val rad = 115f + rng.nextFloat() * 115f
+                    val px = oc[0] + cos(ang) * rad
+                    val pz = oc[1] + sin(ang) * rad
+                    val s = WorldGeography.sampleTerrain(px, pz)
+                    if (s.waterDepth > 0f) continue
+                    addOasisPalm(px, s.height - 1f, pz, 8.5f + rng.nextFloat() * 5.5f, rng.nextFloat() * TWO_PI)
+                }
+            }
+
+            // =========================================================================
+            // D. CONTINENTAL FORESTS, TAIGA, JUNGLES, ACACIAS, RED MESAS & CRAGS
+            // =========================================================================
+            for (i in 0 until 1950) {
+                val x = (rng.nextFloat() - 0.5f) * (WorldGeography.WORLD_WIDTH - 800f)
+                val z = (rng.nextFloat() - 0.5f) * (WorldGeography.WORLD_DEPTH - 800f)
+                if (abs(x) < 520f && abs(z) < 520f) continue
+
+                val s = WorldGeography.sampleTerrain(x, z)
+                if (s.waterDepth > 0f || s.height < 5f) continue
+                val rot = rng.nextFloat() * TWO_PI
+                val distFromCenter = hypot(x, z)
+                val macroScale = (1f + ((distFromCenter - 520f) / 3800f).coerceIn(0f, 1.35f))
+
+                when (s.biome) {
+                    WorldBiome.TEMPERATE_FOREST -> {
+                        val sc = (7.2f + rng.nextFloat() * 5.8f) * macroScale
+                        if (rng.nextFloat() < 0.72f) {
+                            addMacroAnnoOak(x, s.height - 1.5f, z, sc, rot, VILLAGE_OAK_PAL[rng.nextInt(VILLAGE_OAK_PAL.size)])
+                        } else {
+                            addAnnoConifer(x, s.height - 1.5f, z, sc * 1.05f, rot, VILLAGE_CONIFER_PAL[rng.nextInt(VILLAGE_CONIFER_PAL.size)])
+                        }
+                    }
+                    WorldBiome.ROLLING_HILLS -> {
+                        if (rng.nextFloat() < 0.36f) {
+                            val sc = (6.2f + rng.nextFloat() * 4.5f) * macroScale
+                            addMacroAnnoOak(x, s.height - 1.2f, z, sc, rot, VILLAGE_OAK_PAL[rng.nextInt(VILLAGE_OAK_PAL.size)])
+                        }
+                    }
+                    WorldBiome.BOREAL_TAIGA -> {
+                        val sc = (7.5f + rng.nextFloat() * 6.5f) * macroScale
+                        addAnnoConifer(x, s.height - 1.8f, z, sc, rot, VILLAGE_CONIFER_PAL[rng.nextInt(VILLAGE_CONIFER_PAL.size)], detailed = false)
+                    }
+                    WorldBiome.TROPICAL_RAINFOREST -> {
+                        val sc = (8.0f + rng.nextFloat() * 6.5f) * macroScale
+                        addJungleTree(
+                            x, s.height - 1.8f, z, sc, rot,
+                            0.78f + rng.nextFloat() * 0.14f,
+                            1.02f + rng.nextFloat() * 0.12f,
+                            0.74f + rng.nextFloat() * 0.10f
+                        )
+                    }
+                    WorldBiome.WETLAND_MARSH -> {
+                        if (rng.nextFloat() < 0.55f) {
+                            val sc = (6.2f + rng.nextFloat() * 4.8f) * macroScale
+                            addJungleTree(x, s.height - 1.2f, z, sc, rot, 0.84f, 0.98f, 0.76f)
+                        }
+                    }
+                    WorldBiome.SAVANNA -> {
+                        if (rng.nextFloat() < 0.48f) {
+                            val sc = (6.8f + rng.nextFloat() * 5.2f) * macroScale
+                            addSavannaAcacia(x, s.height - 1.2f, z, sc, rot)
+                        }
+                    }
+                    WorldBiome.DESERT_OASIS -> {
+                        val sc = (7.0f + rng.nextFloat() * 4.8f) * macroScale
+                        addOasisPalm(x, s.height - 1.0f, z, sc, rot)
+                    }
+                    WorldBiome.CANYON_MESA -> {
+                        if (rng.nextFloat() < 0.34f) {
+                            val rad = 26f + rng.nextFloat() * 34f
+                            val h = 38f + rng.nextFloat() * 52f
+                            addRedMesaButte(x, s.height, z, rad, h, rot)
+                        }
+                    }
+                    WorldBiome.HIGH_PLATEAU -> {
+                        if (rng.nextFloat() < 0.22f) {
+                            addBoulder(x, s.height - 1.5f, z, 14f + rng.nextFloat() * 14f, 0.52f, 0.41f, 0.30f)
+                        }
+                    }
+                    WorldBiome.VOLCANO_CALDERA -> {
+                        if (s.lavaGlow < 0.05f && rng.nextFloat() < 0.25f) {
+                            addBoulder(x, s.height - 2f, z, 14f + rng.nextFloat() * 16f, 0.22f, 0.20f, 0.19f)
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+
+            return Triple(builder.build(), forest.build(), shadows.toArray())
+        }
+
+        private fun buildOceanMesh(): FloatArray {
+            val cols = 64
+            val rows = 56
+            val minX = -WorldGeography.HALF_W - 1800f
+            val maxX = WorldGeography.HALF_W + 1800f
+            val minZ = -WorldGeography.HALF_D - 1800f
+            val maxZ = WorldGeography.HALF_D + 1800f
+            val dx = (maxX - minX) / cols
+            val dz = (maxZ - minZ) / rows
+            val waterY = -0.85f
+
+            val data = FloatArray(cols * rows * 6 * 5)
+            var idx = 0
+            fun emit(x: Float, z: Float) {
+                val u = ((x / WorldGeography.WORLD_WIDTH) + 0.5f).coerceIn(0f, 1f)
+                val v = ((z / WorldGeography.WORLD_DEPTH) + 0.5f).coerceIn(0f, 1f)
+                data[idx++] = x; data[idx++] = waterY; data[idx++] = z
+                data[idx++] = u; data[idx++] = v
+            }
+
+            for (iz in 0 until rows) {
+                val z0 = minZ + iz * dz
+                val z1 = z0 + dz
+                val zMid = (z0 + z1) * 0.5f
+                for (ix in 0 until cols) {
+                    val x0 = minX + ix * dx
+                    val x1 = x0 + dx
+                    val xMid = (x0 + x1) * 0.5f
+                    if (abs(xMid) < 220f && abs(zMid) < 220f) continue
+                    emit(x0, z0); emit(x0, z1); emit(x1, z1)
+                    emit(x0, z0); emit(x1, z1); emit(x1, z0)
+                }
+            }
+            return data.copyOf(idx)
+        }
+
+        // =========================================================================
+        // 1:1 CALIBRATED WORLD PBR SHADERS (MATCHES LOCKED ANNO 1800 `MAIN_FS`!)
+        // =========================================================================
+        private const val TERRAIN_VS = """
+            attribute vec3 aPos;
+            attribute vec3 aNormal;
+            attribute vec3 aColor;
+            attribute vec4 aMatParams;
+            uniform mat4 uVP;
+            uniform float uTime;
+            uniform float uPropsMode;
+            varying vec3 vWorldPos;
+            varying vec3 vNormal;
+            varying vec3 vColor;
+            varying vec4 vMatParams;
+            void main() {
+                vec3 wp = aPos;
+                // Gentle sunlit breeze on foliage canopies (identical frequency & sway to locked village!)
+                if (uPropsMode > 0.5 && aMatParams.y > 0.08) {
+                    float phase = wp.x * 0.24 + wp.z * 0.19 + uTime * 1.95;
+                    float sway = 0.085 * aMatParams.y;
+                    wp.x += sin(phase) * sway;
+                    wp.z += cos(phase * 0.83) * sway * 0.65;
+                }
+                vWorldPos = wp;
+                vNormal = normalize(aNormal);
+                vColor = aColor;
+                vMatParams = aMatParams;
+                gl_Position = uVP * vec4(wp, 1.0);
+            }
+        """
+
+        private const val TERRAIN_FS = """
+            precision highp float;
+            uniform sampler2D uGrassDiff;
+            uniform sampler2D uGrassBr;
+            uniform sampler2D uRockDiff;
+            uniform sampler2D uRockBr;
+            uniform sampler2D uSandSnowDiff;
+            uniform sampler2D uSandSnowBr;
+            uniform sampler2D uFoliageDiff;
+            uniform sampler2D uFoliageBr;
+            uniform vec3 uCamPos;
+            uniform float uTime;
+            uniform float uPropsMode;
+            varying vec3 vWorldPos;
+            varying vec3 vNormal;
+            varying vec3 vColor;
+            varying vec4 vMatParams;
+
+            vec3 acesFilm(vec3 x) {
+                return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+            }
+
+            void main() {
+                vec3 toCam = uCamPos - vWorldPos;
+                float dist = length(toCam);
+                vec3 V = toCam / max(dist, 0.001);
+                vec3 geomN = normalize(vNormal);
+
+                vec3 albedo = vColor;
+                vec2 bumpXY = vec2(0.0);
+                float roughness = clamp(vMatParams.x, 0.18, 0.98);
+                float wet = 0.0;
+
+                float grassSheenMask = 0.0;
+
+                if (uPropsMode > 0.5 && vMatParams.y > 0.05) {
+                    // Distortion-free world-space leaf foliage UV (zero normal-dependent concentric swirl!)
+                    vec2 fUv = vWorldPos.xz * 0.24 + vec2(vWorldPos.y * 0.19, -vWorldPos.y * 0.15);
+                    float folFade = smoothstep(280.0, 2600.0, dist);
+                    vec3 folTex = texture2D(uFoliageDiff, fUv).rgb;
+                    vec3 folBr  = texture2D(uFoliageBr, fUv).rgb;
+                    albedo = (folTex * folTex) * vColor;
+                    bumpXY = (folBr.rg * 2.0 - 1.0) * mix(0.46, 0.14, folFade);
+                    roughness = clamp(folBr.b + folFade * 0.14, 0.34, 0.94);
+                } else {
+                    // Tri-scale rotated anti-tiling 1024px PBR ground shading across the entire 10,000x map:
+                    // razor-sharp ~6.7mm/texel close-up micro-detail + rotated medium macro + seamless distant orbit!
+                    vec2 uvMicro  = vWorldPos.xz * 0.145;
+                    vec2 rotMid   = vec2(vWorldPos.x * 0.80 - vWorldPos.z * 0.60, vWorldPos.x * 0.60 + vWorldPos.z * 0.80);
+                    vec2 uvMidG   = rotMid * 0.036;
+                    vec2 rotFar   = vec2(vWorldPos.x * 0.60 + vWorldPos.z * 0.80, -vWorldPos.x * 0.80 + vWorldPos.z * 0.60);
+                    vec2 uvFar    = rotFar * 0.0062;
+                    vec2 uvProp   = vWorldPos.xz * 0.14 + vec2(vWorldPos.y * 0.11, -vWorldPos.y * 0.09);
+
+                    float microBlend = (uPropsMode > 0.5) ? 0.0 : (1.0 - smoothstep(48.0, 210.0, dist));
+                    float farBlend   = smoothstep(260.0, 2600.0, dist);
+                    float closeFade  = clamp(1.0 - smoothstep(26.0, 120.0, dist), 0.16, 0.88);
+
+                    float slope = 1.0 - clamp(geomN.y, 0.0, 1.0);
+                    float autoRock = (uPropsMode < 0.5 && vWorldPos.y > 4.5)
+                        ? smoothstep(0.18, 0.48, slope) * 0.85
+                        : 0.0;
+                    float rockW = clamp(max(vMatParams.z, autoRock), 0.0, 1.0);
+                    float sandSnowW = clamp(vMatParams.w * (1.0 - autoRock * 0.72), 0.0, 1.0);
+                    // Non-foliage 3D props (houses, roofs, roads, wheat, mesas, icebergs) never sample green meadow
+                    float grassW = (uPropsMode > 0.5) ? 0.0 : max(0.0, 1.0 - rockW - sandSnowW);
+                    if (uPropsMode > 0.5 && (rockW + sandSnowW) < 0.05) {
+                        rockW = 0.65;
+                        sandSnowW = 0.35;
+                    }
+                    float wSum = max(grassW + rockW + sandSnowW, 0.001);
+                    grassW /= wSum;
+                    rockW /= wSum;
+                    sandSnowW /= wSum;
+
+                    vec3 detailMul = vec3(0.0);
+                    vec3 pbrBr = vec3(0.0);
+                    vec3 rDiff = vec3(0.82);
+
+                    if (grassW > 0.01) {
+                        vec3 mTex;
+                        vec3 gBr;
+                        if (microBlend > 0.01) {
+                            vec3 mMicro = texture2D(uGrassDiff, uvMicro).rgb;
+                            vec3 bMicro = texture2D(uGrassBr, uvMicro).rgb;
+                            vec3 mMid   = texture2D(uGrassDiff, uvMidG).rgb;
+                            vec3 bMid   = texture2D(uGrassBr, uvMidG).rgb;
+                            vec3 midTone = clamp(mMid / vec3(0.337, 0.404, 0.200), vec3(0.76), vec3(1.28));
+                            vec3 closeComp = clamp(mMicro * mix(vec3(1.0), midTone, 0.55), vec3(0.0), vec3(1.0));
+                            mTex = mix(mMid, closeComp, microBlend * 0.82);
+                            gBr  = mix(bMid, vec3(mix(bMid.rg, bMicro.rg, 0.74), mix(bMid.b, bMicro.b, 0.78)), microBlend);
+                        } else if (farBlend <= 0.02) {
+                            mTex = texture2D(uGrassDiff, uvMidG).rgb;
+                            gBr  = texture2D(uGrassBr, uvMidG).rgb;
+                        } else if (farBlend >= 0.98) {
+                            mTex = texture2D(uGrassDiff, uvFar).rgb;
+                            gBr  = texture2D(uGrassBr, uvFar).rgb;
+                        } else {
+                            mTex = mix(texture2D(uGrassDiff, uvMidG).rgb, texture2D(uGrassDiff, uvFar).rgb, farBlend * 0.72);
+                            gBr  = mix(texture2D(uGrassBr, uvMidG).rgb,   texture2D(uGrassBr, uvFar).rgb,   farBlend * 0.70);
+                        }
+                        // Normalized around locked village perimeter base (0.337, 0.404, 0.200)^2
+                        vec3 meadowLin = (mTex * mTex) / vec3(0.1136, 0.1632, 0.0400);
+                        vec3 meadowNorm = clamp(meadowLin, vec3(0.56), vec3(1.58));
+                        float lockedCloseLift = mix(1.0, 1.693, closeFade * 0.42);
+                        vec3 grassMul = meadowNorm * mix(1.05, lockedCloseLift, 1.0 - farBlend * 0.55);
+                        detailMul += grassMul * grassW;
+                        pbrBr += gBr * grassW;
+                        grassSheenMask = grassW * (1.0 - farBlend * 0.75);
+                    }
+
+                    if (rockW > 0.01 || autoRock > 0.02) {
+                        vec3 rBr;
+                        if (uPropsMode > 0.5) {
+                            rDiff = texture2D(uRockDiff, uvProp * 0.85).rgb;
+                            rBr   = texture2D(uRockBr, uvProp * 0.85).rgb;
+                        } else {
+                            // Elevation-aware cliff strata projection prevents vertical stretching on steep canyon & alpine walls
+                            float cliffT = smoothstep(0.18, 0.52, slope);
+                            vec2 cliffPos = mix(vWorldPos.xz, vec2((vWorldPos.x + vWorldPos.z) * 0.7071, vWorldPos.y * 1.25), cliffT);
+                            vec2 uvRockMicro = cliffPos * 0.110;
+                            vec2 uvRockMid   = vec2(cliffPos.x * 0.80 - cliffPos.y * 0.60, cliffPos.x * 0.60 + cliffPos.y * 0.80) * 0.026;
+                            if (microBlend > 0.01) {
+                                vec3 rm = texture2D(uRockDiff, uvRockMicro).rgb;
+                                vec3 rbm = texture2D(uRockBr, uvRockMicro).rgb;
+                                vec3 rMid = texture2D(uRockDiff, uvRockMid).rgb;
+                                vec3 rbMid = texture2D(uRockBr, uvRockMid).rgb;
+                                vec3 rComp = clamp(rm * clamp(rMid * 1.20, vec3(0.72), vec3(1.26)), vec3(0.0), vec3(1.0));
+                                rDiff = mix(rMid, rComp, microBlend * 0.80);
+                                rBr   = mix(rbMid, vec3(mix(rbMid.rg, rbm.rg, 0.72), mix(rbMid.b, rbm.b, 0.75)), microBlend);
+                            } else if (farBlend <= 0.02) {
+                                rDiff = texture2D(uRockDiff, uvRockMid).rgb;
+                                rBr   = texture2D(uRockBr, uvRockMid).rgb;
+                            } else if (farBlend >= 0.98) {
+                                rDiff = texture2D(uRockDiff, uvFar * 0.95).rgb;
+                                rBr   = texture2D(uRockBr, uvFar * 0.95).rgb;
+                            } else {
+                                rDiff = mix(texture2D(uRockDiff, uvRockMid).rgb, texture2D(uRockDiff, uvFar * 0.95).rgb, farBlend);
+                                rBr   = mix(texture2D(uRockBr, uvRockMid).rgb,   texture2D(uRockBr, uvFar * 0.95).rgb,   farBlend);
+                            }
+                        }
+                        vec3 rockMul = mix(vec3(1.0), rDiff * 1.20, mix(0.68, 0.34, farBlend));
+                        detailMul += rockMul * rockW;
+                        pbrBr += rBr * rockW;
+                    }
+
+                    if (sandSnowW > 0.01) {
+                        vec3 sDiff;
+                        vec3 sBr;
+                        if (uPropsMode > 0.5) {
+                            sDiff = texture2D(uSandSnowDiff, uvProp * 0.90).rgb;
+                            sBr   = texture2D(uSandSnowBr, uvProp * 0.90).rgb;
+                        } else {
+                            vec2 uvSandMicro = vWorldPos.xz * 0.125;
+                            vec2 uvSandMid   = rotMid * 0.028;
+                            if (microBlend > 0.01) {
+                                vec3 sm = texture2D(uSandSnowDiff, uvSandMicro).rgb;
+                                vec3 sbm = texture2D(uSandSnowBr, uvSandMicro).rgb;
+                                vec3 sMid = texture2D(uSandSnowDiff, uvSandMid).rgb;
+                                vec3 sbMid = texture2D(uSandSnowBr, uvSandMid).rgb;
+                                vec3 sComp = clamp(sm * clamp(sMid * 1.18, vec3(0.78), vec3(1.22)), vec3(0.0), vec3(1.0));
+                                sDiff = mix(sMid, sComp, microBlend * 0.78);
+                                sBr   = mix(sbMid, vec3(mix(sbMid.rg, sbm.rg, 0.74), mix(sbMid.b, sbm.b, 0.76)), microBlend);
+                            } else if (farBlend <= 0.02) {
+                                sDiff = texture2D(uSandSnowDiff, uvSandMid).rgb;
+                                sBr   = texture2D(uSandSnowBr, uvSandMid).rgb;
+                            } else if (farBlend >= 0.98) {
+                                sDiff = texture2D(uSandSnowDiff, uvFar * 0.95).rgb;
+                                sBr   = texture2D(uSandSnowBr, uvFar * 0.95).rgb;
+                            } else {
+                                sDiff = mix(texture2D(uSandSnowDiff, uvSandMid).rgb, texture2D(uSandSnowDiff, uvFar * 0.95).rgb, farBlend);
+                                sBr   = mix(texture2D(uSandSnowBr, uvSandMid).rgb,   texture2D(uSandSnowBr, uvFar * 0.95).rgb,   farBlend);
+                            }
+                        }
+                        vec3 sandMul = mix(vec3(1.0), sDiff * 1.18, mix(0.58, 0.26, farBlend));
+                        detailMul += sandMul * sandSnowW;
+                        pbrBr += sBr * sandSnowW;
+                    }
+
+                    albedo = vColor * detailMul;
+
+                    if (autoRock > 0.02) {
+                        vec3 strataTint = mix(albedo * 0.78, vec3(0.18, 0.16, 0.14) * (rDiff * 1.24), 0.48);
+                        albedo = mix(albedo, strataTint, autoRock * 0.72);
+                    }
+
+                    // Exclude the dry inland meadow valley surrounding the locked village from coastal wet-mud darkening
+                    float inlandDry = 1.0 - smoothstep(140.0, 230.0, max(abs(vWorldPos.x) - 72.0, abs(vWorldPos.z) - 62.0));
+                    if (uPropsMode < 0.5 && vWorldPos.y > -2.5 && vWorldPos.y < 3.4) {
+                        wet = (1.0 - smoothstep(-0.6, 3.4, vWorldPos.y)) * (1.0 - inlandDry);
+                        albedo *= mix(1.0, 0.74, wet * 0.50);
+                    }
+
+                    // Crisp close-up 3D micro-relief + distance-attenuated Toksvig-safe roughness (zero distant shimmer!)
+                    float bumpGain = mix(0.52, 0.16, farBlend) * mix(0.80, 1.08, microBlend);
+                    bumpXY = (pbrBr.rg * 2.0 - 1.0) * bumpGain;
+                    roughness = clamp(mix(vMatParams.x, pbrBr.b, mix(0.42, 0.62, microBlend)) - wet * 0.26 + farBlend * 0.14 + slope * 0.06, 0.22, 0.98);
+                }
+
+                // TBN tangent frame normal perturbation (exact match to MAIN_FS!)
+                vec3 upRef = abs(geomN.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+                vec3 T = normalize(cross(upRef, geomN));
+                vec3 B = cross(geomN, T);
+                vec3 N = normalize(geomN + T * bumpXY.x + B * bumpXY.y);
+
+                // Warm golden afternoon sunlight from upper-left (-78, 86, -66)
+                vec3 L = vec3(-0.5831, 0.6429, -0.4934);
+                vec3 H = normalize(L + V);
+                float ndotl = max(dot(N, L), 0.0);
+                float ndotv = max(dot(N, V), 0.001);
+                float ndoth = max(dot(N, H), 0.0);
+                float vdoth = clamp(dot(V, H), 0.0, 1.0);
+
+                vec3 sunCol = vec3(1.88, 1.68, 1.36);
+                vec3 diffuse = albedo * sunCol * ndotl;
+
+                // Physically-inspired GGX specular + Schlick Fresnel sheen (identical to MAIN_FS!)
+                float a = roughness * roughness;
+                float a2 = max(a * a, 0.004);
+                float denom = ndoth * ndoth * (a2 - 1.0) + 1.0;
+                float ndf = a2 / (3.14159 * denom * denom + 0.0001);
+                float fv = clamp(1.0 - vdoth, 0.0, 1.0);
+                float fv2 = fv * fv;
+                vec3 F0 = vec3(0.04);
+                vec3 F = F0 + (1.0 - F0) * (fv2 * fv2 * fv);
+                float specVis = 0.25 / max(ndotl * ndotv + 0.22, 0.22);
+                vec3 specular = min(ndf * specVis * F, vec3(2.2)) * sunCol * ndotl;
+
+                // Subsurface warm golden foliage translucency (identical to MAIN_FS!) or molten caldera glow
+                vec3 sss = vec3(0.0);
+                vec3 lavaEmit = vec3(0.0);
+                if (uPropsMode > 0.5) {
+                    float translu = vMatParams.y;
+                    if (translu > 0.01) {
+                        vec3 backDir = normalize(-L + N * 0.38);
+                        float backGlow = pow(clamp(dot(V, backDir), 0.0, 1.0), 2.8);
+                        sss = albedo * vec3(1.25, 1.12, 0.58) * (backGlow * translu * 0.72);
+                    }
+                } else {
+                    float lava = vMatParams.y;
+                    if (lava > 0.02) {
+                        float pulse = 0.80 + 0.25 * sin(uTime * 2.4 + vWorldPos.x * 0.05);
+                        lavaEmit = vec3(2.4, 0.52, 0.08) * (lava * pulse);
+                    }
+                }
+
+                // Cool skylight fill + warm olive ground bounce + Fresnel sky glaze + subtle sunlit grass velvet sheen
+                float hemiT = N.y * 0.5 + 0.5;
+                vec3 hemiAmbient = mix(vec3(0.11, 0.12, 0.06), vec3(0.25, 0.33, 0.45), hemiT) * albedo;
+                float nv1 = clamp(1.0 - ndotv, 0.0, 1.0);
+                float nv2 = nv1 * nv1;
+                float skyFresnel = (nv2 * nv2) * (1.0 - roughness) * 0.28;
+                vec3 envGlaze = vec3(0.32, 0.40, 0.52) * skyFresnel * (0.45 + 0.55 * hemiT);
+                vec3 rim = albedo * vec3(0.11, 0.13, 0.17) * max(dot(N, vec3(0.648, 0.432, 0.627)), 0.0);
+                vec3 grassSheen = albedo * vec3(0.26, 0.32, 0.14) * (nv2 * nv1) * grassSheenMask * (0.30 + 0.70 * ndotl);
+
+                vec3 hdr = hemiAmbient + envGlaze + diffuse + specular + sss + rim + grassSheen + lavaEmit;
+
+                // Warm sunlit European aerial perspective haze matching MAIN_FS & sky horizon
+                float fogScale = 0.0021 / (1.0 + max(uCamPos.y - 90.0, 0.0) * 0.0045);
+                float fogDist = dist * fogScale;
+                float fogAmt = clamp(1.0 - exp(-(fogDist * fogDist)), 0.0, 0.36);
+                hdr = mix(hdr, vec3(0.60, 0.58, 0.50), fogAmt);
+
+                vec3 mapped = acesFilm(hdr * 0.96);
+                float luma = dot(mapped, vec3(0.299, 0.587, 0.114));
+                mapped = clamp(mix(vec3(luma), mapped, 1.08), 0.0, 1.0);
+                gl_FragColor = vec4(pow(max(mapped, vec3(0.0001)), vec3(0.4545)), 1.0);
+            }
+        """
+
+        // Soft directional afternoon tree-cast shadow blob shader matching locked village PCF shadows
+        private const val SHADOW_BLOB_VS = """
+            attribute vec3 aPos;
+            attribute vec2 aUv;
+            uniform mat4 uVP;
+            varying vec3 vWorldPos;
+            varying vec2 vUv;
+            void main() {
+                vWorldPos = aPos;
+                vUv = aUv;
+                gl_Position = uVP * vec4(aPos, 1.0);
+            }
+        """
+
+        private const val SHADOW_BLOB_FS = """
+            precision mediump float;
+            uniform vec3 uCamPos;
+            varying vec3 vWorldPos;
+            varying vec2 vUv;
+            void main() {
+                float r2 = dot(vUv, vUv);
+                if (r2 >= 1.0) discard;
+                float soft = exp(-r2 * 3.1) * (1.0 - smoothstep(0.55, 1.0, r2));
+                float dist = length(uCamPos - vWorldPos);
+                float distFade = clamp(1.0 - smoothstep(2200.0, 6500.0, dist), 0.15, 1.0);
+                gl_FragColor = vec4(0.08, 0.11, 0.07, soft * 0.48 * distFade);
+            }
+        """
+
+        private const val OCEAN_VS = """
+            attribute vec3 aPos;
+            attribute vec2 aUv;
+            uniform mat4 uVP;
+            varying vec3 vWorldPos;
+            varying vec2 vUv;
+            void main() {
+                vWorldPos = aPos;
+                vUv = aUv;
+                gl_Position = uVP * vec4(aPos, 1.0);
+            }
+        """
+
+        private const val OCEAN_FS = """
+            precision highp float;
+            uniform sampler2D uBathyTex;
+            uniform sampler2D uWaveBrTex;
+            uniform vec3 uCamPos;
+            uniform float uTime;
+            varying vec3 vWorldPos;
+            varying vec2 vUv;
+
+            vec3 acesFilm(vec3 x) {
+                return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+            }
+
+            void main() {
+                vec3 toCam = uCamPos - vWorldPos;
+                float dist = length(toCam);
+                vec3 V = toCam / max(dist, 0.001);
+
+                vec3 bathy = texture2D(uBathyTex, vUv).rgb;
+                float depth = bathy.r;
+                float reef = bathy.g;
+                float polar = bathy.b;
+
+                vec2 wUv1 = vWorldPos.xz * 0.0065 + vec2(uTime * 0.022, uTime * 0.014);
+                vec2 wUv2 = vWorldPos.xz * 0.0135 - vec2(uTime * 0.017, -uTime * 0.024);
+                vec2 nTex1 = texture2D(uWaveBrTex, wUv1).rg * 2.0 - 1.0;
+                vec2 nTex2 = texture2D(uWaveBrTex, wUv2).rg * 2.0 - 1.0;
+                float w1 = sin(vWorldPos.x * 0.016 + uTime * 1.10 + cos(vWorldPos.z * 0.013) * 1.5);
+                float w2 = cos(vWorldPos.z * 0.022 - uTime * 0.90 + sin(vWorldPos.x * 0.015) * 1.3);
+                float rippleFade = clamp(1.0 - smoothstep(900.0, 8200.0, dist), 0.16, 1.0);
+                vec2 waveSlope = (vec2(w1, w2) * 0.024 + (nTex1 + nTex2 * 0.65) * 0.038) * rippleFade;
+                vec3 N = normalize(vec3(waveSlope.x, 1.0, waveSlope.y));
+
+                vec3 deepSea = mix(vec3(0.014, 0.054, 0.135), vec3(0.024, 0.068, 0.125), polar);
+                vec3 shallowSea = mix(vec3(0.044, 0.195, 0.255), vec3(0.08, 0.34, 0.38), polar * 0.35);
+                vec3 coralTurquoise = vec3(0.062, 0.45, 0.43);
+                vec3 waterCol = mix(shallowSea, deepSea, smoothstep(0.04, 0.65, depth));
+                waterCol = mix(waterCol, coralTurquoise, reef * 0.88);
+
+                float foamWave = sin(depth * 58.0 - uTime * 2.2 + w1 * 2.0 + nTex1.x * 2.4) * 0.5 + 0.5;
+                float shoreFoam = (1.0 - smoothstep(0.005, 0.058, depth)) * smoothstep(0.32, 0.82, foamWave);
+                waterCol = mix(waterCol, vec3(0.78, 0.82, 0.82), shoreFoam * 0.65);
+
+                vec3 L = vec3(-0.5831, 0.6429, -0.4934);
+                vec3 H = normalize(L + V);
+                float ndotl = max(dot(N, L), 0.0);
+                float ndotv = max(dot(N, V), 0.001);
+                float ndoth = max(dot(N, H), 0.0);
+
+                float fresnel = 0.04 + 0.96 * pow(clamp(1.0 - ndotv, 0.0, 1.0), 4.2);
+                vec3 skyRefl = vec3(0.28, 0.39, 0.54);
+                vec3 sunCol = vec3(1.92, 1.70, 1.36);
+                float glintBlend = smoothstep(800.0, 7500.0, dist);
+                float glintExp = mix(92.0, 28.0, glintBlend);
+                float glintAmp = mix(1.30, 0.58, glintBlend);
+                float hSafe = max(ndoth, 0.0001);
+                float h2 = hSafe * hSafe;
+                float h4 = h2 * h2;
+                float h8 = h4 * h4;
+                float h18 = (h8 * h8) * h2;
+                float sunGlint = pow(hSafe, glintExp) * glintAmp + h18 * 0.14;
+
+                vec3 hdr = waterCol * (0.34 + 0.82 * ndotl) + skyRefl * fresnel * 0.88 + sunCol * sunGlint;
+
+                float fogScale = 0.0021 / (1.0 + max(uCamPos.y - 90.0, 0.0) * 0.0045);
+                float fogDist = dist * fogScale;
+                float fogAmt = clamp(1.0 - exp(-(fogDist * fogDist)), 0.0, 0.36);
+                hdr = mix(hdr, vec3(0.60, 0.58, 0.50), fogAmt);
+
+                vec3 mapped = acesFilm(hdr * 0.96);
+                float alpha = mix(0.84, 0.98, smoothstep(0.0, 0.12, depth));
+                gl_FragColor = vec4(pow(max(clamp(mapped, 0.0, 1.0), vec3(0.0001)), vec3(0.4545)), alpha);
+            }
+        """
+    }
+}
