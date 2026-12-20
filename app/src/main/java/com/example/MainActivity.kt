@@ -37,13 +37,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.Terrain
+import androidx.compose.material.icons.rounded.Thunderstorm
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -75,7 +81,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.anno3d.AnnoGlView
+import com.example.anno3d.WeatherType
 import com.example.anno3d.WorldGeography
 import com.example.ui.theme.WeightOfTheCrownTheme
 import kotlinx.coroutines.delay
@@ -96,6 +104,9 @@ class MainActivity : ComponentActivity() {
 private fun AnnoDioramaScreen() {
     var glViewRef by remember { mutableStateOf<AnnoGlView?>(null) }
     var atlasExpanded by remember { mutableStateOf(false) }
+    var weatherExpanded by remember { mutableStateOf(false) }
+    var currentWeather by remember { mutableStateOf(WeatherType.CLEAR) }
+    var autoWeather by remember { mutableStateOf(false) }
     var atlasBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var camTargetX by remember { mutableFloatStateOf(2.5f) }
     var camTargetZ by remember { mutableFloatStateOf(8.5f) }
@@ -148,6 +159,10 @@ private fun AnnoDioramaScreen() {
                     if (reg != regionTitle) regionTitle = reg
                     if (bio != biomeSubtitle) biomeSubtitle = bio
                 }
+                val rw = r.currentWeatherType
+                if (rw != currentWeather) currentWeather = rw
+                val ra = r.isAutoWeatherEnabled
+                if (ra != autoWeather) autoWeather = ra
             }
             delay(200L)
         }
@@ -402,6 +417,176 @@ private fun AnnoDioramaScreen() {
             }
         }
 
+        // Bottom-left compact dynamic Weather HUD (5 presets + auto-cycle toggle)
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(start = 16.dp, bottom = 16.dp, end = 88.dp),
+            horizontalAlignment = Alignment.Start
+        ) {
+            AnimatedVisibility(
+                visible = weatherExpanded,
+                enter = fadeIn() + scaleIn(initialScale = 0.92f),
+                exit = fadeOut() + scaleOut(targetScale = 0.92f)
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .padding(bottom = 8.dp)
+                        .widthIn(min = 232.dp, max = 286.dp)
+                        .testTag("weather_selector_panel"),
+                    shape = RoundedCornerShape(18.dp),
+                    color = ComposeColor(0xE01A1713),
+                    border = BorderStroke(1.dp, panelBorder),
+                    shadowElevation = 10.dp
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "날씨 설정",
+                                    color = textPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = currentWeather.subtitleKo,
+                                    color = textSecondary,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Surface(
+                                onClick = {
+                                    val next = !autoWeather
+                                    autoWeather = next
+                                    glViewRef?.renderer?.setAutoWeather(next)
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (autoWeather) ComposeColor(0x55E5C17B) else ComposeColor(0x28E6D8BE),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (autoWeather) ComposeColor(0xFFE5C17B) else ComposeColor(0x45E6D4B0)
+                                ),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("weather_auto_toggle")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Autorenew,
+                                        contentDescription = if (autoWeather) "자동 날씨 변화 끄기" else "자동 날씨 변화 켜기",
+                                        tint = if (autoWeather) ComposeColor(0xFFFFDF94) else textSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "자동",
+                                        color = if (autoWeather) textPrimary else textSecondary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+
+                        val firstRow = listOf(WeatherType.CLEAR, WeatherType.FOG, WeatherType.RAIN)
+                        val secondRow = listOf(WeatherType.STORM, WeatherType.SNOW)
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            firstRow.forEach { type ->
+                                WeatherOptionButton(
+                                    type = type,
+                                    selected = currentWeather == type,
+                                    textPrimary = textPrimary,
+                                    textSecondary = textSecondary,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        currentWeather = type
+                                        autoWeather = false
+                                        glViewRef?.renderer?.setWeather(type)
+                                    }
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            secondRow.forEach { type ->
+                                WeatherOptionButton(
+                                    type = type,
+                                    selected = currentWeather == type,
+                                    textPrimary = textPrimary,
+                                    textSecondary = textSecondary,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        currentWeather = type
+                                        autoWeather = false
+                                        glViewRef?.renderer?.setWeather(type)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Surface(
+                onClick = { weatherExpanded = !weatherExpanded },
+                shape = RoundedCornerShape(16.dp),
+                color = panelBg,
+                border = BorderStroke(1.dp, panelBorder),
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("weather_toggle_button")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = weatherIcon(currentWeather),
+                        contentDescription = if (weatherExpanded) "날씨 설정 닫기" else "날씨 설정 열기",
+                        tint = weatherAccent(currentWeather),
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = currentWeather.labelKo,
+                        color = textPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (autoWeather) {
+                        Text(
+                            text = "자동",
+                            color = ComposeColor(0xFFE5C17B),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        }
+
         // Minimal floating camera controls tucked cleanly in bottom-right with safeDrawing insets
         Surface(
             modifier = Modifier
@@ -465,4 +650,65 @@ private fun AnnoDioramaScreen() {
             }
         }
     }
+}
+
+@Composable
+private fun WeatherOptionButton(
+    type: WeatherType,
+    selected: Boolean,
+    textPrimary: ComposeColor,
+    textSecondary: ComposeColor,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val accent = weatherAccent(type)
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) ComposeColor(0x52E6D8BE) else ComposeColor(0x24E6D8BE),
+        border = BorderStroke(
+            width = if (selected) 1.3.dp else 1.dp,
+            color = if (selected) accent else ComposeColor(0x40E6D4B0)
+        ),
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .testTag("weather_option_${type.id}")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = weatherIcon(type),
+                contentDescription = "${type.labelKo} 날씨 선택",
+                tint = accent,
+                modifier = Modifier.size(17.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = type.labelKo,
+                color = if (selected) textPrimary else textSecondary,
+                fontSize = 12.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+private fun weatherIcon(type: WeatherType): ImageVector = when (type) {
+    WeatherType.CLEAR -> Icons.Rounded.WbSunny
+    WeatherType.FOG -> Icons.Rounded.Cloud
+    WeatherType.RAIN -> Icons.Rounded.WaterDrop
+    WeatherType.STORM -> Icons.Rounded.Thunderstorm
+    WeatherType.SNOW -> Icons.Rounded.AcUnit
+}
+
+private fun weatherAccent(type: WeatherType): ComposeColor = when (type) {
+    WeatherType.CLEAR -> ComposeColor(0xFFF5C96B)
+    WeatherType.FOG -> ComposeColor(0xFFC5D0DC)
+    WeatherType.RAIN -> ComposeColor(0xFF7BC0F5)
+    WeatherType.STORM -> ComposeColor(0xFFAAB8FF)
+    WeatherType.SNOW -> ComposeColor(0xFFC2EEFF)
 }

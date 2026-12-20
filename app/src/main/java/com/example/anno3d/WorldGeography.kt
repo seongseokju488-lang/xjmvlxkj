@@ -83,9 +83,162 @@ object WorldGeography {
     const val VILLAGE_HALF_W = 72f
     const val VILLAGE_HALF_D = 62f
 
+    // =========================================================================
+    // 6 ULTRA-PRECISION TERRAIN ZONES CONFORMING NATURALLY TO EXISTING TERRAIN
+    // (Strictly outside the locked ±72 x ±62 village, suburbs & highways — ZERO dug pits!)
+    // =========================================================================
+    const val FOREST_X = -280f
+    const val FOREST_Z = -215f
+    const val FOREST_R = 98f
+
+    const val IRON_MINE_X = -295f
+    const val IRON_MINE_Z = 190f
+    const val IRON_MINE_R = 88f
+
+    const val MEADOW_X = 215f
+    const val MEADOW_Z = 315f
+    const val MEADOW_R = 92f
+
+    // Placed on the gentle eastern Aurelia valley bench where natural terrain is smoothly level across the rim
+    const val LAKE_X = 425f
+    const val LAKE_Z = -205f
+    const val LAKE_RX = 78f
+    const val LAKE_RZ = 56f
+
+    const val RIVER_MIN_X = -135f
+    const val RIVER_MAX_X = 580f
+    const val RIVER_BRIDGE_X = 118f
+    const val RIVER_HALF_WIDTH = 13.5f
+
+    const val QUARRY_X = 455f
+    const val QUARRY_Z = 35f
+    const val QUARRY_R = 94f
+
+    // Grand Imperial Royal Palace — sited on a scenic open terrace strictly outside the locked ±72x±62 village,
+    // clear of all suburbs, highways, and specialized terrain zones, framed by the Deep Forest behind it.
+    const val PALACE_X = -142f
+    const val PALACE_Z = -138f
+    const val PALACE_HALF_W = 46f
+    const val PALACE_HALF_D = 48f
+
+    /** Deterministic sinuous center-Z of the winding Aurelia Valley River flowing smoothly into Emerald Lake. */
+    fun valleyRiverCenterZ(x: Float): Float {
+        val t = ((x + 120f) / 545f).coerceIn(0f, 1.45f)
+        val base = -340f + (1f - exp(-t * 1.55f)) * 172f
+        val distLake = abs(x - LAKE_X)
+        val bend = sin((x - LAKE_X) * 0.015f) * 20f * smoothstep(32f, 120f, distLake)
+        return base + bend
+    }
+
+    /** Organic normalized distance (< 1.0 = inside Emerald Lake water basin). */
+    fun emeraldLakeNormDist(x: Float, z: Float): Float {
+        val dx = x - LAKE_X
+        val dz = z - LAKE_Z
+        val ang = kotlin.math.atan2(dz, dx)
+        val wobble = 1f + 0.10f * sin(ang * 3f + 0.7f) + 0.05f * cos(ang * 5f - 1.1f)
+        return hypot(dx / (LAKE_RX * wobble), dz / (LAKE_RZ * wobble))
+    }
+
+    /**
+     * Natural water surface elevation of Emerald Lake calibrated directly to the existing natural rim
+     * so the lake sits flush in the landscape without excavating a crater pit.
+     */
+    val lakeWaterY: Float by lazy {
+        var minRim = Float.POSITIVE_INFINITY
+        var sumRim = 0f
+        val samples = 16
+        for (i in 0 until samples) {
+            val ang = (i.toFloat() / samples) * (PI.toFloat() * 2f)
+            val wobble = 1f + 0.10f * sin(ang * 3f + 0.7f) + 0.05f * cos(ang * 5f - 1.1f)
+            val rx = LAKE_X + cos(ang) * LAKE_RX * wobble * 1.04f
+            val rz = LAKE_Z + sin(ang) * LAKE_RZ * wobble * 1.04f
+            val h = sampleBaseNaturalElevation(rx, rz)
+            if (h < minRim) minRim = h
+            sumRim += h
+        }
+        val avgRim = sumRim / samples
+        // Sit just below the lowest natural shoreline rim (with a subtle blend toward avg) so water never floats above a bank
+        max(1.8f, lerp(minRim - 0.55f, avgRim - 1.2f, 0.20f))
+    }
+
+    // Precomputed smoothed river surface profile hugging the existing natural terrain along valleyRiverCenterZ(x)
+    private const val RIVER_PROFILE_STEPS = 72
+    private val riverWaterProfile: FloatArray by lazy {
+        val raw = FloatArray(RIVER_PROFILE_STEPS + 1)
+        val span = RIVER_MAX_X - RIVER_MIN_X
+        for (i in 0..RIVER_PROFILE_STEPS) {
+            val x = RIVER_MIN_X + (i.toFloat() / RIVER_PROFILE_STEPS) * span
+            val cz = valleyRiverCenterZ(x)
+            val hL = sampleBaseNaturalElevation(x, cz - RIVER_HALF_WIDTH * 0.95f)
+            val hC = sampleBaseNaturalElevation(x, cz)
+            val hR = sampleBaseNaturalElevation(x, cz + RIVER_HALF_WIDTH * 0.95f)
+            val bankLow = min(hC, min(hL, hR))
+            raw[i] = max(1.6f, bankLow - 0.65f)
+        }
+        // Smooth profile over +/-3 samples so water surface flows smoothly without jagged kinks
+        val smooth = FloatArray(RIVER_PROFILE_STEPS + 1)
+        for (i in 0..RIVER_PROFILE_STEPS) {
+            var acc = 0f; var w = 0f
+            for (k in -3..3) {
+                val j = (i + k).coerceIn(0, RIVER_PROFILE_STEPS)
+                val wt = 4f - abs(k)
+                acc += raw[j] * wt; w += wt
+            }
+            val x = RIVER_MIN_X + (i.toFloat() / RIVER_PROFILE_STEPS) * span
+            val lakeBlend = 1f - smoothstep(LAKE_RX * 0.78f, LAKE_RX * 1.55f, abs(x - LAKE_X))
+            smooth[i] = lerp(acc / w, lakeWaterY, lakeBlend)
+        }
+        smooth
+    }
+
+    /** Exact natural water surface elevation at any point inside Emerald Lake or the Aurelia Valley River. */
+    fun inlandWaterYAt(x: Float, z: Float): Float {
+        val lakeNorm = emeraldLakeNormDist(x, z)
+        if (lakeNorm < 1.08f) return lakeWaterY
+        val t = (((x - RIVER_MIN_X) / (RIVER_MAX_X - RIVER_MIN_X)) * RIVER_PROFILE_STEPS).coerceIn(0f, RIVER_PROFILE_STEPS.toFloat())
+        val i0 = floor(t).toInt().coerceIn(0, RIVER_PROFILE_STEPS - 1)
+        val frac = t - i0
+        val riverY = riverWaterProfile[i0] + (riverWaterProfile[i0 + 1] - riverWaterProfile[i0]) * frac
+        if (lakeNorm < 1.45f) {
+            val b = smoothstep(1.08f, 1.45f, lakeNorm)
+            return lerp(lakeWaterY, riverY, b)
+        }
+        return riverY
+    }
+
+    /**
+     * Returns true ONLY where outer random borderland trees must stay clear:
+     * submerged lake/river channels and tight structural footprints (cabin, mine yard,
+     * meadow glade, quarry crane yard, pier, bridge, watermill).
+     * Leaves all outer zone perimeters open so existing map trees interweave naturally
+     * with ZERO circular empty moat!
+     */
+    fun isInsideSpecializedTerrainZone(x: Float, z: Float): Boolean {
+        if (emeraldLakeNormDist(x, z) < 1.09f) return true
+        if (x in (RIVER_MIN_X - 8f)..(RIVER_MAX_X + 8f) && abs(z - valleyRiverCenterZ(x)) < RIVER_HALF_WIDTH + 6.5f) return true
+        // Tight structural clearings only
+        if (hypot(x - (FOREST_X + 6f), z - (FOREST_Z + 5f)) < 21f) return true
+        if (hypot(x - IRON_MINE_X, z - IRON_MINE_Z) < 42f) return true
+        if (hypot(x - MEADOW_X, z - MEADOW_Z) < 46f) return true
+        if (hypot(x - QUARRY_X, z - QUARRY_Z) < 44f) return true
+        if (hypot(x - (LAKE_X - 60f), z - (LAKE_Z + 40f)) < 25f) return true
+        if (hypot(x - RIVER_BRIDGE_X, z - valleyRiverCenterZ(RIVER_BRIDGE_X)) < 26f) return true
+        if (hypot(x - 76f, z - (valleyRiverCenterZ(76f) + 17f)) < 18f) return true
+        // Royal Palace & manicured Versailles parterre garden perimeter
+        if (abs(x - PALACE_X) < PALACE_HALF_W + 6f && abs(z - PALACE_Z) < PALACE_HALF_D + 6f) return true
+        return false
+    }
+
     // Key navigable destinations for the World Atlas HUD
     val landmarks: List<WorldLandmarkPoint> = listOf(
         WorldLandmarkPoint("village", "아노 마을", "중앙 왕관 대륙 · 온대 평원", 2.5f, 8.5f, 102f, 0xFFE5C17B),
+        WorldLandmarkPoint("royal_palace", "황실 왕궁", "바로크 대궁전 · 황금 돔 · 분수 정원", PALACE_X, PALACE_Z + 8f, 122f, 0xFFF2C94C),
+        WorldLandmarkPoint("forest", "깊은 숲", "참나무·전나무 원시림 · 나무꾼 오두막", FOREST_X, FOREST_Z, 128f, 0xFF4B8E4B),
+        WorldLandmarkPoint("iron_mine", "철광산", "적철광 갱도 · 광차 레일 · 제련소", IRON_MINE_X, IRON_MINE_Z, 126f, 0xFFB85D3B),
+        WorldLandmarkPoint("meadow", "야생화 초원", "바람에 흔들리는 들꽃 언덕 · 목장 울타리", MEADOW_X, MEADOW_Z, 124f, 0xFF8CC850),
+        WorldLandmarkPoint("lake", "에메랄드 호수", "잔잔한 수정 호수 · 나무 부두 · 나룻배", LAKE_X - 18f, LAKE_Z + 12f, 138f, 0xFF2FB8B2),
+        WorldLandmarkPoint("river", "아우렐리아 강", "굽이치는 계곡 강 · 삼중 석조 아치교 · 물레방아", RIVER_BRIDGE_X - 10f, valleyRiverCenterZ(RIVER_BRIDGE_X), 124f, 0xFF3E9FD4),
+        WorldLandmarkPoint("stone_quarry", "화강암 석산", "계단식 화강암 절벽 · 채석장 기중기", QUARRY_X - 12f, QUARRY_Z + 8f, 140f, 0xFFB2B8BE),
         WorldLandmarkPoint("world_all", "전체 대륙", "10,000배 다대륙 세계 조망", 0f, 0f, 12800f, 0xFF7CB8D9),
         WorldLandmarkPoint("aurelia", "아우렐리아", "온대 평원 · 계곡 · 대하 삼각주 · 설산", 280f, -260f, 3400f, 0xFF88B866),
         WorldLandmarkPoint("nordheim", "노르드하임", "피오르드 · 타이가 · 툰드라 · 빙하", -4150f, -3350f, 3200f, 0xFFB8DCE8),
@@ -302,6 +455,35 @@ object WorldGeography {
     }
 
     /**
+     * Evaluates the untouched natural Aurelia valley elevation before any local water/zone features,
+     * used to seat Emerald Lake and the winding Aurelia River flush with the existing terrain.
+     */
+    private fun sampleBaseNaturalElevation(x: Float, z: Float): Float {
+        val dxV = max(0f, abs(x) - VILLAGE_HALF_W)
+        val dzV = max(0f, abs(z) - VILLAGE_HALF_D)
+        val distOutsideVillage = hypot(dxV, dzV)
+        if (distOutsideVillage <= 0.01f) return -0.06f
+
+        val mask = continentMask(x, z)
+        if (mask <= 0f) return -(mask * -195f).coerceIn(1.5f, 160f)
+        val nMacro = fbm(x * 0.00075f + 2.3f, z * 0.00075f - 6.1f, 4)
+        val nDetail = fbm(x * 0.0032f - 5.4f, z * 0.0032f + 9.2f, 3)
+        val ridge = ridgedFbm(x * 0.0011f + 4.2f, z * 0.0011f - 3.3f, 4)
+        val inland = smoothstep(0.0f, 0.42f, mask)
+        var elev = mask * 76f + inland * nMacro * 55f + inland * (nDetail - 0.5f) * 18f
+        val alpineBeltAurelia = exp(-((z - (-740f)) * (z - (-740f))) / (420f * 420f)) *
+            smoothstep(-1350f, -350f, x) * (1f - smoothstep(550f, 1550f, x))
+        elev += inland * alpineBeltAurelia * (0.45f + 0.85f * ridge) * 360f
+        if (distOutsideVillage < 360f) {
+            val blend = smoothstep(0f, 360f, distOutsideVillage)
+            val edgeLift = smoothstep(0f, 14f, distOutsideVillage)
+            val apronH = lerp(-0.04f, 0.0f, edgeLift)
+            elev = lerp(apronH, elev, blend * blend)
+        }
+        return elev
+    }
+
+    /**
      * Samples complete 3D terrain elevation, biome classification, linear-ready surface color,
      * roughness, lava glow, and water depth at any world coordinate (x, z).
      */
@@ -336,9 +518,9 @@ object WorldGeography {
         val polarFactor = max(polarNorth, polarSouth)
 
         // F. Winding Major Rivers & Inland Lakes
-        // Aurelia Great River (flows from northern mountain pass through eastern valley to sea)
+        // Aurelia Great River (outer continental river beyond the inner ±600 valley to the eastern sea)
         val aureliaRiverZ = -580f + sin(x * 0.0022f) * 260f + (nMacro - 0.5f) * 140f
-        val dAureliaRiver = if (x in 180f..1950f) abs(z - (aureliaRiverZ + (x - 180f) * 0.42f)) else 9999f
+        val dAureliaRiver = if (x in 660f..1950f) abs(z - (aureliaRiverZ + (x - 180f) * 0.42f)) else 9999f
         // Verdantia Jungle River (Amazon-like winding river + delta)
         val verdRiverZ = 2850f + sin((x - 3000f) * 0.0026f) * 420f
         val dVerdRiver = if (x in 2500f..5650f) abs(z - verdRiverZ) else 9999f
@@ -517,6 +699,113 @@ object WorldGeography {
             val edgeLift = smoothstep(0f, 14f, distOutsideVillage)
             val apronH = lerp(-0.04f, 0.0f, edgeLift)
             elev = lerp(apronH, elev, blend * blend)
+        }
+
+        // =========================================================================
+        // 6 ULTRA-PRECISION TERRAIN ZONES — SEAMLESSLY INTEGRATED WITH EXISTING MAP
+        // ZERO circular boundaries, ZERO hard color cutoffs, ZERO pit digging!
+        // Computes only natural elevation conformance & smooth 0.0-based organic blend
+        // weights, then blends seamlessly onto the exact existing Aurelia terrain below.
+        // =========================================================================
+        var zoneWaterDepth = 0f
+        var zoneShoreT = 0f
+        var zoneMineRockT = 0f
+        var zoneMineRustVein = 0f
+        var zoneMineDirtT = 0f
+        var zoneQuarryRockT = 0f
+        var zoneForestMossT = 0f
+        var zoneMeadowWarmT = 0f
+
+        if (distOutsideVillage > 95f && abs(x) < 660f && abs(z) < 580f) {
+            // Organic multi-octave domain warp so no terrain accent ever forms a circle
+            val edgeWarp = (fbm(x * 0.017f + 4.3f, z * 0.017f - 2.7f, 2) - 0.5f) * 34f
+            val patchNoise = fbm(x * 0.044f - 1.9f, z * 0.044f + 3.6f, 3)
+
+            // --- ZONE 4 & 5: EMERALD LAKE & WINDING AURELIA VALLEY RIVER ---
+            val lakeNorm = emeraldLakeNormDist(x, z)
+            val riverEndFade = smoothstep(RIVER_MIN_X - 20f, RIVER_MIN_X + 24f, x) *
+                (1f - smoothstep(RIVER_MAX_X - 30f, RIVER_MAX_X + 16f, x))
+            val riverDz = abs(z - valleyRiverCenterZ(x))
+            val riverW = RIVER_HALF_WIDTH + sin(x * 0.032f) * 2.0f
+
+            val lakeEnv = 1f - smoothstep(1.02f, 1.24f, lakeNorm)
+            val riverEnv = (1f - smoothstep(riverW + 1.5f, riverW + 9.5f, riverDz)) * riverEndFade
+            val waterEnv = max(lakeEnv, riverEnv)
+            if (waterEnv > 0.001f) {
+                val localWaterY = inlandWaterYAt(x, z)
+                val lakeBedT = 1f - smoothstep(0.55f, 1.03f, lakeNorm)
+                val riverBedT = (1f - smoothstep(riverW * 0.42f, riverW + 2.5f, riverDz)) * riverEndFade
+                val bedMask = max(lakeBedT, riverBedT)
+                if (bedMask > 0.001f) {
+                    val bedDepth = if (lakeBedT >= riverBedT) 3.6f else 2.5f
+                    val targetBedY = localWaterY - bedDepth * bedMask
+                    elev = min(elev, lerp(elev, targetBedY, smoothstep(0f, 0.72f, bedMask)))
+                }
+                zoneWaterDepth = max(0f, localWaterY - elev)
+                // Smoothly fades to exact 0.0 both above +1.35u and across outer waterEnv
+                val rawShore = 1f - smoothstep(-0.32f, 1.35f, elev - localWaterY)
+                zoneShoreT = max(smoothstep(0f, 0.25f, zoneWaterDepth), rawShore * waterEnv)
+            }
+
+            // --- ZONE 2: IRON MINE (Builds strictly UPWARD on uphill SW ridge — flat yard stays seamless grass!) ---
+            val dMine = hypot(x - IRON_MINE_X, z - IRON_MINE_Z)
+            val dMineW = dMine + edgeWarp * 0.75f
+            if (dMineW < IRON_MINE_R + 30f) {
+                val mineBlend = 1f - smoothstep(IRON_MINE_R * 0.54f, IRON_MINE_R + 30f, dMineW)
+                val lx = x - IRON_MINE_X
+                val lz = z - IRON_MINE_Z
+                val uphillProj = (-lx * 0.707f + lz * 0.707f) + edgeWarp * 0.35f
+                val ridgeMask = smoothstep(-4f, 44f, uphillProj) * (1f - smoothstep(30f, IRON_MINE_R + 6f, dMineW))
+                val cragNoise = ridgedFbm(x * 0.030f + 3.1f, z * 0.030f - 2.4f, 3)
+                val rawAdd = ridgeMask * (10.5f + cragNoise * 8.0f)
+                val steppedAdd = if (rawAdd > 0.5f) {
+                    val bench = floor(rawAdd / 3.8f) * 3.8f
+                    lerp(rawAdd, bench + (rawAdd - bench) * 0.44f, 0.45f)
+                } else 0f
+                val addedH = steppedAdd * mineBlend
+                elev += addedH
+                // Expose iron-slate rock ONLY on the actual rising rocky crags, never as a flat circular disk!
+                zoneMineRockT = smoothstep(0.45f, 4.6f, addedH) * smoothstep(0.18f, 0.62f, patchNoise + addedH * 0.09f)
+                zoneMineRustVein = smoothstep(0.32f, 0.74f, fbm(x * 0.045f + 7.2f, z * 0.045f - 4.8f, 3))
+                // Very subtle organic worn-earth dapple right under the rail yard only (smoothly reaches 0.0)
+                val yardDist = hypot(lx - 4f, lz + 4f) + edgeWarp * 0.45f
+                zoneMineDirtT = (1f - smoothstep(8f, 34f, yardDist)) * smoothstep(0.35f, 0.78f, patchNoise) * 0.32f
+            }
+
+            // --- ZONE 6: GRANITE STONE QUARRY (Natural hillside support behind the sheer stepped 3D granite massif) ---
+            val dQuarry = hypot(x - QUARRY_X, z - QUARRY_Z)
+            val dQuarryW = dQuarry + edgeWarp * 0.75f
+            if (dQuarryW < QUARRY_R + 34f) {
+                val qBlend = 1f - smoothstep(QUARRY_R * 0.56f, QUARRY_R + 34f, dQuarryW)
+                val lx = x - QUARRY_X
+                val lz = z - QUARRY_Z
+                // Rise smoothly up behind the eastern quarry cliff face (u > 6); workyard (u < 6) stays 100% natural terrain!
+                val cliffProj = lx * 0.82f - lz * 0.57f + edgeWarp * 0.25f
+                val peakMask = smoothstep(4f, 58f, cliffProj) * (1f - smoothstep(42f, QUARRY_R + 12f, dQuarryW))
+                val graniteRidge = ridgedFbm(x * 0.028f - 1.7f, z * 0.028f + 5.3f, 4)
+                val addedH = peakMask * (9.5f + graniteRidge * 7.8f) * qBlend
+                elev += addedH
+                // Expose warm weathered granite scree ONLY under the rocky mountain ridge & cliff foot — ZERO circular border!
+                val footMask = smoothstep(-4f, 22f, cliffProj) * (1f - smoothstep(38f, QUARRY_R + 4f, dQuarryW)) * qBlend
+                zoneQuarryRockT = max(
+                    smoothstep(0.45f, 4.5f, addedH),
+                    footMask * smoothstep(0.28f, 0.72f, patchNoise) * 0.58f
+                )
+            }
+
+            // --- ZONE 1: DEEP FOREST (100% preserves elevation; natural shaded mossy woodland floor strictly under dense canopy) ---
+            val dForestW = hypot(x - FOREST_X, z - FOREST_Z) + edgeWarp * 1.1f
+            if (dForestW < FOREST_R + 28f) {
+                val fCore = 1f - smoothstep(FOREST_R * 0.34f, FOREST_R + 28f, dForestW)
+                zoneForestMossT = fCore * fCore * (0.55f + 0.45f * patchNoise) * 0.62f
+            }
+
+            // --- ZONE 3: WILDFLOWER MEADOW (100% preserves elevation; ultra-subtle sunlit olive dapple only) ---
+            val dMeadowW = hypot(x - MEADOW_X, z - MEADOW_Z) + edgeWarp
+            if (dMeadowW < MEADOW_R + 34f) {
+                val mBlend = 1f - smoothstep(MEADOW_R * 0.30f, MEADOW_R + 34f, dMeadowW)
+                zoneMeadowWarmT = mBlend * (0.35f + 0.65f * patchNoise) * 0.12f
+            }
         }
 
         // ---------------- BIOME & REALISTIC COLOR CLASSIFICATION ----------------
@@ -722,20 +1011,83 @@ object WorldGeography {
         val baseR = lerp(0.337f, 0.365f + (nDetail - 0.5f) * 0.055f, meadowBlend)
         val baseG = lerp(0.404f, 0.435f + (nDetail - 0.5f) * 0.055f, meadowBlend)
         val baseB = lerp(0.200f, 0.208f + (nDetail - 0.5f) * 0.038f, meadowBlend)
-        val finalR = lerp(baseR, 0.25f + nDetail * 0.06f, forestT)
-        val finalG = lerp(baseG, 0.38f + nDetail * 0.07f, forestT)
-        val finalB = lerp(baseB, 0.18f + nDetail * 0.045f, forestT)
+        var finalR = lerp(baseR, 0.25f + nDetail * 0.06f, forestT)
+        var finalG = lerp(baseG, 0.38f + nDetail * 0.07f, forestT)
+        var finalB = lerp(baseB, 0.18f + nDetail * 0.045f, forestT)
+        var finalRough = 0.88f
+        var finalRockW = hillT * 0.24f
+        var finalSandW = 0f
+        var finalBiome = when {
+            forestT > 0.45f -> WorldBiome.TEMPERATE_FOREST
+            hillT > 0.45f -> WorldBiome.ROLLING_HILLS
+            else -> WorldBiome.TEMPERATE_PLAINS
+        }
+
+        // Seamless organic blending of the 6 specialized terrain zones directly over the exact Aurelia palette
+        if (zoneForestMossT > 0.001f) {
+            val mossR = 0.22f + nDetail * 0.055f
+            val mossG = 0.34f + nDetail * 0.065f
+            val mossB = 0.15f + nDetail * 0.035f
+            finalR = lerp(finalR, mossR, zoneForestMossT)
+            finalG = lerp(finalG, mossG, zoneForestMossT)
+            finalB = lerp(finalB, mossB, zoneForestMossT)
+            if (zoneForestMossT > 0.18f) finalBiome = WorldBiome.TEMPERATE_FOREST
+        }
+        if (zoneMeadowWarmT > 0.001f) {
+            finalR = lerp(finalR, min(0.46f, finalR * 1.12f), zoneMeadowWarmT)
+            finalG = lerp(finalG, min(0.50f, finalG * 1.07f), zoneMeadowWarmT)
+            finalB = lerp(finalB, finalB * 0.94f, zoneMeadowWarmT)
+        }
+        if (zoneMineDirtT > 0.001f) {
+            finalR = lerp(finalR, 0.42f + (nDetail - 0.5f) * 0.04f, zoneMineDirtT)
+            finalG = lerp(finalG, 0.37f + (nDetail - 0.5f) * 0.04f, zoneMineDirtT)
+            finalB = lerp(finalB, 0.24f + (nDetail - 0.5f) * 0.03f, zoneMineDirtT)
+            finalRockW = max(finalRockW, zoneMineDirtT * 0.35f)
+        }
+        if (zoneMineRockT > 0.001f) {
+            val slateR = lerp(0.36f, 0.49f, zoneMineRustVein) + (nDetail - 0.5f) * 0.05f
+            val slateG = lerp(0.35f, 0.31f, zoneMineRustVein) + (nDetail - 0.5f) * 0.04f
+            val slateB = lerp(0.29f, 0.23f, zoneMineRustVein) + (nDetail - 0.5f) * 0.03f
+            finalR = lerp(finalR, slateR, zoneMineRockT)
+            finalG = lerp(finalG, slateG, zoneMineRockT)
+            finalB = lerp(finalB, slateB, zoneMineRockT)
+            finalRockW = lerp(finalRockW, 0.84f, zoneMineRockT)
+            if (zoneMineRockT > 0.35f) finalBiome = WorldBiome.ROLLING_HILLS
+        }
+        if (zoneQuarryRockT > 0.001f) {
+            val strata = sin(elev * 0.52f + nDetail * 2.4f) * 0.5f + 0.5f
+            val granR = lerp(0.48f, 0.63f, strata) + (nDetail - 0.5f) * 0.05f
+            val granG = lerp(0.48f, 0.62f, strata) + (nDetail - 0.5f) * 0.05f
+            val granB = lerp(0.41f, 0.54f, strata) + (nDetail - 0.5f) * 0.04f
+            finalR = lerp(finalR, granR, zoneQuarryRockT)
+            finalG = lerp(finalG, granG, zoneQuarryRockT)
+            finalB = lerp(finalB, granB, zoneQuarryRockT)
+            finalRockW = lerp(finalRockW, 0.88f, zoneQuarryRockT)
+            finalSandW = max(finalSandW, zoneQuarryRockT * 0.05f)
+            if (zoneQuarryRockT > 0.35f) finalBiome = WorldBiome.HIGH_PLATEAU
+        }
+        if (zoneShoreT > 0.001f) {
+            val bedT = smoothstep(0f, 3.2f, zoneWaterDepth)
+            val shoreR = lerp(0.52f, 0.24f, bedT) + (nDetail - 0.5f) * 0.05f
+            val shoreG = lerp(0.50f, 0.34f, bedT) + (nDetail - 0.5f) * 0.05f
+            val shoreB = lerp(0.34f, 0.29f, bedT) + (nDetail - 0.5f) * 0.04f
+            finalR = lerp(finalR, shoreR, zoneShoreT)
+            finalG = lerp(finalG, shoreG, zoneShoreT)
+            finalB = lerp(finalB, shoreB, zoneShoreT)
+            finalRough = lerp(finalRough, 0.58f, zoneShoreT)
+            finalRockW = lerp(finalRockW, 0.18f, zoneShoreT)
+            finalSandW = lerp(finalSandW, 0.64f, zoneShoreT)
+            if (zoneWaterDepth > 0.05f) finalBiome = WorldBiome.RIVER_LAKE
+            else if (zoneShoreT > 0.45f) finalBiome = WorldBiome.SANDY_BEACH
+        }
+
         return TerrainSample(
             height = elev,
-            biome = when {
-                forestT > 0.45f -> WorldBiome.TEMPERATE_FOREST
-                hillT > 0.45f -> WorldBiome.ROLLING_HILLS
-                else -> WorldBiome.TEMPERATE_PLAINS
-            },
+            biome = finalBiome,
             r = finalR, g = finalG, b = finalB,
-            roughness = 0.88f, lavaGlow = 0f, waterDepth = 0f,
-            rockWeight = hillT * 0.24f,
-            sandSnowWeight = 0f
+            roughness = finalRough, lavaGlow = 0f, waterDepth = zoneWaterDepth,
+            rockWeight = finalRockW,
+            sandSnowWeight = finalSandW
         )
     }
 
@@ -822,8 +1174,27 @@ object WorldGeography {
      */
     fun describeLocation(x: Float, z: Float, distance: Float): Pair<String, String> {
         if (distance > 8600f) return "대륙 세계 지도" to "5대륙 · 7군도 · 10,000배 확장 월드"
+        if (distance < 420f && abs(x - PALACE_X) < PALACE_HALF_W + 24f && abs(z - PALACE_Z) < PALACE_HALF_D + 24f) {
+            return "아우렐리아 황실 왕궁" to "바로크 대궁전 · 황금 돔 · 분수 정원"
+        }
         if (abs(x) < 160f && abs(z) < 150f && distance < 320f) {
             return "아노 1800 왕관 마을" to "아우렐리아 중앙 온대 평원"
+        }
+        if (distance < 480f) {
+            when {
+                hypot(x - FOREST_X, z - FOREST_Z) < FOREST_R + 24f ->
+                    return "아우렐리아 깊은 숲" to "참나무·전나무 원시림 · 나무꾼 오두막"
+                hypot(x - IRON_MINE_X, z - IRON_MINE_Z) < IRON_MINE_R + 24f ->
+                    return "붉은 철광산" to "적철광 갱도 · 광차 레일 · 제련소"
+                hypot(x - MEADOW_X, z - MEADOW_Z) < MEADOW_R + 24f ->
+                    return "야생화 바람 초원" to "들꽃 언덕 · 목장 울타리 · 건초 목초지"
+                emeraldLakeNormDist(x, z) < 1.38f ->
+                    return "에메랄드 호수" to "수정 호수 · 나무 낚시 부두 · 나룻배"
+                x in (RIVER_MIN_X - 10f)..(RIVER_MAX_X + 10f) && abs(z - valleyRiverCenterZ(x)) < RIVER_HALF_WIDTH + 42f ->
+                    return "아우렐리아 계곡 강" to "굽이치는 강줄기 · 석조 아치교 · 물레방아"
+                hypot(x - QUARRY_X, z - QUARRY_Z) < QUARRY_R + 26f ->
+                    return "화강암 석산" to "계단식 화강암 절벽 · 채석장 기중기"
+            }
         }
         val sample = sampleTerrain(x, z)
         val region = when {

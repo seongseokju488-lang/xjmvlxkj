@@ -2499,32 +2499,25 @@ class AnnoVillageBuilder {
             return false
         }
 
-        val trees = ArrayList<FloatArray>(320) // [x, z, scale, isConifer, rotY, tintIdx]
-        for (i in 0 until 920) {
+        val trees = ArrayList<FloatArray>(48) // [x, z, scale, isConifer, rotY, tintIdx]
+        for (i in 0 until 420) {
+            if (trees.size >= 38) break
             val x = (rng.nextFloat() - 0.5f) * (AnnoLayout.WORLD_W - 4f)
             val z = (rng.nextFloat() - 0.5f) * (AnnoLayout.WORLD_D - 4f)
             if (isBlocked(x, z)) continue
             if (x < -34f && x > -54f && z < -20f && z > -42f && rng.nextFloat() < 0.55f) continue
 
+            // Match sparse, airy spacing of outside borderland trees so the boundary blends seamlessly
+            val rimDist = max(0f, max(abs(x) - 52f, abs(z) - 44f))
+            val minGap = 7.2f + rimDist * 0.08f
+            val minGapSq = minGap * minGap
             var tooClose = false
             for (t in trees) {
                 val dx = t[0] - x; val dz = t[1] - z
-                if (dx * dx + dz * dz < 7.2f) { tooClose = true; break }
+                if (dx * dx + dz * dz < minGapSq) { tooClose = true; break }
             }
             if (!tooClose) {
                 trees.add(floatArrayOf(x, z, 0.78f + rng.nextFloat() * 0.74f, if (rng.nextFloat() < 0.28f) 1f else 0f, rng.nextFloat() * TWO_PI, rng.nextFloat()))
-            }
-        }
-
-        val edges = arrayOf(
-            floatArrayOf(-55f, 8f), floatArrayOf(-56f, 16f), floatArrayOf(-57f, 25f), floatArrayOf(-55f, 34f), floatArrayOf(-56f, 44f),
-            floatArrayOf(-28f, -28f), floatArrayOf(-32f, -16f), floatArrayOf(-34f, -4f), floatArrayOf(-35f, 6f),
-            floatArrayOf(60f, -35f), floatArrayOf(61f, -22f), floatArrayOf(60f, -10f), floatArrayOf(61f, 4f), floatArrayOf(60f, 18f), floatArrayOf(61f, 32f), floatArrayOf(59f, 44f),
-            floatArrayOf(18f, 52f), floatArrayOf(30f, 53f), floatArrayOf(44f, 52f), floatArrayOf(54f, 51f), floatArrayOf(-44f, 52f), floatArrayOf(-30f, 53f)
-        )
-        for (pt in edges) {
-            if (!isBlocked(pt[0], pt[1])) {
-                trees.add(floatArrayOf(pt[0] + (rng.nextFloat() - 0.5f) * 1.6f, pt[1] + (rng.nextFloat() - 0.5f) * 1.6f, 0.95f + rng.nextFloat() * 0.52f, if (rng.nextFloat() < 0.35f) 1f else 0f, rng.nextFloat() * TWO_PI, rng.nextFloat()))
             }
         }
 
@@ -2550,18 +2543,24 @@ class AnnoVillageBuilder {
             }
         }
 
-        // Dense photorealistic ground shrubs & bushes tucked along woods, fences & meadows
+        // Sparse photorealistic ground shrubs matching the outside borderland meadow density
         resetGroup()
-        var bPlaced = 0
-        for (i in 0 until 550) {
-            if (bPlaced >= 180) break
+        val shrubs = ArrayList<FloatArray>(28)
+        for (i in 0 until 240) {
+            if (shrubs.size >= 24) break
             val x = (rng.nextFloat() - 0.5f) * (AnnoLayout.WORLD_W - 6f)
             val z = (rng.nextFloat() - 0.5f) * (AnnoLayout.WORLD_D - 6f)
             if (isBlocked(x, z)) continue
+            var tooClose = false
+            for (sh in shrubs) {
+                val dx = sh[0] - x; val dz = sh[1] - z
+                if (dx * dx + dz * dz < 42.25f) { tooClose = true; break }
+            }
+            if (tooClose) continue
+            shrubs.add(floatArrayOf(x, z))
             val sc = 0.42f + rng.nextFloat() * 0.52f
             val c = broadleafPal[rng.nextInt(broadleafPal.size)]
-            addPhotorealShrub(x, z, sc, bPlaced * 19 + 5, c[0] * 0.94f, c[1] * 0.96f, c[2] * 0.92f)
-            bPlaced++
+            addPhotorealShrub(x, z, sc, shrubs.size * 19 + 5, c[0] * 0.94f, c[1] * 0.96f, c[2] * 0.92f)
         }
     }
 

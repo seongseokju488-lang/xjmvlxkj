@@ -16,7 +16,15 @@ import kotlin.math.sqrt
  * AnnoVillageBuilder's exact vertex format so every world settlement renders with the
  * locked central village's 512x512 architectural PBR textures (MatId) and MAIN_FS shader.
  */
-enum class CustomWorldMat { NONE, PLOWED_SOIL, DIRT_ROAD }
+enum class CustomWorldMat {
+    NONE,
+    PLOWED_SOIL,
+    DIRT_ROAD,
+    PALACE_LIMESTONE,
+    PALACE_FACADE,
+    PALACE_GOLD,
+    PALACE_MANSARD
+}
 
 class WorldMatChunk(
     val mat: MatId,

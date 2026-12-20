@@ -169,7 +169,7 @@ class AnnoGlView(context: Context) : GLSurfaceView(context) {
                     var dAng = angle - lastPinchAngle
                     if (dAng > PI) dAng -= (2.0 * PI).toFloat()
                     if (dAng < -PI) dAng += (2.0 * PI).toFloat()
-                    renderer.rotateBy(-dAng * 0.85f)
+                    renderer.rotateBy(dAng * 0.85f)
                     lastPinchDist = dist
                     lastPinchAngle = angle
 

@@ -87,6 +87,8 @@ class WorldExpansionRenderer {
     private var tUCamPos = -1
     private var tUTime = -1
     private var tUPropsMode = -1
+    private var tUWeatherA = -1
+    private var tUWeatherB = -1
     private var tUGrassDiff = -1
     private var tUGrassBr = -1
     private var tURockDiff = -1
@@ -103,6 +105,7 @@ class WorldExpansionRenderer {
     // Directional tree ground-shadow shader locations
     private var sUVp = -1
     private var sUCamPos = -1
+    private var sUWeatherA = -1
     private var sAPos = -1
     private var sAUv = -1
 
@@ -110,6 +113,8 @@ class WorldExpansionRenderer {
     private var oUVp = -1
     private var oUCamPos = -1
     private var oUTime = -1
+    private var oUWeatherA = -1
+    private var oUWeatherB = -1
     private var oUBathyTex = -1
     private var oUWaveBrTex = -1
     private var oAPos = -1
@@ -138,6 +143,8 @@ class WorldExpansionRenderer {
         tUCamPos = GLES20.glGetUniformLocation(terrainProgram, "uCamPos")
         tUTime = GLES20.glGetUniformLocation(terrainProgram, "uTime")
         tUPropsMode = GLES20.glGetUniformLocation(terrainProgram, "uPropsMode")
+        tUWeatherA = GLES20.glGetUniformLocation(terrainProgram, "uWeatherA")
+        tUWeatherB = GLES20.glGetUniformLocation(terrainProgram, "uWeatherB")
         tUGrassDiff = GLES20.glGetUniformLocation(terrainProgram, "uGrassDiff")
         tUGrassBr = GLES20.glGetUniformLocation(terrainProgram, "uGrassBr")
         tURockDiff = GLES20.glGetUniformLocation(terrainProgram, "uRockDiff")
@@ -154,12 +161,15 @@ class WorldExpansionRenderer {
 
         sUVp = GLES20.glGetUniformLocation(shadowBlobProgram, "uVP")
         sUCamPos = GLES20.glGetUniformLocation(shadowBlobProgram, "uCamPos")
+        sUWeatherA = GLES20.glGetUniformLocation(shadowBlobProgram, "uWeatherA")
         sAPos = GLES20.glGetAttribLocation(shadowBlobProgram, "aPos")
         sAUv = GLES20.glGetAttribLocation(shadowBlobProgram, "aUv")
 
         oUVp = GLES20.glGetUniformLocation(oceanProgram, "uVP")
         oUCamPos = GLES20.glGetUniformLocation(oceanProgram, "uCamPos")
         oUTime = GLES20.glGetUniformLocation(oceanProgram, "uTime")
+        oUWeatherA = GLES20.glGetUniformLocation(oceanProgram, "uWeatherA")
+        oUWeatherB = GLES20.glGetUniformLocation(oceanProgram, "uWeatherB")
         oUBathyTex = GLES20.glGetUniformLocation(oceanProgram, "uBathyTex")
         oUWaveBrTex = GLES20.glGetUniformLocation(oceanProgram, "uWaveBrTex")
         oAPos = GLES20.glGetAttribLocation(oceanProgram, "aPos")
@@ -251,6 +261,10 @@ class WorldExpansionRenderer {
                 CustomWorldMat.DIRT_ROAD -> -1
                 CustomWorldMat.NONE -> it.mat.ordinal
                 CustomWorldMat.PLOWED_SOIL -> 998
+                CustomWorldMat.PALACE_LIMESTONE -> 1001
+                CustomWorldMat.PALACE_FACADE -> 1002
+                CustomWorldMat.PALACE_GOLD -> 1003
+                CustomWorldMat.PALACE_MANSARD -> 1004
             }
         }
         for (chunk in sortedSettlements) {
@@ -302,13 +316,23 @@ class WorldExpansionRenderer {
         extractFrustumPlanes(vpMat)
     }
 
-    fun draw(vpMat: FloatArray, camX: Float, camY: Float, camZ: Float, elapsed: Float) {
+    fun draw(
+        vpMat: FloatArray,
+        camX: Float, camY: Float, camZ: Float,
+        elapsed: Float,
+        weather: WeatherState = DEFAULT_CLEAR_WEATHER
+    ) {
         updateFrustum(vpMat)
-        drawOpaqueAndShadows(vpMat, camX, camY, camZ, elapsed)
-        drawOcean(vpMat, camX, camY, camZ, elapsed)
+        drawOpaqueAndShadows(vpMat, camX, camY, camZ, elapsed, weather)
+        drawOcean(vpMat, camX, camY, camZ, elapsed, weather)
     }
 
-    fun drawOpaqueAndShadows(vpMat: FloatArray, camX: Float, camY: Float, camZ: Float, elapsed: Float) {
+    fun drawOpaqueAndShadows(
+        vpMat: FloatArray,
+        camX: Float, camY: Float, camZ: Float,
+        elapsed: Float,
+        weather: WeatherState = DEFAULT_CLEAR_WEATHER
+    ) {
         val pbr = pbrGl ?: return
         if (terrainVbos.isEmpty()) return
 
@@ -322,6 +346,8 @@ class WorldExpansionRenderer {
         GLES20.glUniformMatrix4fv(tUVp, 1, false, vpMat, 0)
         GLES20.glUniform3f(tUCamPos, camX, camY, camZ)
         GLES20.glUniform1f(tUTime, elapsed)
+        GLES20.glUniform4f(tUWeatherA, weather.overcast, weather.wetness, weather.snowAccum, weather.fogBoost)
+        GLES20.glUniform4f(tUWeatherB, weather.lightningFlash, weather.windMult, weather.rainIntensity, weather.snowIntensity)
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, pbr.grassDiffTex)
@@ -383,6 +409,7 @@ class WorldExpansionRenderer {
             GLES20.glUseProgram(shadowBlobProgram)
             GLES20.glUniformMatrix4fv(sUVp, 1, false, vpMat, 0)
             GLES20.glUniform3f(sUCamPos, camX, camY, camZ)
+            GLES20.glUniform4f(sUWeatherA, weather.overcast, weather.wetness, weather.snowAccum, weather.fogBoost)
 
             val sStride = 5 * 4
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, shadowVbo)
@@ -400,7 +427,12 @@ class WorldExpansionRenderer {
         }
     }
 
-    fun drawOcean(vpMat: FloatArray, camX: Float, camY: Float, camZ: Float, elapsed: Float) {
+    fun drawOcean(
+        vpMat: FloatArray,
+        camX: Float, camY: Float, camZ: Float,
+        elapsed: Float,
+        weather: WeatherState = DEFAULT_CLEAR_WEATHER
+    ) {
         val pbr = pbrGl ?: return
         if (oceanVbo == 0 || oceanVertCount <= 0 || bathyTexId == 0) return
 
@@ -415,6 +447,8 @@ class WorldExpansionRenderer {
         GLES20.glUniformMatrix4fv(oUVp, 1, false, vpMat, 0)
         GLES20.glUniform3f(oUCamPos, camX, camY, camZ)
         GLES20.glUniform1f(oUTime, elapsed)
+        GLES20.glUniform4f(oUWeatherA, weather.overcast, weather.wetness, weather.snowAccum, weather.fogBoost)
+        GLES20.glUniform4f(oUWeatherB, weather.lightningFlash, weather.windMult, weather.rainIntensity, weather.snowIntensity)
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, bathyTexId)
@@ -464,6 +498,10 @@ class WorldExpansionRenderer {
                 CustomWorldMat.NONE -> chunk.mat.ordinal
                 CustomWorldMat.PLOWED_SOIL -> -1
                 CustomWorldMat.DIRT_ROAD -> -2
+                CustomWorldMat.PALACE_LIMESTONE -> -3
+                CustomWorldMat.PALACE_FACADE -> -4
+                CustomWorldMat.PALACE_GOLD -> -5
+                CustomWorldMat.PALACE_MANSARD -> -6
             }
             if (key != lastKey) {
                 val isDirtRoad = chunk.customMat == CustomWorldMat.DIRT_ROAD
@@ -472,6 +510,10 @@ class WorldExpansionRenderer {
                 val mat = when (chunk.customMat) {
                     CustomWorldMat.PLOWED_SOIL -> pbrGl?.plowedSoilMat
                     CustomWorldMat.DIRT_ROAD -> materials[MatId.DIRT_ROAD]
+                    CustomWorldMat.PALACE_LIMESTONE -> pbrGl?.palaceLimestoneMat
+                    CustomWorldMat.PALACE_FACADE -> pbrGl?.palaceFacadeMat
+                    CustomWorldMat.PALACE_GOLD -> pbrGl?.palaceGoldMat
+                    CustomWorldMat.PALACE_MANSARD -> pbrGl?.palaceMansardMat
                     CustomWorldMat.NONE -> materials[chunk.mat]
                 } ?: continue
                 if (isDirtRoad && !blendActive) {
@@ -956,6 +998,7 @@ class WorldExpansionRenderer {
     }
 
     companion object {
+        private val DEFAULT_CLEAR_WEATHER = WeatherState()
         private const val VERTEX_FLOATS = 13
         private const val TWO_PI = (PI * 2.0).toFloat()
         private const val SPHERE_RINGS = 3
@@ -1019,9 +1062,9 @@ class WorldExpansionRenderer {
                     buildIndexedGridMesh(
                         minX = -600f, maxX = 600f,
                         minZ = -600f, maxZ = 600f,
-                        cols = 72, rows = 72,
+                        cols = 144, rows = 144,
                         cutoutHalfW = 58f, cutoutHalfD = 48f,
-                        stitchOuterMultiple = 3
+                        stitchOuterMultiple = 6
                     )
                 })
                 val tier1F = pool.submit(Callable {
@@ -1044,6 +1087,7 @@ class WorldExpansionRenderer {
                 })
                 val propsF = pool.submit(Callable { buildWorldPropsAndShadows() })
                 val settlementsF = pool.submit(Callable { WorldSettlementBuilder.buildSettlements() })
+                val terrainZonesF = pool.submit(Callable { WorldTerrainZonesBuilder.buildAllZones() })
                 val oceanF = pool.submit(Callable { buildOceanMesh() })
 
                 val pbrBitmaps = pbrF.get()
@@ -1053,22 +1097,31 @@ class WorldExpansionRenderer {
                 val tier2Chunk = tier2F.get()
                 val (propsChunks, forestChunks, propShadows) = propsF.get()
                 val settlementData = settlementsF.get()
-                val oceanVerts = oceanF.get()
+                val terrainZonesData = terrainZonesF.get()
+                val baseOceanVerts = oceanF.get()
 
-                val allShadows = FloatArray(propShadows.size + settlementData.shadowVerts.size)
+                val allShadows = FloatArray(propShadows.size + settlementData.shadowVerts.size + terrainZonesData.shadowVerts.size)
                 System.arraycopy(propShadows, 0, allShadows, 0, propShadows.size)
                 System.arraycopy(settlementData.shadowVerts, 0, allShadows, propShadows.size, settlementData.shadowVerts.size)
+                System.arraycopy(terrainZonesData.shadowVerts, 0, allShadows, propShadows.size + settlementData.shadowVerts.size, terrainZonesData.shadowVerts.size)
 
-                val allSettlementAndForestChunks = ArrayList<WorldMatChunk>(settlementData.matChunks.size + forestChunks.size)
+                val allSettlementAndForestChunks = ArrayList<WorldMatChunk>(
+                    settlementData.matChunks.size + forestChunks.size + terrainZonesData.matChunks.size
+                )
                 allSettlementAndForestChunks.addAll(settlementData.matChunks)
                 allSettlementAndForestChunks.addAll(forestChunks)
+                allSettlementAndForestChunks.addAll(terrainZonesData.matChunks)
+
+                val combinedWaterVerts = FloatArray(baseOceanVerts.size + terrainZonesData.inlandWaterVerts.size)
+                System.arraycopy(baseOceanVerts, 0, combinedWaterVerts, 0, baseOceanVerts.size)
+                System.arraycopy(terrainZonesData.inlandWaterVerts, 0, combinedWaterVerts, baseOceanVerts.size, terrainZonesData.inlandWaterVerts.size)
 
                 WorldExpansionData(
                     indexedChunks = listOf(tier0Chunk, tier1Chunk, tier2Chunk),
                     propsChunks = propsChunks,
                     settlementChunks = allSettlementAndForestChunks,
                     shadowVerts = allShadows,
-                    oceanVerts = oceanVerts,
+                    oceanVerts = combinedWaterVerts,
                     bathyBitmap = bathyBmp,
                     atlasBitmap = atlasBmp,
                     pbrBitmaps = pbrBitmaps
@@ -1315,6 +1368,7 @@ class WorldExpansionRenderer {
                 if ((abs(z - 11f) < 6f && abs(x) < 230f) || (abs(x - 12f) < 6f && z < -62f && z > -210f) ||
                     (abs(x - 24f) < 6f && z > 62f && z < 205f)
                 ) continue
+                if (WorldGeography.isInsideSpecializedTerrainZone(x, z)) continue
                 val s = WorldGeography.sampleTerrain(x, z)
                 if (s.waterDepth > 0f || s.biome == WorldBiome.RIVER_LAKE) continue
 
@@ -1362,6 +1416,7 @@ class WorldExpansionRenderer {
                 if ((abs(z - 11f) < 5f && abs(x) < 230f) || (abs(x - 12f) < 5f && z < -62f && z > -210f) ||
                     (abs(x - 24f) < 5f && z > 62f && z < 205f)
                 ) continue
+                if (WorldGeography.isInsideSpecializedTerrainZone(x, z)) continue
                 val s = WorldGeography.sampleTerrain(x, z)
                 if (s.waterDepth > 0f || s.biome == WorldBiome.RIVER_LAKE) continue
                 val edgeDist = max(0f, max(abs(x) - 72f, abs(z) - 62f))
@@ -1529,16 +1584,20 @@ class WorldExpansionRenderer {
             uniform mat4 uVP;
             uniform float uTime;
             uniform float uPropsMode;
+            uniform vec4 uWeatherB;
             varying vec3 vWorldPos;
             varying vec3 vNormal;
             varying vec3 vColor;
             varying vec4 vMatParams;
             void main() {
                 vec3 wp = aPos;
-                // Gentle sunlit breeze on foliage canopies (identical frequency & sway to locked village!)
+                // Gentle sunlit breeze on foliage canopies (identical frequency & sway to locked village; boosted by weather wind)
                 if (uPropsMode > 0.5 && aMatParams.y > 0.08) {
-                    float phase = wp.x * 0.24 + wp.z * 0.19 + uTime * 1.95;
-                    float sway = 0.085 * aMatParams.y;
+                    float wBoost = uWeatherB.y;
+                    float speedMul = 1.0 + max(wBoost - 1.0, 0.0) * 0.28;
+                    float ampMul = clamp(wBoost, 0.72, 2.25);
+                    float phase = wp.x * 0.24 + wp.z * 0.19 + uTime * 1.95 * speedMul;
+                    float sway = 0.085 * aMatParams.y * ampMul;
                     wp.x += sin(phase) * sway;
                     wp.z += cos(phase * 0.83) * sway * 0.65;
                 }
@@ -1563,6 +1622,8 @@ class WorldExpansionRenderer {
             uniform vec3 uCamPos;
             uniform float uTime;
             uniform float uPropsMode;
+            uniform vec4 uWeatherA;
+            uniform vec4 uWeatherB;
             varying vec3 vWorldPos;
             varying vec3 vNormal;
             varying vec3 vColor;
@@ -1749,13 +1810,47 @@ class WorldExpansionRenderer {
                     roughness = clamp(mix(vMatParams.x, pbrBr.b, mix(0.42, 0.62, microBlend)) - wet * 0.26 + farBlend * 0.14 + slope * 0.06, 0.22, 0.98);
                 }
 
+                float wOvercast = uWeatherA.x;
+                float wWet = uWeatherA.y;
+                float wSnow = uWeatherA.z;
+                float wFogBoost = uWeatherA.w;
+                float wFlash = uWeatherB.x;
+                float wRain = uWeatherB.z;
+                float wSnowFall = uWeatherB.w;
+
+                // Dynamic rain surface wetting (darkened porous earth/rock + slick wet puddle sheen & rain ripples)
+                if (wWet > 0.001) {
+                    float upWet = smoothstep(0.15, 0.85, geomN.y);
+                    float wetMask = wWet * (0.50 + 0.50 * upWet);
+                    albedo *= mix(1.0, 0.72, wetMask * 0.85);
+                    roughness = mix(roughness, 0.16, wetMask * 0.78);
+                    if (wRain > 0.05 && geomN.y > 0.78 && dist < 220.0) {
+                        float rFade = (1.0 - smoothstep(90.0, 220.0, dist)) * wRain;
+                        float rip = sin(vWorldPos.x * 5.2 + uTime * 7.5) * cos(vWorldPos.z * 5.2 - uTime * 6.8);
+                        bumpXY += vec2(rip, -rip) * (0.045 * rFade);
+                    }
+                }
+
+                // Dynamic winter snow dusting on upward-facing hills, meadows, rocks & forest boughs
+                if (wSnow > 0.001) {
+                    float snowDrift = 0.5 + 0.5 * (
+                        sin(vWorldPos.x * 0.09 + cos(vWorldPos.z * 0.07) * 1.4) * 0.55 +
+                        cos(vWorldPos.x * 0.27 - vWorldPos.z * 0.23) * 0.45
+                    );
+                    float upSnow = smoothstep(0.36, 0.82, geomN.y + (snowDrift - 0.5) * 0.22);
+                    float snowCov = clamp(upSnow * wSnow * 0.90, 0.0, 0.90);
+                    albedo = mix(albedo, vec3(0.76, 0.81, 0.88), snowCov);
+                    roughness = mix(roughness, 0.44, snowCov);
+                    grassSheenMask *= (1.0 - snowCov);
+                }
+
                 // TBN tangent frame normal perturbation (exact match to MAIN_FS!)
                 vec3 upRef = abs(geomN.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
                 vec3 T = normalize(cross(upRef, geomN));
                 vec3 B = cross(geomN, T);
                 vec3 N = normalize(geomN + T * bumpXY.x + B * bumpXY.y);
 
-                // Warm golden afternoon sunlight from upper-left (-78, 86, -66)
+                // Warm golden afternoon sunlight from upper-left (-78, 86, -66), dimmed smoothly under overcast skies
                 vec3 L = vec3(-0.5831, 0.6429, -0.4934);
                 vec3 H = normalize(L + V);
                 float ndotl = max(dot(N, L), 0.0);
@@ -1763,7 +1858,7 @@ class WorldExpansionRenderer {
                 float ndoth = max(dot(N, H), 0.0);
                 float vdoth = clamp(dot(V, H), 0.0, 1.0);
 
-                vec3 sunCol = vec3(1.88, 1.68, 1.36);
+                vec3 sunCol = mix(vec3(1.88, 1.68, 1.36), vec3(0.38, 0.43, 0.52), wOvercast * 0.82);
                 vec3 diffuse = albedo * sunCol * ndotl;
 
                 // Physically-inspired GGX specular + Schlick Fresnel sheen (identical to MAIN_FS!)
@@ -1786,7 +1881,7 @@ class WorldExpansionRenderer {
                     if (translu > 0.01) {
                         vec3 backDir = normalize(-L + N * 0.38);
                         float backGlow = pow(clamp(dot(V, backDir), 0.0, 1.0), 2.8);
-                        sss = albedo * vec3(1.25, 1.12, 0.58) * (backGlow * translu * 0.72);
+                        sss = albedo * vec3(1.25, 1.12, 0.58) * (backGlow * translu * 0.72 * (1.0 - wOvercast * 0.72));
                     }
                 } else {
                     float lava = vMatParams.y;
@@ -1798,21 +1893,33 @@ class WorldExpansionRenderer {
 
                 // Cool skylight fill + warm olive ground bounce + Fresnel sky glaze + subtle sunlit grass velvet sheen
                 float hemiT = N.y * 0.5 + 0.5;
-                vec3 hemiAmbient = mix(vec3(0.11, 0.12, 0.06), vec3(0.25, 0.33, 0.45), hemiT) * albedo;
+                vec3 overcastSkyFill = mix(vec3(0.30, 0.35, 0.42), vec3(0.46, 0.52, 0.60), wSnowFall * 0.75 + wFogBoost * 0.35);
+                vec3 skyFill = mix(vec3(0.25, 0.33, 0.45), overcastSkyFill, wOvercast);
+                vec3 overcastGroundB = mix(vec3(0.11, 0.12, 0.14), vec3(0.26, 0.30, 0.36), wSnow * 0.85);
+                vec3 groundBounce = mix(vec3(0.11, 0.12, 0.06), overcastGroundB, max(wOvercast, wSnow));
+                vec3 hemiAmbient = mix(groundBounce, skyFill, hemiT) * albedo;
                 float nv1 = clamp(1.0 - ndotv, 0.0, 1.0);
                 float nv2 = nv1 * nv1;
-                float skyFresnel = (nv2 * nv2) * (1.0 - roughness) * 0.28;
-                vec3 envGlaze = vec3(0.32, 0.40, 0.52) * skyFresnel * (0.45 + 0.55 * hemiT);
+                float skyFresnel = (nv2 * nv2) * (1.0 - roughness) * 0.28 * (1.0 + wWet * 1.15);
+                vec3 envCol = mix(vec3(0.32, 0.40, 0.52), vec3(0.42, 0.48, 0.56), wOvercast);
+                vec3 envGlaze = envCol * skyFresnel * (0.45 + 0.55 * hemiT);
                 vec3 rim = albedo * vec3(0.11, 0.13, 0.17) * max(dot(N, vec3(0.648, 0.432, 0.627)), 0.0);
                 vec3 grassSheen = albedo * vec3(0.26, 0.32, 0.14) * (nv2 * nv1) * grassSheenMask * (0.30 + 0.70 * ndotl);
+                vec3 lightningLight = vec3(0.85, 0.94, 1.25) * wFlash * (0.42 + 0.58 * hemiT) * albedo;
 
-                vec3 hdr = hemiAmbient + envGlaze + diffuse + specular + sss + rim + grassSheen + lavaEmit;
+                vec3 hdr = hemiAmbient + envGlaze + diffuse + specular + sss + rim + grassSheen + lavaEmit + lightningLight;
 
-                // Warm sunlit European aerial perspective haze matching MAIN_FS & sky horizon
-                float fogScale = 0.0021 / (1.0 + max(uCamPos.y - 90.0, 0.0) * 0.0045);
+                // Warm sunlit European aerial perspective haze matching MAIN_FS & sky horizon (+ dynamic weather fog)
+                float baseFogScale = 0.0021 / (1.0 + max(uCamPos.y - 90.0, 0.0) * 0.0045);
+                float fogScale = baseFogScale * (1.0 + wFogBoost * 2.55);
                 float fogDist = dist * fogScale;
-                float fogAmt = clamp(1.0 - exp(-(fogDist * fogDist)), 0.0, 0.36);
-                hdr = mix(hdr, vec3(0.60, 0.58, 0.50), fogAmt);
+                float maxFog = mix(0.36, 0.86, wFogBoost);
+                float fogAmt = clamp(1.0 - exp(-(fogDist * fogDist)), 0.0, maxFog);
+                vec3 weatherFog = mix(vec3(0.64, 0.68, 0.72), vec3(0.34, 0.39, 0.46), clamp(wRain * 1.15, 0.0, 1.0));
+                weatherFog = mix(weatherFog, vec3(0.70, 0.75, 0.82), clamp(wSnowFall * 1.15, 0.0, 1.0));
+                weatherFog += vec3(0.34, 0.40, 0.54) * wFlash;
+                vec3 fogCol = mix(vec3(0.60, 0.58, 0.50), weatherFog, clamp(max(wOvercast, wFogBoost), 0.0, 1.0));
+                hdr = mix(hdr, fogCol, fogAmt);
 
                 vec3 mapped = acesFilm(hdr * 0.96);
                 float luma = dot(mapped, vec3(0.299, 0.587, 0.114));
@@ -1838,6 +1945,7 @@ class WorldExpansionRenderer {
         private const val SHADOW_BLOB_FS = """
             precision mediump float;
             uniform vec3 uCamPos;
+            uniform vec4 uWeatherA;
             varying vec3 vWorldPos;
             varying vec2 vUv;
             void main() {
@@ -1846,7 +1954,8 @@ class WorldExpansionRenderer {
                 float soft = exp(-r2 * 3.1) * (1.0 - smoothstep(0.55, 1.0, r2));
                 float dist = length(uCamPos - vWorldPos);
                 float distFade = clamp(1.0 - smoothstep(2200.0, 6500.0, dist), 0.15, 1.0);
-                gl_FragColor = vec4(0.08, 0.11, 0.07, soft * 0.48 * distFade);
+                float cloudFade = 1.0 - uWeatherA.x * 0.78;
+                gl_FragColor = vec4(0.08, 0.11, 0.07, soft * 0.48 * distFade * cloudFade);
             }
         """
 
@@ -1869,6 +1978,8 @@ class WorldExpansionRenderer {
             uniform sampler2D uWaveBrTex;
             uniform vec3 uCamPos;
             uniform float uTime;
+            uniform vec4 uWeatherA;
+            uniform vec4 uWeatherB;
             varying vec3 vWorldPos;
             varying vec2 vUv;
 
@@ -1881,30 +1992,86 @@ class WorldExpansionRenderer {
                 float dist = length(toCam);
                 vec3 V = toCam / max(dist, 0.001);
 
-                vec3 bathy = texture2D(uBathyTex, vUv).rgb;
-                float depth = bathy.r;
-                float reef = bathy.g;
-                float polar = bathy.b;
+                float wOvercast = uWeatherA.x;
+                float wFogBoost = uWeatherA.w;
+                float wFlash = uWeatherB.x;
+                float wWind = uWeatherB.y;
+                float wRain = uWeatherB.z;
+                float wSnowFall = uWeatherB.w;
 
-                vec2 wUv1 = vWorldPos.xz * 0.0065 + vec2(uTime * 0.022, uTime * 0.014);
-                vec2 wUv2 = vWorldPos.xz * 0.0135 - vec2(uTime * 0.017, -uTime * 0.024);
-                vec2 nTex1 = texture2D(uWaveBrTex, wUv1).rg * 2.0 - 1.0;
-                vec2 nTex2 = texture2D(uWaveBrTex, wUv2).rg * 2.0 - 1.0;
-                float w1 = sin(vWorldPos.x * 0.016 + uTime * 1.10 + cos(vWorldPos.z * 0.013) * 1.5);
-                float w2 = cos(vWorldPos.z * 0.022 - uTime * 0.90 + sin(vWorldPos.x * 0.015) * 1.3);
-                float rippleFade = clamp(1.0 - smoothstep(900.0, 8200.0, dist), 0.16, 1.0);
-                vec2 waveSlope = (vec2(w1, w2) * 0.024 + (nTex1 + nTex2 * 0.65) * 0.038) * rippleFade;
-                vec3 N = normalize(vec3(waveSlope.x, 1.0, waveSlope.y));
+                bool isInlandFresh = vUv.x < 0.0;
+                float depth;
+                float reef = 0.0;
+                float polar = 0.0;
+                float riverFlow = 0.0;
+                if (isInlandFresh) {
+                    depth = clamp(-vUv.x, 0.0, 1.0);
+                    riverFlow = clamp(vUv.y, 0.0, 1.0);
+                } else {
+                    vec3 bathy = texture2D(uBathyTex, vUv).rgb;
+                    depth = bathy.r;
+                    reef = bathy.g;
+                    polar = bathy.b;
+                }
 
-                vec3 deepSea = mix(vec3(0.014, 0.054, 0.135), vec3(0.024, 0.068, 0.125), polar);
-                vec3 shallowSea = mix(vec3(0.044, 0.195, 0.255), vec3(0.08, 0.34, 0.38), polar * 0.35);
-                vec3 coralTurquoise = vec3(0.062, 0.45, 0.43);
-                vec3 waterCol = mix(shallowSea, deepSea, smoothstep(0.04, 0.65, depth));
-                waterCol = mix(waterCol, coralTurquoise, reef * 0.88);
+                float waveSpeed = 1.0 + max(wWind - 1.0, 0.0) * 0.45;
+                float waveChop = 1.0 + max(wWind - 1.0, 0.0) * 0.65;
+                vec3 N;
+                vec3 waterCol;
+                float alpha;
 
-                float foamWave = sin(depth * 58.0 - uTime * 2.2 + w1 * 2.0 + nTex1.x * 2.4) * 0.5 + 0.5;
-                float shoreFoam = (1.0 - smoothstep(0.005, 0.058, depth)) * smoothstep(0.32, 0.82, foamWave);
-                waterCol = mix(waterCol, vec3(0.78, 0.82, 0.82), shoreFoam * 0.65);
+                if (isInlandFresh) {
+                    // Ultra-precision close-up animated ripples for Emerald Lake & downstream-flowing Aurelia River
+                    vec2 flowShift = vec2(-uTime * (0.045 + 0.165 * riverFlow), -uTime * (0.025 + 0.042 * riverFlow)) * waveSpeed;
+                    vec2 fUv1 = vWorldPos.xz * 0.052 + flowShift;
+                    vec2 fUv2 = vWorldPos.xz * 0.118 - flowShift * 0.62 + vec2(0.0, uTime * 0.032 * waveSpeed);
+                    vec2 fn1 = texture2D(uWaveBrTex, fUv1).rg * 2.0 - 1.0;
+                    vec2 fn2 = texture2D(uWaveBrTex, fUv2).rg * 2.0 - 1.0;
+                    float microW = sin(vWorldPos.x * 0.28 - uTime * (1.8 + 1.6 * riverFlow) + cos(vWorldPos.z * 0.24) * 1.4);
+                    float microW2 = cos(vWorldPos.z * 0.34 - uTime * 1.45 + sin(vWorldPos.x * 0.22) * 1.2);
+                    float rainRip = (wRain > 0.05 && dist < 240.0)
+                        ? sin(vWorldPos.x * 3.8 + uTime * 8.2) * cos(vWorldPos.z * 3.8 - uTime * 7.4) * wRain * 0.035
+                        : 0.0;
+                    vec2 slope = ((fn1 * 0.58 + fn2 * 0.48) * 0.042 + vec2(microW, microW2) * 0.016 + vec2(rainRip, -rainRip)) * waveChop;
+                    N = normalize(vec3(slope.x, 1.0, slope.y));
+
+                    vec3 lakeShallow = vec3(0.085, 0.375, 0.355);
+                    vec3 lakeDeep    = vec3(0.022, 0.148, 0.218);
+                    vec3 riverTint   = vec3(0.052, 0.265, 0.330);
+                    waterCol = mix(lakeShallow, lakeDeep, smoothstep(0.08, 0.85, depth));
+                    waterCol = mix(waterCol, riverTint, riverFlow * 0.42);
+                    waterCol = mix(waterCol, vec3(0.035, 0.062, 0.085), wOvercast * 0.52);
+
+                    // Delicate natural shoreline foam + sparkling white river current streaks
+                    float shoreWave = sin(depth * 42.0 - uTime * 2.4 * waveSpeed + fn1.x * 2.8) * 0.5 + 0.5;
+                    float edgeFoam = smoothstep(0.015, 0.065, depth) * (1.0 - smoothstep(0.065, 0.20, depth)) * smoothstep(0.32, 0.82, shoreWave);
+                    float riverStreak = riverFlow * smoothstep(0.52, 0.92, fn1.x * 0.5 + 0.5) * smoothstep(0.42, 0.85, microW * 0.5 + 0.5) * 0.28;
+                    waterCol = mix(waterCol, vec3(0.84, 0.89, 0.90), clamp(edgeFoam * 0.54 + riverStreak, 0.0, 0.72));
+                    alpha = smoothstep(0.005, 0.11, depth) * mix(0.60, 0.94, smoothstep(0.06, 0.48, depth));
+                } else {
+                    vec2 wUv1 = vWorldPos.xz * 0.0065 + vec2(uTime * 0.022, uTime * 0.014) * waveSpeed;
+                    vec2 wUv2 = vWorldPos.xz * 0.0135 - vec2(uTime * 0.017, -uTime * 0.024) * waveSpeed;
+                    vec2 nTex1 = texture2D(uWaveBrTex, wUv1).rg * 2.0 - 1.0;
+                    vec2 nTex2 = texture2D(uWaveBrTex, wUv2).rg * 2.0 - 1.0;
+                    float w1 = sin(vWorldPos.x * 0.016 + uTime * 1.10 * waveSpeed + cos(vWorldPos.z * 0.013) * 1.5);
+                    float w2 = cos(vWorldPos.z * 0.022 - uTime * 0.90 * waveSpeed + sin(vWorldPos.x * 0.015) * 1.3);
+                    float rippleFade = clamp(1.0 - smoothstep(900.0, 8200.0, dist), 0.16, 1.0);
+                    vec2 waveSlope = (vec2(w1, w2) * 0.024 + (nTex1 + nTex2 * 0.65) * 0.038) * rippleFade * waveChop;
+                    N = normalize(vec3(waveSlope.x, 1.0, waveSlope.y));
+
+                    vec3 deepSea = mix(vec3(0.014, 0.054, 0.135), vec3(0.024, 0.068, 0.125), polar);
+                    vec3 shallowSea = mix(vec3(0.044, 0.195, 0.255), vec3(0.08, 0.34, 0.38), polar * 0.35);
+                    vec3 coralTurquoise = vec3(0.062, 0.45, 0.43);
+                    waterCol = mix(shallowSea, deepSea, smoothstep(0.04, 0.65, depth));
+                    waterCol = mix(waterCol, coralTurquoise, reef * 0.88);
+                    waterCol = mix(waterCol, vec3(0.028, 0.048, 0.072), wOvercast * 0.58);
+
+                    float foamWave = sin(depth * 58.0 - uTime * 2.2 * waveSpeed + w1 * 2.0 + nTex1.x * 2.4) * 0.5 + 0.5;
+                    float shoreFoam = (1.0 - smoothstep(0.005, 0.058, depth)) * smoothstep(0.32, 0.82, foamWave);
+                    float stormWhitecap = max(wWind - 1.6, 0.0) * 0.22 * smoothstep(0.55, 0.95, w1 * 0.5 + 0.5) * rippleFade;
+                    waterCol = mix(waterCol, vec3(0.78, 0.82, 0.82), clamp(shoreFoam * 0.65 + stormWhitecap, 0.0, 0.85));
+                    alpha = mix(0.84, 0.98, smoothstep(0.0, 0.12, depth));
+                }
 
                 vec3 L = vec3(-0.5831, 0.6429, -0.4934);
                 vec3 H = normalize(L + V);
@@ -1913,8 +2080,9 @@ class WorldExpansionRenderer {
                 float ndoth = max(dot(N, H), 0.0);
 
                 float fresnel = 0.04 + 0.96 * pow(clamp(1.0 - ndotv, 0.0, 1.0), 4.2);
-                vec3 skyRefl = vec3(0.28, 0.39, 0.54);
-                vec3 sunCol = vec3(1.92, 1.70, 1.36);
+                vec3 skyRefl = mix(vec3(0.28, 0.39, 0.54), vec3(0.28, 0.33, 0.40), wOvercast);
+                skyRefl += vec3(0.55, 0.65, 0.88) * wFlash;
+                vec3 sunCol = mix(vec3(1.92, 1.70, 1.36), vec3(0.30, 0.34, 0.42), wOvercast * 0.86);
                 float glintBlend = smoothstep(800.0, 7500.0, dist);
                 float glintExp = mix(92.0, 28.0, glintBlend);
                 float glintAmp = mix(1.30, 0.58, glintBlend);
@@ -1925,15 +2093,20 @@ class WorldExpansionRenderer {
                 float h18 = (h8 * h8) * h2;
                 float sunGlint = pow(hSafe, glintExp) * glintAmp + h18 * 0.14;
 
-                vec3 hdr = waterCol * (0.34 + 0.82 * ndotl) + skyRefl * fresnel * 0.88 + sunCol * sunGlint;
+                vec3 hdr = waterCol * (0.34 + 0.82 * ndotl * (1.0 - wOvercast * 0.55)) + skyRefl * fresnel * 0.88 + sunCol * sunGlint;
 
-                float fogScale = 0.0021 / (1.0 + max(uCamPos.y - 90.0, 0.0) * 0.0045);
+                float baseFogScale = 0.0021 / (1.0 + max(uCamPos.y - 90.0, 0.0) * 0.0045);
+                float fogScale = baseFogScale * (1.0 + wFogBoost * 2.55);
                 float fogDist = dist * fogScale;
-                float fogAmt = clamp(1.0 - exp(-(fogDist * fogDist)), 0.0, 0.36);
-                hdr = mix(hdr, vec3(0.60, 0.58, 0.50), fogAmt);
+                float maxFog = mix(0.36, 0.86, wFogBoost);
+                float fogAmt = clamp(1.0 - exp(-(fogDist * fogDist)), 0.0, maxFog);
+                vec3 weatherFog = mix(vec3(0.64, 0.68, 0.72), vec3(0.34, 0.39, 0.46), clamp(wRain * 1.15, 0.0, 1.0));
+                weatherFog = mix(weatherFog, vec3(0.70, 0.75, 0.82), clamp(wSnowFall * 1.15, 0.0, 1.0));
+                weatherFog += vec3(0.34, 0.40, 0.54) * wFlash;
+                vec3 fogCol = mix(vec3(0.60, 0.58, 0.50), weatherFog, clamp(max(wOvercast, wFogBoost), 0.0, 1.0));
+                hdr = mix(hdr, fogCol, fogAmt);
 
                 vec3 mapped = acesFilm(hdr * 0.96);
-                float alpha = mix(0.84, 0.98, smoothstep(0.0, 0.12, depth));
                 gl_FragColor = vec4(pow(max(clamp(mapped, 0.0, 1.0), vec3(0.0001)), vec3(0.4545)), alpha);
             }
         """

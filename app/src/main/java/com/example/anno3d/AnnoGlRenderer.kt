@@ -43,6 +43,8 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     )
 
     val worldExpansion = WorldExpansionRenderer()
+    val weatherSim = WeatherSimulation()
+    private val weatherRenderer = WeatherPrecipitationRenderer()
 
     @Volatile private var pendingVillage: PreparedVillage? = null
     @Volatile private var pendingWorld: WorldExpansionData? = null
@@ -98,6 +100,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private var uSkyUp = -1
     private var uSkyAspect = -1
     private var uSkyTanHalfFov = -1
+    private var uSkyTime = -1
+    private var uSkyWeatherA = -1
+    private var uSkyWeatherB = -1
     private var skyQuadVbo = 0
 
     // Main PBR handles
@@ -111,6 +116,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private var uActorLook = -1
     private var uWindTime = -1
     private var uWindStrength = -1
+    private var uWeatherTime = -1
+    private var uWeatherA = -1
+    private var uWeatherB = -1
     private var uBump = -1
     private var uMetal = -1
     private var uTranslucency = -1
@@ -130,6 +138,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private var uSmokePos = -1
     private var uSmokeScale = -1
     private var uSmokeAlpha = -1
+    private var uSmokeWeatherA = -1
     private var aSmokePos = -1
     private var aSmokeNorm = -1
 
@@ -284,6 +293,20 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         desiredYaw = 0f
     }
 
+    fun setWeather(type: WeatherType) {
+        weatherSim.setWeather(type, disableAuto = true)
+    }
+
+    fun setAutoWeather(enabled: Boolean) {
+        weatherSim.setAutoWeather(enabled)
+    }
+
+    val currentWeatherType: WeatherType
+        get() = weatherSim.targetWeather
+
+    val isAutoWeatherEnabled: Boolean
+        get() = weatherSim.autoCycle
+
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES20.glClearColor(0.79f, 0.83f, 0.86f, 1f)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
@@ -299,7 +322,11 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         uSkyUp = GLES20.glGetUniformLocation(skyProgram, "uCamUp")
         uSkyAspect = GLES20.glGetUniformLocation(skyProgram, "uAspect")
         uSkyTanHalfFov = GLES20.glGetUniformLocation(skyProgram, "uTanHalfFov")
+        uSkyTime = GLES20.glGetUniformLocation(skyProgram, "uSkyTime")
+        uSkyWeatherA = GLES20.glGetUniformLocation(skyProgram, "uWeatherA")
+        uSkyWeatherB = GLES20.glGetUniformLocation(skyProgram, "uWeatherB")
         skyQuadVbo = uploadFloatBuffer(floatArrayOf(-1f, -1f, 1f, -1f, 1f, 1f, -1f, -1f, 1f, 1f, -1f, 1f))
+        weatherRenderer.onSurfaceCreated()
 
         mainProgram = 0
         smokeProgram = 0
@@ -358,6 +385,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         uActorLook = GLES20.glGetUniformLocation(mainProgram, "uActorLook")
         uWindTime = GLES20.glGetUniformLocation(mainProgram, "uWindTime")
         uWindStrength = GLES20.glGetUniformLocation(mainProgram, "uWindStrength")
+        uWeatherTime = GLES20.glGetUniformLocation(mainProgram, "uWeatherTime")
+        uWeatherA = GLES20.glGetUniformLocation(mainProgram, "uWeatherA")
+        uWeatherB = GLES20.glGetUniformLocation(mainProgram, "uWeatherB")
         uBump = GLES20.glGetUniformLocation(mainProgram, "uBumpStrength")
         uMetal = GLES20.glGetUniformLocation(mainProgram, "uMetalness")
         uTranslucency = GLES20.glGetUniformLocation(mainProgram, "uTranslucency")
@@ -376,6 +406,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         uSmokePos = GLES20.glGetUniformLocation(smokeProgram, "uSmokePos")
         uSmokeScale = GLES20.glGetUniformLocation(smokeProgram, "uSmokeScale")
         uSmokeAlpha = GLES20.glGetUniformLocation(smokeProgram, "uSmokeAlpha")
+        uSmokeWeatherA = GLES20.glGetUniformLocation(smokeProgram, "uWeatherA")
         aSmokePos = GLES20.glGetAttribLocation(smokeProgram, "aPos")
         aSmokeNorm = GLES20.glGetAttribLocation(smokeProgram, "aNormal")
 
@@ -393,6 +424,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
 
         initShadowFbo()
         computeLightMatrix()
+        weatherRenderer.ensureInitialized()
         villageShadersReady = true
     }
 
@@ -605,6 +637,8 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         val dt = smoothedDt.coerceIn(0.004f, 0.045f)
         simTime += dt
         val elapsed = simTime
+        weatherSim.step(dt)
+        val weather = weatherSim.state
 
         val camLerp = 1f - exp(-11.5f * dt)
         val yawLerp = 1f - exp(-12.5f * dt)
@@ -636,7 +670,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
             GLES20.glViewport(0, 0, viewWidth, viewHeight)
             GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
-            renderSkyDome(camX, camY, camZ, depthTest = false)
+            renderSkyDome(camX, camY, camZ, depthTest = false, elapsed = elapsed, weather = weather)
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
             return
         }
@@ -678,7 +712,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
 
         // 0. 10,000x Expanded Multi-Continent Opaque PBR Terrain, Landforms & Tree Shadows
         if (expansionUploaded) {
-            worldExpansion.drawOpaqueAndShadows(vpMat, camX, camY, camZ, elapsed)
+            worldExpansion.drawOpaqueAndShadows(vpMat, camX, camY, camZ, elapsed, weather)
         }
 
         val villageReady = villageUploaded && (shadowFbo == 0 || shadowRendered)
@@ -696,6 +730,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             GLES20.glUniformMatrix4fv(uLightVp, 1, false, lightVpMat, 0)
             GLES20.glUniform3f(uCamPos, camX, camY, camZ)
             GLES20.glUniform1f(uWindTime, elapsed)
+            GLES20.glUniform1f(uWeatherTime, elapsed)
+            GLES20.glUniform4f(uWeatherA, weather.overcast, weather.wetness, weather.snowAccum, weather.fogBoost)
+            GLES20.glUniform4f(uWeatherB, weather.lightningFlash, weather.windMult, weather.rainIntensity, weather.snowIntensity)
             GLES20.glUniform3f(uActorPos, 0f, 0f, 0f)
             GLES20.glUniform2f(uActorRot, 1f, 0f)
             GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
@@ -806,18 +843,21 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             disableMainAttribs()
         }
 
-        // 3. Deferred Early-Z European afternoon Rayleigh/Mie sky dome (hardware depth test skips 95-100% of occluded pixels!)
-        renderSkyDome(camX, camY, camZ, depthTest = expansionUploaded || villageReady)
+        // 3. Deferred Early-Z European afternoon Rayleigh/Mie sky dome + procedural volumetric weather clouds
+        renderSkyDome(camX, camY, camZ, depthTest = expansionUploaded || villageReady, elapsed = elapsed, weather = weather)
 
         // 4. Sunlit animated ocean & turquoise lagoons blended cleanly over seafloor and sky horizon
         if (expansionUploaded) {
-            worldExpansion.drawOcean(vpMat, camX, camY, camZ, elapsed)
+            worldExpansion.drawOcean(vpMat, camX, camY, camZ, elapsed, weather)
         }
 
         // 5. Rising soft chimney smoke puffs (frustum-culled, visible at village & valley altitudes)
         if (nearVillage) {
-            renderChimneySmoke(dt)
+            renderChimneySmoke(dt, weather)
         }
+
+        // 6. 3D GPU-accelerated rain streaks, ground splash ripples, falling snowflakes & storm lightning bolts
+        weatherRenderer.draw(vpMat, camX, camY, camZ, targetX, targetZ, distance, elapsed, weather)
 
         GLES20.glDisable(GLES20.GL_BLEND)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
@@ -1129,7 +1169,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         }
     }
 
-    private fun renderChimneySmoke(dt: Float) {
+    private fun renderChimneySmoke(dt: Float, weather: WeatherState) {
         if (smokeUnitVertCount <= 0 || smokePuffs.isEmpty()) return
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
@@ -1138,6 +1178,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
 
         GLES20.glUseProgram(smokeProgram)
         GLES20.glUniformMatrix4fv(uSmokeVp, 1, false, vpMat, 0)
+        GLES20.glUniform4f(uSmokeWeatherA, weather.overcast, weather.wetness, weather.snowAccum, weather.fogBoost)
 
         val stride = 11 * 4
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, smokeUnitVbo)
@@ -1146,15 +1187,16 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         GLES20.glEnableVertexAttribArray(aSmokeNorm)
         GLES20.glVertexAttribPointer(aSmokeNorm, 3, GLES20.GL_FLOAT, false, stride, 3 * 4)
 
+        val driftMult = weather.windMult.coerceIn(0.7f, 2.6f)
         for (i in smokePuffs.indices) {
             val p = smokePuffs[i]
-            p.age = (p.age + dt * p.speed) % 1.0f
-            val sx = p.origin.x + p.age * 2.2f
-            val sy = p.origin.y + p.age * 4.5f
-            val sz = p.origin.z + p.age * 1.4f
+            p.age = (p.age + dt * p.speed * (1f + (driftMult - 1f) * 0.35f)) % 1.0f
+            val sx = p.origin.x + p.age * 2.2f * driftMult
+            val sy = p.origin.y + p.age * (4.5f / (1f + (driftMult - 1f) * 0.25f))
+            val sz = p.origin.z + p.age * 1.4f * driftMult
             val sc = 0.55f + p.age * 2.15f
             if (!worldExpansion.isSphereVisible(sx, sy, sz, sc * 1.35f)) continue
-            val fade = sin(p.age * PI.toFloat()).coerceIn(0f, 1f) * 0.30f
+            val fade = sin(p.age * PI.toFloat()).coerceIn(0f, 1f) * 0.30f * (1f - weather.rainIntensity * 0.35f)
             GLES20.glUniform3f(uSmokePos, sx, sy, sz)
             GLES20.glUniform3f(uSmokeScale, sc, sc * 0.82f, sc)
             GLES20.glUniform1f(uSmokeAlpha, fade)
@@ -1166,7 +1208,12 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         GLES20.glDepthMask(true)
     }
 
-    private fun renderSkyDome(camX: Float, camY: Float, camZ: Float, depthTest: Boolean) {
+    private fun renderSkyDome(
+        camX: Float, camY: Float, camZ: Float,
+        depthTest: Boolean,
+        elapsed: Float,
+        weather: WeatherState
+    ) {
         var fx = targetX - camX; var fy = -camY; var fz = targetZ - camZ
         val fl = max(1e-5f, sqrt(fx * fx + fy * fy + fz * fz))
         fx /= fl; fy /= fl; fz /= fl
@@ -1195,6 +1242,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         GLES20.glUniform3f(uSkyUp, ux, uy, uz)
         GLES20.glUniform1f(uSkyAspect, viewWidth.toFloat() / viewHeight.toFloat())
         GLES20.glUniform1f(uSkyTanHalfFov, TAN_HALF_FOV)
+        GLES20.glUniform1f(uSkyTime, elapsed)
+        GLES20.glUniform4f(uSkyWeatherA, weather.overcast, weather.wetness, weather.snowAccum, weather.fogBoost)
+        GLES20.glUniform4f(uSkyWeatherB, weather.lightningFlash, weather.windMult, weather.rainIntensity, weather.snowIntensity)
 
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, skyQuadVbo)
         GLES20.glEnableVertexAttribArray(aSkyPos)
@@ -1358,10 +1408,38 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             uniform vec3 uCamUp;
             uniform float uAspect;
             uniform float uTanHalfFov;
+            uniform float uSkyTime;
+            uniform vec4 uWeatherA;
+            uniform vec4 uWeatherB;
             varying vec2 vNdc;
 
             vec3 acesFilm(vec3 x) {
                 return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+            }
+
+            float cloudHash(vec2 p) {
+                return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+            }
+
+            float cloudNoise(vec2 p) {
+                vec2 i = floor(p);
+                vec2 f = fract(p);
+                vec2 u = f * f * (3.0 - 2.0 * f);
+                float a = cloudHash(i);
+                float b = cloudHash(i + vec2(1.0, 0.0));
+                float c = cloudHash(i + vec2(0.0, 1.0));
+                float d = cloudHash(i + vec2(1.0, 1.0));
+                return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+            }
+
+            float cloudFbm(vec2 p) {
+                float v = 0.0;
+                float a = 0.52;
+                mat2 m = mat2(0.80, -0.60, 0.60, 0.80);
+                v += a * cloudNoise(p); p = m * p * 2.04; a *= 0.50;
+                v += a * cloudNoise(p); p = m * p * 2.06; a *= 0.50;
+                v += a * cloudNoise(p);
+                return v;
             }
 
             void main() {
@@ -1371,9 +1449,30 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                     uCamUp * (vNdc.y * uTanHalfFov)
                 );
                 float h = clamp(dir.y, 0.0, 1.0);
+                float wOvercast = uWeatherA.x;
+                float wFogBoost = uWeatherA.w;
+                float wFlash = uWeatherB.x;
+                float wWind = uWeatherB.y;
+                float wRain = uWeatherB.z;
+                float wSnowFall = uWeatherB.w;
+
                 vec3 zenith = vec3(0.16, 0.29, 0.49);
                 vec3 midSky = vec3(0.38, 0.48, 0.58);
                 vec3 horizon = vec3(0.62, 0.60, 0.52);
+
+                if (max(wOvercast, max(wFogBoost, wFlash)) > 0.001) {
+                    vec3 weatherHorizon = mix(vec3(0.64, 0.68, 0.72), vec3(0.34, 0.39, 0.46), clamp(wRain * 1.15, 0.0, 1.0));
+                    weatherHorizon = mix(weatherHorizon, vec3(0.70, 0.75, 0.82), clamp(wSnowFall * 1.15, 0.0, 1.0));
+                    vec3 weatherZenith = mix(vec3(0.36, 0.42, 0.50), vec3(0.14, 0.17, 0.22), clamp(wRain * 1.15, 0.0, 1.0));
+                    weatherZenith = mix(weatherZenith, vec3(0.42, 0.48, 0.58), clamp(wSnowFall * 1.15, 0.0, 1.0));
+                    vec3 weatherMid = mix(weatherHorizon, weatherZenith, 0.48);
+
+                    float skyT = clamp(max(wOvercast, wFogBoost * 0.85), 0.0, 1.0);
+                    zenith = mix(zenith, weatherZenith, skyT);
+                    midSky = mix(midSky, weatherMid, skyT);
+                    horizon = mix(horizon, weatherHorizon, clamp(max(wOvercast, wFogBoost), 0.0, 1.0));
+                }
+
                 vec3 sky = mix(horizon, midSky, smoothstep(0.0, 0.22, h));
                 sky = mix(sky, zenith, smoothstep(0.18, 0.72, h));
 
@@ -1387,11 +1486,35 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 float s16 = s8 * s8;
                 float s32 = s16 * s16;
                 float s96 = s32 * s32 * s32;
-                sky += vec3(0.42, 0.34, 0.20) * s6;
-                sky += vec3(0.95, 0.85, 0.62) * s96;
+                float sunVis = 1.0 - wOvercast * 0.88;
+                sky += vec3(0.42, 0.34, 0.20) * s6 * sunVis;
+                sky += vec3(0.95, 0.85, 0.62) * s96 * (sunVis * sunVis);
+
+                // Volumetric scrolling cloud canopy & storm lightning underbelly glow
+                if (wOvercast > 0.01 && dir.y > 0.01) {
+                    vec2 domeUv = dir.xz / (dir.y + 0.26);
+                    vec2 drift = vec2(uSkyTime * 0.022 * wWind, uSkyTime * 0.011 * wWind);
+                    float c1 = cloudFbm(domeUv * 1.35 + drift);
+                    float c2 = cloudFbm(domeUv * 2.85 - drift * 1.35 + vec2(4.2, 1.7));
+                    float cloudDensity = smoothstep(0.28, 0.78, c1 * 0.68 + c2 * 0.32);
+                    float domeFade = smoothstep(0.01, 0.22, dir.y);
+                    vec3 cloudBase = mix(vec3(0.58, 0.62, 0.68), vec3(0.18, 0.21, 0.26), clamp(wRain * 1.1, 0.0, 1.0));
+                    cloudBase = mix(cloudBase, vec3(0.68, 0.73, 0.80), clamp(wSnowFall * 1.1, 0.0, 1.0));
+                    vec3 cloudTop = mix(vec3(0.76, 0.80, 0.84), vec3(0.36, 0.40, 0.48), clamp(wRain * 1.1, 0.0, 1.0));
+                    cloudTop = mix(cloudTop, vec3(0.84, 0.88, 0.94), clamp(wSnowFall * 1.1, 0.0, 1.0));
+                    vec3 cloudCol = mix(cloudBase, cloudTop, smoothstep(0.25, 0.85, c2));
+                    // Electric storm cloud underbelly flash
+                    cloudCol += vec3(0.62, 0.74, 1.05) * wFlash * (0.45 + 0.55 * cloudDensity);
+                    sky = mix(sky, cloudCol, cloudDensity * wOvercast * domeFade * 0.88);
+                }
+
+                if (wFlash > 0.001) {
+                    sky += vec3(0.36, 0.44, 0.64) * wFlash * (0.35 + 0.65 * h);
+                }
 
                 if (dir.y < 0.0) {
-                    sky = mix(horizon, vec3(0.16, 0.19, 0.11), clamp(-dir.y * 2.4, 0.0, 1.0));
+                    vec3 belowCol = mix(vec3(0.16, 0.19, 0.11), horizon * 0.65, clamp(max(wOvercast, wFogBoost), 0.0, 1.0));
+                    sky = mix(horizon, belowCol, clamp(-dir.y * 2.4, 0.0, 1.0));
                 }
                 vec3 mapped = acesFilm(sky * 0.96);
                 gl_FragColor = vec4(pow(clamp(mapped, 0.0, 1.0), vec3(0.4545)), 1.0);
@@ -1438,6 +1561,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             uniform vec4 uActorLook;
             uniform float uWindTime;
             uniform float uWindStrength;
+            uniform vec4 uWeatherB;
             varying vec3 vWorldPos;
             varying vec3 vNormal;
             varying vec2 vUv;
@@ -1808,23 +1932,28 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 ));
 
                 // Root-locked traveling wind waves on alpha-cutout golden rice/wheat stalks (negative uWindStrength)
-                // and gentle breeze on haystack wisps & tree crowns (positive uWindStrength)
+                // and gentle breeze on haystack wisps & tree crowns (positive uWindStrength), amplified naturally in storms
+                float wBoost = uWeatherB.y;
+                float wSpeed = 1.0 + max(wBoost - 1.0, 0.0) * 0.30;
+                float wAmp = clamp(wBoost, 0.72, 2.25);
                 if (uWindStrength < -0.001) {
-                    float strength = -uWindStrength;
+                    float strength = -uWindStrength * wAmp;
                     float tipMask = clamp(1.0 - aUv.y, 0.0, 1.0);
                     float swayMask = tipMask * tipMask;
-                    float waveA = sin(wp.x * 0.22 + wp.z * 0.16 + uWindTime * 1.90);
-                    float waveB = sin(wp.x * 0.58 - wp.z * 0.44 + uWindTime * 3.15) * 0.36;
+                    float wt = uWindTime * wSpeed;
+                    float waveA = sin(wp.x * 0.22 + wp.z * 0.16 + wt * 1.90);
+                    float waveB = sin(wp.x * 0.58 - wp.z * 0.44 + wt * 3.15) * 0.36;
                     float gust = waveA + waveB;
                     wp.x += gust * strength * swayMask;
-                    wp.z += cos(wp.x * 0.18 + wp.z * 0.24 + uWindTime * 1.55) * strength * 0.62 * swayMask;
+                    wp.z += cos(wp.x * 0.18 + wp.z * 0.24 + wt * 1.55) * strength * 0.62 * swayMask;
                     wp.y -= abs(gust) * strength * 0.16 * swayMask;
                 } else if (uWindStrength > 0.001) {
                     float swayMask = clamp(wp.y * 0.35, 0.0, 1.4);
-                    float phase = wp.x * 0.24 + wp.z * 0.19 + uWindTime * 1.95;
-                    float flutter = sin(wp.x * 2.1 + wp.y * 1.7 + wp.z * 1.9 + uWindTime * 4.1) * 0.22;
-                    wp.x += (sin(phase) + flutter) * uWindStrength * swayMask;
-                    wp.z += (cos(phase * 0.83) - flutter * 0.7) * uWindStrength * 0.65 * swayMask;
+                    float wt = uWindTime * wSpeed;
+                    float phase = wp.x * 0.24 + wp.z * 0.19 + wt * 1.95;
+                    float flutter = sin(wp.x * 2.1 + wp.y * 1.7 + wp.z * 1.9 + wt * 4.1) * 0.22;
+                    wp.x += (sin(phase) + flutter) * (uWindStrength * wAmp) * swayMask;
+                    wp.z += (cos(phase * 0.83) - flutter * 0.7) * (uWindStrength * wAmp) * 0.65 * swayMask;
                 }
 
                 vWorldPos = wp;
@@ -1845,6 +1974,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             uniform sampler2D uDetailBrTex;
             uniform vec3 uCamPos;
             uniform vec3 uActorTint;
+            uniform float uWeatherTime;
+            uniform vec4 uWeatherA;
+            uniform vec4 uWeatherB;
             uniform float uBumpStrength;
             uniform float uMetalness;
             uniform float uTranslucency;
@@ -1914,7 +2046,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                     float along = dot(sp, vec2(0.763, 0.646)) * 0.80;
                     float across = dot(sp, vec2(-0.646, 0.763)) * 1.38;
                     float castShad = (1.0 - smoothstep(0.12, 0.94, length(vec2(along, across)))) * 0.28;
-                    float sa = clamp(bootAo + castShad * (1.0 - bootAo), 0.0, 0.50);
+                    float sa = clamp(bootAo + castShad * (1.0 - bootAo), 0.0, 0.50) * (1.0 - uWeatherA.x * 0.55);
                     if (sa < 0.005) discard;
                     gl_FragColor = vec4(0.055, 0.045, 0.036, sa);
                     return;
@@ -2140,12 +2272,49 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                     if (!gl_FrontFacing) geomN = -geomN;
                     geomN = normalize(mix(geomN, vec3(0.0, 1.0, 0.0), 0.74));
                 }
+
+                float wOvercast = uWeatherA.x;
+                float wWet = uWeatherA.y;
+                float wSnow = uWeatherA.z;
+                float wFogBoost = uWeatherA.w;
+                float wFlash = uWeatherB.x;
+                float wRain = uWeatherB.z;
+                float wSnowFall = uWeatherB.w;
+                float isLivingActor = ((uIsGround < -3.5 && uIsGround > -5.5) || uIsGround < -7.5) ? 1.0 : 0.0;
+
+                // Dynamic rain surface wetting (soaked darkened timber/stone/roads + glossy puddle sheen & ripples)
+                if (wWet > 0.001) {
+                    float upWet = smoothstep(0.15, 0.85, geomN.y);
+                    float wetMask = wWet * (0.48 + 0.52 * upWet) * (1.0 - isLivingActor * 0.55);
+                    albedo *= mix(1.0, 0.72, wetMask * 0.85);
+                    roughness = mix(roughness, 0.14, wetMask * 0.82 * (1.0 - metalness));
+                    if (wRain > 0.05 && geomN.y > 0.78 && isLivingActor < 0.5 && dist < 185.0) {
+                        float rFade = (1.0 - smoothstep(75.0, 185.0, dist)) * wRain;
+                        float rip = sin(vWorldPos.x * 5.6 + uWeatherTime * 7.8) * cos(vWorldPos.z * 5.6 - uWeatherTime * 7.1);
+                        bumpXY += vec2(rip, -rip) * (0.048 * rFade);
+                    }
+                }
+
+                // Dynamic winter snow blanket on roofs, streets, meadows, fences & tree crowns
+                if (wSnow > 0.001) {
+                    float snowDrift = 0.5 + 0.5 * (
+                        sin(vWorldPos.x * 0.16 + cos(vWorldPos.z * 0.13) * 1.4) * 0.55 +
+                        cos(vWorldPos.x * 0.42 - vWorldPos.z * 0.37) * 0.45
+                    );
+                    float upSnow = smoothstep(0.38, 0.82, geomN.y + (snowDrift - 0.5) * 0.22);
+                    float maxCov = (isLivingActor > 0.5) ? 0.16 : 0.90;
+                    float snowCov = clamp(upSnow * wSnow * maxCov, 0.0, maxCov);
+                    albedo = mix(albedo, vec3(0.76, 0.81, 0.88), snowCov);
+                    roughness = mix(roughness, 0.42, snowCov);
+                    grassSheenMask *= (1.0 - snowCov);
+                }
+
                 vec3 upRef = abs(geomN.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
                 vec3 T = normalize(cross(upRef, geomN));
                 vec3 B = cross(geomN, T);
                 vec3 N = normalize(geomN + T * bumpXY.x + B * bumpXY.y);
 
-                // Warm golden afternoon sunlight from upper-left (-78, 86, -66)
+                // Warm golden afternoon sunlight from upper-left (-78, 86, -66), dimmed smoothly under clouds
                 vec3 L = vec3(-0.5831, 0.6429, -0.4934);
                 vec3 H = normalize(L + V);
 
@@ -2155,8 +2324,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 float ndoth = max(dot(N, H), 0.0);
                 float vdoth = clamp(dot(V, H), 0.0, 1.0);
                 float shadow = (ndotl > 0.002 || skinWrapMask > 0.5) ? sampleShadowPCF(vLightPos, max(ndotl, 0.02), dist) : 0.0;
+                shadow = mix(shadow, 1.0, wOvercast * 0.78);
 
-                vec3 sunCol = vec3(1.88, 1.68, 1.36);
+                vec3 sunCol = mix(vec3(1.88, 1.68, 1.36), vec3(0.38, 0.43, 0.52), wOvercast * 0.82);
                 vec3 diffLight = vec3(ndotl);
                 if (skinWrapMask > 0.5) {
                     // Pre-integrated RGB human skin wrap diffuse (soft warm capillary red wrap across shadow terminator)
@@ -2187,28 +2357,38 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                     vec3 backDir = normalize(-L + N * 0.38);
                     float backGlow = pow(clamp(dot(V, backDir), 0.0, 1.0), 2.8);
                     float sunSide = 0.35 + 0.65 * shadow;
-                    sss = albedo * sssTint * (backGlow * uTranslucency * sunSide * 0.72);
+                    sss = albedo * sssTint * (backGlow * uTranslucency * sunSide * 0.72 * (1.0 - wOvercast * 0.72));
                 }
 
                 // Cool skylight fill + warm olive ground bounce + Fresnel sky glaze + subtle horizon rim
                 float hemiT = N.y * 0.5 + 0.5;
-                vec3 skyFill = vec3(0.25, 0.33, 0.45);
-                vec3 groundBounce = vec3(0.11, 0.12, 0.06);
+                vec3 overcastSkyFill = mix(vec3(0.30, 0.35, 0.42), vec3(0.46, 0.52, 0.60), wSnowFall * 0.75 + wFogBoost * 0.35);
+                vec3 skyFill = mix(vec3(0.25, 0.33, 0.45), overcastSkyFill, wOvercast);
+                vec3 overcastGroundB = mix(vec3(0.11, 0.12, 0.14), vec3(0.26, 0.30, 0.36), wSnow * 0.85);
+                vec3 groundBounce = mix(vec3(0.11, 0.12, 0.06), overcastGroundB, max(wOvercast, wSnow));
                 vec3 hemiAmbient = mix(groundBounce, skyFill, hemiT) * albedo;
                 float nv1 = clamp(1.0 - ndotv, 0.0, 1.0);
                 float nv2 = nv1 * nv1;
-                float skyFresnel = (nv2 * nv2) * (1.0 - roughness) * 0.28;
-                vec3 envGlaze = mix(vec3(0.32, 0.40, 0.52), albedo, metalness) * skyFresnel * (0.45 + 0.55 * hemiT);
+                float skyFresnel = (nv2 * nv2) * (1.0 - roughness) * 0.28 * (1.0 + wWet * 1.15);
+                vec3 envCol = mix(vec3(0.32, 0.40, 0.52), vec3(0.42, 0.48, 0.56), wOvercast);
+                vec3 envGlaze = mix(envCol, albedo, metalness) * skyFresnel * (0.45 + 0.55 * hemiT);
                 vec3 rim = albedo * vec3(0.11, 0.13, 0.17) * max(dot(N, vec3(0.648, 0.432, 0.627)), 0.0);
                 vec3 clothSheen = albedo * vec3(0.42, 0.39, 0.35) * (nv2 * nv1) * woolSheenMask * (0.35 + 0.65 * hemiT);
                 vec3 grassSheen = albedo * vec3(0.26, 0.32, 0.14) * (nv2 * nv1) * grassSheenMask * (0.30 + 0.70 * ndotl * shadow);
+                vec3 lightningLight = vec3(0.85, 0.94, 1.25) * wFlash * (0.42 + 0.58 * hemiT) * albedo;
 
-                vec3 hdr = hemiAmbient + envGlaze + diffuse + specular + sss + rim + clothSheen + grassSheen;
+                vec3 hdr = hemiAmbient + envGlaze + diffuse + specular + sss + rim + clothSheen + grassSheen + lightningLight;
 
-                // Warm sunlit European aerial perspective haze matching sky horizon
-                float fogDist = dist * fogScale;
-                float fogAmt = clamp(1.0 - exp(-(fogDist * fogDist)), 0.0, 0.36);
-                hdr = mix(hdr, vec3(0.60, 0.58, 0.50), fogAmt);
+                // Warm sunlit European aerial perspective haze matching sky horizon (+ unified dynamic weather fog)
+                float effFogScale = fogScale * (1.0 + wFogBoost * 2.55);
+                float fogDist = dist * effFogScale;
+                float maxFog = mix(0.36, 0.86, wFogBoost);
+                float fogAmt = clamp(1.0 - exp(-(fogDist * fogDist)), 0.0, maxFog);
+                vec3 weatherFog = mix(vec3(0.64, 0.68, 0.72), vec3(0.34, 0.39, 0.46), clamp(wRain * 1.15, 0.0, 1.0));
+                weatherFog = mix(weatherFog, vec3(0.70, 0.75, 0.82), clamp(wSnowFall * 1.15, 0.0, 1.0));
+                weatherFog += vec3(0.34, 0.40, 0.54) * wFlash;
+                vec3 fogCol = mix(vec3(0.60, 0.58, 0.50), weatherFog, clamp(max(wOvercast, wFogBoost), 0.0, 1.0));
+                hdr = mix(hdr, fogCol, fogAmt);
 
                 vec3 mapped = acesFilm(hdr * 0.96);
                 float luma = dot(mapped, vec3(0.299, 0.587, 0.114));
@@ -2243,11 +2423,13 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         private const val SMOKE_FS = """
             precision highp float;
             uniform float uSmokeAlpha;
+            uniform vec4 uWeatherA;
             varying vec3 vNormal;
             void main() {
-                float sunRim = max(dot(normalize(vNormal), vec3(-0.5831, 0.6429, -0.4934)), 0.0);
+                float sunRim = max(dot(normalize(vNormal), vec3(-0.5831, 0.6429, -0.4934)), 0.0) * (1.0 - uWeatherA.x * 0.75);
                 float shade = 0.72 + 0.18 * clamp(vNormal.y * 0.5 + 0.5, 0.0, 1.0) + 0.14 * sunRim;
-                gl_FragColor = vec4(vec3(0.92, 0.90, 0.86) * shade, uSmokeAlpha);
+                vec3 smokeCol = mix(vec3(0.92, 0.90, 0.86), vec3(0.68, 0.72, 0.77), uWeatherA.x * 0.75);
+                gl_FragColor = vec4(smokeCol * shade, uSmokeAlpha);
             }
         """
     }

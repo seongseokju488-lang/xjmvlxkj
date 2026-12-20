@@ -29,7 +29,15 @@ data class WorldPbrBitmaps(
     val foliageDiff: Bitmap,
     val foliageBr: Bitmap,
     val plowedSoilDiff: Bitmap,
-    val plowedSoilBr: Bitmap
+    val plowedSoilBr: Bitmap,
+    val palaceLimestoneDiff: Bitmap,
+    val palaceLimestoneBr: Bitmap,
+    val palaceFacadeDiff: Bitmap,
+    val palaceFacadeBr: Bitmap,
+    val palaceGoldDiff: Bitmap,
+    val palaceGoldBr: Bitmap,
+    val palaceMansardDiff: Bitmap,
+    val palaceMansardBr: Bitmap
 )
 
 data class WorldPbrGl(
@@ -41,7 +49,11 @@ data class WorldPbrGl(
     val sandSnowBrTex: Int,
     val foliageDiffTex: Int,
     val foliageBrTex: Int,
-    val plowedSoilMat: MaterialGl
+    val plowedSoilMat: MaterialGl,
+    val palaceLimestoneMat: MaterialGl,
+    val palaceFacadeMat: MaterialGl,
+    val palaceGoldMat: MaterialGl,
+    val palaceMansardMat: MaterialGl
 )
 
 /**
@@ -79,11 +91,31 @@ object WorldPbrTextures {
                 val d = drawPlowedCropSoilTile512()
                 d to deriveSobelBumpRough(d, baseRough = 0.90f, bumpScale = 3.2f)
             })
+            val pLimeF = pool.submit(Callable {
+                val d = drawPalaceLimestoneTile512()
+                d to deriveSobelBumpRough(d, baseRough = 0.62f, bumpScale = 2.8f)
+            })
+            val pFacF = pool.submit(Callable {
+                val d = drawPalaceFacadeTile512()
+                d to deriveSobelBumpRough(d, baseRough = 0.56f, bumpScale = 3.6f)
+            })
+            val pGoldF = pool.submit(Callable {
+                val d = drawPalaceGoldTile512()
+                d to deriveSobelBumpRough(d, baseRough = 0.24f, bumpScale = 2.4f)
+            })
+            val pMansF = pool.submit(Callable {
+                val d = drawPalaceMansardTile512()
+                d to deriveSobelBumpRough(d, baseRough = 0.46f, bumpScale = 3.5f)
+            })
             val (grassDiff, grassBr) = grassF.get()
             val (rockDiff, rockBr) = rockF.get()
             val (sandSnowDiff, sandSnowBr) = sandF.get()
             val (foliageDiff, foliageBr) = folF.get()
             val (plowedSoilDiff, plowedSoilBr) = soilF.get()
+            val (pLimeDiff, pLimeBr) = pLimeF.get()
+            val (pFacDiff, pFacBr) = pFacF.get()
+            val (pGoldDiff, pGoldBr) = pGoldF.get()
+            val (pMansDiff, pMansBr) = pMansF.get()
             WorldPbrBitmaps(
                 grassDiff = grassDiff,
                 grassBr = grassBr,
@@ -94,7 +126,15 @@ object WorldPbrTextures {
                 foliageDiff = foliageDiff,
                 foliageBr = foliageBr,
                 plowedSoilDiff = plowedSoilDiff,
-                plowedSoilBr = plowedSoilBr
+                plowedSoilBr = plowedSoilBr,
+                palaceLimestoneDiff = pLimeDiff,
+                palaceLimestoneBr = pLimeBr,
+                palaceFacadeDiff = pFacDiff,
+                palaceFacadeBr = pFacBr,
+                palaceGoldDiff = pGoldDiff,
+                palaceGoldBr = pGoldBr,
+                palaceMansardDiff = pMansDiff,
+                palaceMansardBr = pMansBr
             )
         } finally {
             pool.shutdownNow()
@@ -121,6 +161,38 @@ object WorldPbrTextures {
                 bumpStrength = 0.48f,
                 metalness = 0.01f,
                 translucency = 0f
+            ),
+            palaceLimestoneMat = MaterialGl(
+                diffuseTex = uploadSeamlessTexture(bmps.palaceLimestoneDiff, maxAniso),
+                bumpRoughTex = uploadSeamlessTexture(bmps.palaceLimestoneBr, maxAniso),
+                roughnessBase = 0.62f,
+                bumpStrength = 0.40f,
+                metalness = 0.03f,
+                translucency = 0f
+            ),
+            palaceFacadeMat = MaterialGl(
+                diffuseTex = uploadSeamlessTexture(bmps.palaceFacadeDiff, maxAniso),
+                bumpRoughTex = uploadSeamlessTexture(bmps.palaceFacadeBr, maxAniso),
+                roughnessBase = 0.54f,
+                bumpStrength = 0.48f,
+                metalness = 0.10f,
+                translucency = 0f
+            ),
+            palaceGoldMat = MaterialGl(
+                diffuseTex = uploadSeamlessTexture(bmps.palaceGoldDiff, maxAniso),
+                bumpRoughTex = uploadSeamlessTexture(bmps.palaceGoldBr, maxAniso),
+                roughnessBase = 0.24f,
+                bumpStrength = 0.34f,
+                metalness = 0.88f,
+                translucency = 0f
+            ),
+            palaceMansardMat = MaterialGl(
+                diffuseTex = uploadSeamlessTexture(bmps.palaceMansardDiff, maxAniso),
+                bumpRoughTex = uploadSeamlessTexture(bmps.palaceMansardBr, maxAniso),
+                roughnessBase = 0.46f,
+                bumpStrength = 0.46f,
+                metalness = 0.14f,
+                translucency = 0f
             )
         )
         bmps.grassDiff.recycle()
@@ -133,6 +205,14 @@ object WorldPbrTextures {
         bmps.foliageBr.recycle()
         bmps.plowedSoilDiff.recycle()
         bmps.plowedSoilBr.recycle()
+        bmps.palaceLimestoneDiff.recycle()
+        bmps.palaceLimestoneBr.recycle()
+        bmps.palaceFacadeDiff.recycle()
+        bmps.palaceFacadeBr.recycle()
+        bmps.palaceGoldDiff.recycle()
+        bmps.palaceGoldBr.recycle()
+        bmps.palaceMansardDiff.recycle()
+        bmps.palaceMansardBr.recycle()
         return gl
     }
 
@@ -1038,6 +1118,289 @@ object WorldPbrTextures {
         }
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         bmp.setPixels(out, 0, w, 0, 0, w, h)
+        return bmp
+    }
+
+    // =========================================================================
+    // ROYAL PALACE ULTRA-PRECISION 512x512 BAROQUE PBR TEXTURES
+    // =========================================================================
+
+    /** Warm honey-ivory French Baroque ashlar limestone with subtle travertine veining & bevels. */
+    private fun drawPalaceLimestoneTile512(): Bitmap {
+        val sz = 512
+        val bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        canvas.drawColor(Color.rgb(228, 218, 196))
+
+        val rng = FastRng(71019)
+        val rows = 8
+        val cols = 4
+        val rowH = sz.toFloat() / rows
+        val colW = sz.toFloat() / cols
+
+        for (r in 0 until rows) {
+            val y0 = r * rowH
+            val xShift = if (r % 2 == 1) colW * 0.5f else 0f
+            for (c in -1..cols) {
+                val x0 = c * colW + xShift
+                val tone = (rng.nextFloat() - 0.5f) * 16f
+                val warm = (rng.nextFloat() - 0.5f) * 8f
+                val cr = (229 + tone + warm).toInt().coerceIn(202, 246)
+                val cg = (219 + tone + warm * 0.5f).toInt().coerceIn(192, 238)
+                val cb = (195 + tone - warm * 0.3f).toInt().coerceIn(168, 218)
+
+                paint.style = Paint.Style.FILL
+                paint.color = Color.rgb(cr, cg, cb)
+                canvas.drawRect(x0 + 2f, y0 + 2f, x0 + colW - 2f, y0 + rowH - 2f, paint)
+
+                // Subtle horizontal travertine sedimentary mineral striations inside each ashlar block
+                paint.strokeWidth = 1.6f
+                for (s in 0 until 3) {
+                    val sy = y0 + 8f + rng.nextFloat() * (rowH - 16f)
+                    paint.color = Color.argb(24, 174, 158, 130)
+                    canvas.drawLine(x0 + 4f, sy, x0 + colW - 4f, sy + (rng.nextFloat() - 0.5f) * 3f, paint)
+                }
+
+                // Crisp top/left chiselled sunlit bevel highlight
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 2.0f
+                paint.color = Color.argb(120, 248, 242, 228)
+                canvas.drawLine(x0 + 2.5f, y0 + 2.5f, x0 + colW - 2.5f, y0 + 2.5f, paint)
+                canvas.drawLine(x0 + 2.5f, y0 + 2.5f, x0 + 2.5f, y0 + rowH - 2.5f, paint)
+
+                // Soft recessed mortar joint shadow
+                paint.strokeWidth = 2.4f
+                paint.color = Color.rgb(168, 156, 135)
+                canvas.drawLine(x0, y0 + rowH - 1f, x0 + colW, y0 + rowH - 1f, paint)
+                canvas.drawLine(x0 + colW - 1f, y0, x0 + colW - 1f, y0 + rowH, paint)
+            }
+        }
+        return bmp
+    }
+
+    /**
+     * Baroque Palace Elevation Facade (2 tall arched French windows per 512x512 tile):
+     * ivory limestone piers, carved entablature frieze, sculpted archivolts & keystones,
+     * dark-iron mullioned glass with warm palace chandelier glow & gilded balustrade aprons.
+     */
+    private fun drawPalaceFacadeTile512(): Bitmap {
+        val sz = 512
+        val bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        canvas.drawColor(Color.rgb(232, 222, 198))
+
+        // Fine rusticated ashlar horizontal stone courses across the piers
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 2f
+        for (i in 1 until 10) {
+            val y = i * (sz / 10f)
+            paint.color = Color.argb(72, 174, 162, 140)
+            canvas.drawLine(0f, y, sz.toFloat(), y, paint)
+            paint.color = Color.argb(65, 250, 244, 232)
+            canvas.drawLine(0f, y + 2f, sz.toFloat(), y + 2f, paint)
+        }
+
+        // Top classical entablature cornice & carved gilded frieze band
+        paint.style = Paint.Style.FILL
+        paint.color = Color.rgb(242, 234, 214)
+        canvas.drawRect(0f, 0f, sz.toFloat(), 32f, paint)
+        paint.color = Color.rgb(186, 172, 146)
+        canvas.drawRect(0f, 32f, sz.toFloat(), 44f, paint)
+        paint.color = Color.rgb(218, 182, 86)
+        canvas.drawRect(0f, 44f, sz.toFloat(), 54f, paint)
+        paint.color = Color.rgb(164, 150, 126)
+        canvas.drawRect(0f, 54f, sz.toFloat(), 60f, paint)
+
+        // Bottom classical string-course & rusticated plinth band
+        paint.color = Color.rgb(206, 194, 170)
+        canvas.drawRect(0f, 466f, sz.toFloat(), 512f, paint)
+        paint.color = Color.rgb(244, 236, 218)
+        canvas.drawRect(0f, 456f, sz.toFloat(), 468f, paint)
+        paint.color = Color.rgb(162, 148, 125)
+        canvas.drawRect(0f, 468f, sz.toFloat(), 474f, paint)
+
+        // Vertical fluted pilaster strips separating the 2 bays
+        for (px in floatArrayOf(0f, 240f, 496f)) {
+            val pw = if (px == 240f) 32f else 16f
+            paint.style = Paint.Style.FILL
+            paint.color = Color.rgb(239, 230, 210)
+            canvas.drawRect(px, 60f, px + pw, 456f, paint)
+            paint.color = Color.rgb(184, 170, 146)
+            canvas.drawRect(px, 60f, px + 3f, 456f, paint)
+            canvas.drawRect(px + pw - 3f, 60f, px + pw, 456f, paint)
+        }
+
+        // Draw 2 grand arched Baroque French palace windows
+        for (bay in 0 until 2) {
+            val cx = if (bay == 0) 128f else 384f
+            val winW = 136f
+            val left = cx - winW * 0.5f
+            val right = cx + winW * 0.5f
+            val archTop = 86f
+            val springY = 154f
+            val sillY = 398f
+
+            // Outer sculpted limestone surround & arch molding
+            paint.style = Paint.Style.FILL
+            paint.color = Color.rgb(244, 237, 220)
+            canvas.drawRect(left - 14f, springY, right + 14f, sillY + 14f, paint)
+            canvas.drawOval(RectF(left - 14f, archTop - 14f, right + 14f, springY + (springY - archTop) + 14f), paint)
+
+            // Recessed shadow reveal around window frame
+            paint.color = Color.rgb(122, 112, 98)
+            canvas.drawRect(left - 5f, springY, right + 5f, sillY + 4f, paint)
+            canvas.drawOval(RectF(left - 5f, archTop - 5f, right + 5f, springY + (springY - archTop) + 5f), paint)
+
+            // Sunlit royal glass pane with deep slate-blue upper reflection & warm golden interior glow below
+            val glassGrad = android.graphics.LinearGradient(
+                cx, archTop, cx, sillY,
+                intArrayOf(
+                    Color.rgb(52, 74, 102),
+                    Color.rgb(74, 104, 134),
+                    Color.rgb(148, 128, 86),
+                    Color.rgb(198, 152, 76)
+                ),
+                floatArrayOf(0f, 0.42f, 0.76f, 1f),
+                android.graphics.Shader.TileMode.CLAMP
+            )
+            paint.shader = glassGrad
+            canvas.drawRect(left + 4f, springY, right - 4f, sillY - 4f, paint)
+            canvas.drawOval(RectF(left + 4f, archTop + 4f, right - 4f, springY + (springY - archTop) - 4f), paint)
+            paint.shader = null
+
+            // Crisp ivory-cream & dark-iron French window mullions + fanlight radial bars
+            paint.style = Paint.Style.STROKE
+            paint.color = Color.rgb(232, 224, 206)
+            paint.strokeWidth = 5.5f
+            canvas.drawLine(cx, springY, cx, sillY - 4f, paint)
+            canvas.drawLine(left + 4f, springY, right - 4f, springY, paint)
+            paint.strokeWidth = 3.2f
+            for (hy in floatArrayOf(214f, 274f, 334f)) {
+                canvas.drawLine(left + 4f, hy, right - 4f, hy, paint)
+            }
+            for (vx in floatArrayOf(left + winW * 0.25f, right - winW * 0.25f)) {
+                canvas.drawLine(vx, springY, vx, sillY - 4f, paint)
+            }
+            // Fanlight sunburst bars in arched transom
+            for (k in 1..5) {
+                val ang = PI.toFloat() * (k / 6f)
+                val rx = cos(ang) * (winW * 0.47f)
+                val ry = sin(ang) * (springY - archTop - 4f)
+                canvas.drawLine(cx, springY, cx - rx, springY - ry, paint)
+            }
+
+            // Carved stone keystone with gilded royal crest accent at apex of arch
+            paint.style = Paint.Style.FILL
+            paint.color = Color.rgb(246, 240, 224)
+            canvas.drawRect(cx - 12f, archTop - 22f, cx + 12f, archTop + 8f, paint)
+            paint.color = Color.rgb(218, 180, 78)
+            canvas.drawCircle(cx, archTop - 7f, 6.5f, paint)
+
+            // Carved stone sill & ornate gilded apron medallion below window
+            paint.color = Color.rgb(246, 239, 222)
+            canvas.drawRect(left - 18f, sillY + 2f, right + 18f, sillY + 18f, paint)
+            paint.color = Color.rgb(174, 160, 136)
+            canvas.drawRect(left - 14f, sillY + 18f, right + 14f, sillY + 25f, paint)
+            paint.color = Color.rgb(214, 178, 82)
+            canvas.drawOval(RectF(cx - 26f, sillY + 29f, cx + 26f, sillY + 49f), paint)
+            paint.color = Color.rgb(240, 212, 126)
+            canvas.drawOval(RectF(cx - 14f, sillY + 34f, cx + 14f, sillY + 44f), paint)
+        }
+        return bmp
+    }
+
+    /** Brushed 24k imperial gold leaf with delicate embossed Baroque filigree beading. */
+    private fun drawPalaceGoldTile512(): Bitmap {
+        val sz = 512
+        val bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        canvas.drawColor(Color.rgb(228, 186, 74))
+
+        // Warm metallic brushed sheen bands
+        val grad = android.graphics.LinearGradient(
+            0f, 0f, sz.toFloat(), sz.toFloat(),
+            intArrayOf(
+                Color.rgb(212, 168, 58),
+                Color.rgb(246, 216, 114),
+                Color.rgb(222, 178, 66),
+                Color.rgb(248, 220, 122),
+                Color.rgb(210, 166, 56)
+            ),
+            null,
+            android.graphics.Shader.TileMode.CLAMP
+        )
+        paint.shader = grad
+        canvas.drawRect(0f, 0f, sz.toFloat(), sz.toFloat(), paint)
+        paint.shader = null
+
+        // Embossed gold leaf beading & fluted ornamental grooves
+        for (y in 0 until sz step 64) {
+            paint.style = Paint.Style.FILL
+            paint.color = Color.argb(65, 146, 104, 24)
+            canvas.drawRect(0f, y.toFloat(), sz.toFloat(), y + 4f, paint)
+            paint.color = Color.argb(85, 255, 240, 176)
+            canvas.drawRect(0f, y + 4f, sz.toFloat(), y + 8f, paint)
+            for (x in 16 until sz step 32) {
+                paint.color = Color.argb(70, 255, 238, 168)
+                canvas.drawCircle(x.toFloat(), y + 34f, 6.5f, paint)
+                paint.color = Color.argb(45, 152, 108, 26)
+                canvas.drawCircle(x.toFloat() + 1.5f, y + 35.5f, 5.5f, paint)
+            }
+        }
+        return bmp
+    }
+
+    /** Imperial French royal blue-slate fish-scale & chamfered mansard roof tiles with lead seams. */
+    private fun drawPalaceMansardTile512(): Bitmap {
+        val sz = 512
+        val bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        canvas.drawColor(Color.rgb(46, 60, 78))
+
+        val rng = FastRng(88421)
+        val rows = 16
+        val cols = 12
+        val rowH = sz.toFloat() / rows
+        val colW = sz.toFloat() / cols
+
+        for (r in 0 until rows) {
+            val y0 = r * rowH
+            val shift = if (r % 2 == 1) colW * 0.5f else 0f
+            for (c in -1..cols) {
+                val x0 = c * colW + shift
+                val v = (rng.nextFloat() - 0.5f) * 18f
+                val cr = (52 + v * 0.8f).toInt().coerceIn(34, 78)
+                val cg = (68 + v * 0.9f).toInt().coerceIn(48, 98)
+                val cb = (92 + v * 1.1f).toInt().coerceIn(66, 126)
+
+                paint.style = Paint.Style.FILL
+                paint.color = Color.rgb(cr, cg, cb)
+                canvas.drawRoundRect(RectF(x0 + 1.5f, y0 + 1f, x0 + colW - 1.5f, y0 + rowH + 3f), 5f, 5f, paint)
+
+                // Sunlit mineral slate top-edge glint
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 1.5f
+                paint.color = Color.argb(65, 142, 168, 198)
+                canvas.drawLine(x0 + 4f, y0 + 2.5f, x0 + colW - 4f, y0 + 2.5f, paint)
+
+                // Crisp overlapping tile bottom shadow
+                paint.strokeWidth = 2.0f
+                paint.color = Color.rgb(26, 34, 46)
+                canvas.drawLine(x0 + 1f, y0 + rowH - 1f, x0 + colW - 1f, y0 + rowH - 1f, paint)
+            }
+        }
+        // Subtle vertical lead standing-seam ribs every 128px
+        paint.style = Paint.Style.FILL
+        for (rx in 0 until sz step 128) {
+            paint.color = Color.argb(120, 92, 108, 128)
+            canvas.drawRect(rx.toFloat(), 0f, rx + 5f, sz.toFloat(), paint)
+            paint.color = Color.argb(110, 24, 30, 42)
+            canvas.drawRect(rx + 5f, 0f, rx + 8f, sz.toFloat(), paint)
+        }
         return bmp
     }
 }
