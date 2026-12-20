@@ -2573,87 +2573,149 @@ class AnnoVillageBuilder {
         return list.toTrimmedArray()
     }
 
-    // Ultra-precision smooth-tessellated fluffy sheep unit mesh (facing +Z, standing on y=0).
-    // Preserves 100% EXACT locked silhouette/envelope while mapping to MatId.SHEEP_WOOL 1024px curly fleece + Suffolk face/ears/hooves!
+    // Ultra-precision 3D curly-fleece sheep unit mesh (facing +Z, standing on y=0).
+    // Sculpted 3D billowy fleece tuft displacement + woolly forehead topknot + fluffy bobtail + woolly leg breeches
+    // + tapered Suffolk muzzle & drooping velvety ears, mapped to MatId.SHEEP_WOOL 1024px curly fleece PBR!
     private fun buildSheepUnitMesh(): FloatArray {
         resetGroup()
-        val list = FloatList(12288)
+        val list = FloatList(24576)
 
-        // Smooth UV-mapped ellipsoid helper strictly targeting a region of MatId.SHEEP_WOOL
+        // 3D curly fleece tuft surface height function for genuinely tactile lumpy wool silhouette & sunlit normals
+        fun woolTuftRelief(phi: Float, theta: Float, seedOff: Float): Float {
+            val sT = sin(theta)
+            val a = sin(phi * 6f + seedOff) * cos(theta * 5f + seedOff * 0.7f)
+            val b = sin(phi * 11f - theta * 8f + seedOff * 1.3f) * 0.55f
+            val c = cos(phi * 9f + theta * 9f - seedOff * 0.9f) * 0.45f
+            val billow = (a + b + c) * 0.5f
+            // Rounded lumpy tufts (soft valleys, plump domes) attenuated cleanly at poles
+            return (billow * 0.65f + abs(billow) * 0.35f) * sT
+        }
+
+        // Smooth UV-mapped ellipsoid helper with optional 3D curly wool tuft sculpting & finite-difference normals
         fun addSheepPartLobe(
             cx: Float, cy: Float, cz: Float,
             rx: Float, ry: Float, rz: Float,
             segs: Int, rings: Int,
             uMode: Int, // 0 = seamless curly wool (v=0.03..0.57), 1 = Suffolk face (+Z snout centered), 2 = velvety ear
             tintR: Float, tintG: Float, tintB: Float,
-            aoStrength: Float
+            aoStrength: Float,
+            woolReliefAmp: Float = 0f,
+            seedOff: Float = 0f,
+            snoutTaper: Float = 0f
         ) {
             val lr = lin(tintR); val lg = lin(tintG); val lb = lin(tintB)
-            fun emitVert(phi: Float, theta: Float) {
+
+            fun evalPos(phi: Float, theta: Float, out: FloatArray) {
                 val sinT = sin(theta); val cosT = cos(theta)
                 val nxRaw = sinT * sin(phi)
                 val nyRaw = cosT
                 val nzRaw = sinT * cos(phi)
-                val px = cx + rx * nxRaw
-                val py = cy + ry * nyRaw
-                val pz = cz + rz * nzRaw
-                // Exact ellipsoid surface normal
-                var nx = nxRaw / rx; var ny = nyRaw / ry; var nz = nzRaw / rz
-                val nLen = max(1e-5f, sqrt(nx * nx + ny * ny + nz * nz))
-                nx /= nLen; ny /= nLen; nz /= nLen
-                val shade = (1f - aoStrength) + aoStrength * (0.5f + 0.5f * nyRaw)
+                var scaleR = 1f
+                if (woolReliefAmp > 0f) {
+                    scaleR += woolTuftRelief(phi, theta, seedOff) * woolReliefAmp
+                }
+                var sx = rx * scaleR
+                var sy = ry * scaleR
+                val sz = rz * scaleR
+                // Natural anatomical sheep muzzle taper toward +Z snout
+                if (snoutTaper > 0f && nzRaw > 0f) {
+                    val t = nzRaw * nzRaw
+                    sx *= (1f - snoutTaper * t)
+                    sy *= (1f - snoutTaper * 0.72f * t)
+                }
+                out[0] = cx + sx * nxRaw
+                out[1] = cy + sy * nyRaw
+                out[2] = cz + sz * nzRaw
+            }
+
+            val p0 = FloatArray(3); val pU = FloatArray(3); val pV = FloatArray(3)
+            fun emitVert(phi: Float, theta: Float) {
+                evalPos(phi, theta, p0)
+                val sinT = sin(theta); val cosT = cos(theta)
+                var nx: Float; var ny: Float; var nz: Float
+                if (woolReliefAmp > 0f && theta > 0.04f && theta < PI.toFloat() - 0.04f) {
+                    val eps = 0.035f
+                    evalPos(phi + eps, theta, pU)
+                    evalPos(phi, theta + eps, pV)
+                    val tx = pU[0] - p0[0]; val ty = pU[1] - p0[1]; val tz = pU[2] - p0[2]
+                    val bx = pV[0] - p0[0]; val by = pV[1] - p0[1]; val bz = pV[2] - p0[2]
+                    // Cross(d/dTheta, d/dPhi) points outward
+                    nx = by * tz - bz * ty
+                    ny = bz * tx - bx * tz
+                    nz = bx * ty - by * tx
+                    val nLen = max(1e-5f, sqrt(nx * nx + ny * ny + nz * nz))
+                    nx /= nLen; ny /= nLen; nz /= nLen
+                } else {
+                    val nxRaw = sinT * sin(phi); val nyRaw = cosT; val nzRaw = sinT * cos(phi)
+                    nx = nxRaw / rx; ny = nyRaw / ry; nz = nzRaw / rz
+                    val nLen = max(1e-5f, sqrt(nx * nx + ny * ny + nz * nz))
+                    nx /= nLen; ny /= nLen; nz /= nLen
+                }
+                // Extra warm crevice darkening inside recessed wool tuft valleys
+                val tuftAo = if (woolReliefAmp > 0f) {
+                    (0.95f + woolTuftRelief(phi, theta, seedOff) * 0.14f).coerceIn(0.82f, 1.06f)
+                } else 1f
+                val shade = ((1f - aoStrength) + aoStrength * (0.5f + 0.5f * ny)) * tuftAo
                 val u: Float
                 val v: Float
                 when (uMode) {
                     0 -> {
-                        // Seamless curly lanolin wool band (v = 0.03..0.57, u wraps cleanly 0..2)
-                        u = ((phi + PI.toFloat()) / TWO_PI) * 2.0f
+                        u = ((phi + PI.toFloat()) / TWO_PI) * 2.4f
                         v = 0.03f + (theta / PI.toFloat()) * 0.54f
                     }
                     1 -> {
-                        // Suffolk sheep face atlas: phi = 0 (+Z snout) -> u = 0.273, phi = ±PI (-Z back) -> u = 0.018 / 0.528
                         u = 0.273f + (phi / PI.toFloat()) * 0.255f
-                        v = 0.622f + (0.5f - nyRaw * 0.5f) * 0.360f
+                        v = 0.622f + (0.5f - cosT * 0.5f) * 0.360f
                     }
                     else -> {
-                        // Velvety dark outer ear (top ny>0 -> v=0.625) & warm rose-taupe inner ear (bottom ny<0 -> v=0.790)
                         u = 0.58f + ((phi + PI.toFloat()) / TWO_PI) * 0.40f
-                        v = 0.625f + (0.5f - nyRaw * 0.5f) * 0.165f
+                        v = 0.625f + (0.5f - cosT * 0.5f) * 0.165f
                     }
                 }
-                list.pushVertex(px, py, pz, nx, ny, nz, u, v, lr * shade, lg * shade, lb * shade)
+                list.pushVertex(p0[0], p0[1], p0[2], nx, ny, nz, u, v, lr * shade, lg * shade, lb * shade)
             }
 
-            // Sweep phi from -PI (-Z back) through 0 (+Z front snout!) to +PI (-Z back) so front face has ZERO UV seam!
             for (r in 0 until rings) {
                 val t0 = (r.toFloat() / rings) * PI.toFloat()
                 val t1 = ((r + 1).toFloat() / rings) * PI.toFloat()
                 for (s in 0 until segs) {
-                    val p0 = -PI.toFloat() + (s.toFloat() / segs) * TWO_PI
-                    val p1 = -PI.toFloat() + ((s + 1).toFloat() / segs) * TWO_PI
+                    val pA = -PI.toFloat() + (s.toFloat() / segs) * TWO_PI
+                    val pB = -PI.toFloat() + ((s + 1).toFloat() / segs) * TWO_PI
                     if (r > 0) {
-                        emitVert(p0, t0); emitVert(p1, t1); emitVert(p1, t0)
+                        emitVert(pA, t0); emitVert(pB, t1); emitVert(pB, t0)
                     }
                     if (r < rings - 1) {
-                        emitVert(p0, t0); emitVert(p0, t1); emitVert(p1, t1)
+                        emitVert(pA, t0); emitVert(pA, t1); emitVert(pB, t1)
                     }
                 }
             }
         }
 
-        // 1. Fluffy curly-wool cream body (EXACT same 3 overlapping lobes & silhouette, ultra-smooth 14x9 tessellation!)
-        addSheepPartLobe(0f, 0.31f, 0f, 0.24f, 0.21f, 0.32f, segs = 14, rings = 9, uMode = 0, tintR = 0.99f, tintG = 0.98f, tintB = 0.95f, aoStrength = 0.28f)
-        addSheepPartLobe(0f, 0.33f, -0.14f, 0.21f, 0.19f, 0.22f, segs = 12, rings = 8, uMode = 0, tintR = 0.97f, tintG = 0.96f, tintB = 0.93f, aoStrength = 0.30f)
-        addSheepPartLobe(0f, 0.34f, 0.14f, 0.20f, 0.18f, 0.20f, segs = 12, rings = 8, uMode = 0, tintR = 1.00f, tintG = 0.99f, tintB = 0.96f, aoStrength = 0.26f)
+        // 1. Billowy 3D sculpted curly-wool fleece body (22x14 high-res tufted fleece + shoulder/rump billows + bobtail + woolly leg cuffs!)
+        addSheepPartLobe(0f, 0.315f, 0f, 0.242f, 0.212f, 0.325f, segs = 22, rings = 14, uMode = 0, tintR = 0.99f, tintG = 0.98f, tintB = 0.95f, aoStrength = 0.28f, woolReliefAmp = 0.088f, seedOff = 0.3f)
+        addSheepPartLobe(0f, 0.330f, -0.155f, 0.212f, 0.192f, 0.220f, segs = 16, rings = 10, uMode = 0, tintR = 0.97f, tintG = 0.95f, tintB = 0.92f, aoStrength = 0.30f, woolReliefAmp = 0.095f, seedOff = 1.9f)
+        addSheepPartLobe(0f, 0.340f, 0.150f, 0.198f, 0.180f, 0.198f, segs = 16, rings = 10, uMode = 0, tintR = 1.00f, tintG = 0.99f, tintB = 0.96f, aoStrength = 0.26f, woolReliefAmp = 0.092f, seedOff = 3.5f)
+        // Fluffy wool neck ruff collar & cute woolly bobtail
+        addSheepPartLobe(0f, 0.365f, 0.235f, 0.135f, 0.125f, 0.115f, segs = 12, rings = 8, uMode = 0, tintR = 1.00f, tintG = 0.99f, tintB = 0.95f, aoStrength = 0.24f, woolReliefAmp = 0.105f, seedOff = 5.1f)
+        addSheepPartLobe(0f, 0.295f, -0.345f, 0.072f, 0.082f, 0.068f, segs = 10, rings = 6, uMode = 0, tintR = 0.96f, tintG = 0.94f, tintB = 0.90f, aoStrength = 0.28f, woolReliefAmp = 0.11f, seedOff = 6.7f)
+        // Woolly upper-leg fleece breeches around top of all 4 legs
+        for (lx in floatArrayOf(-0.11f, 0.11f)) {
+            for (lz in floatArrayOf(-0.16f, 0.14f)) {
+                addSheepPartLobe(lx, 0.215f, lz, 0.072f, 0.068f, 0.072f, segs = 10, rings = 6, uMode = 0, tintR = 0.96f, tintG = 0.94f, tintB = 0.90f, aoStrength = 0.32f, woolReliefAmp = 0.09f, seedOff = lx * 7f + lz * 5f)
+            }
+        }
 
-        // 2. Photorealistic Suffolk sheep head + velvety ears (EXACT same coordinates & radii!)
-        addSheepPartLobe(0f, 0.35f, 0.34f, 0.10f, 0.10f, 0.14f, segs = 14, rings = 9, uMode = 1, tintR = 1.00f, tintG = 1.00f, tintB = 1.00f, aoStrength = 0.20f)
-        addSheepPartLobe(-0.10f, 0.39f, 0.31f, 0.055f, 0.035f, 0.045f, segs = 10, rings = 6, uMode = 2, tintR = 1.00f, tintG = 1.00f, tintB = 1.00f, aoStrength = 0.18f)
-        addSheepPartLobe(0.10f, 0.39f, 0.31f, 0.055f, 0.035f, 0.045f, segs = 10, rings = 6, uMode = 2, tintR = 1.00f, tintG = 1.00f, tintB = 1.00f, aoStrength = 0.18f)
+        // 2. Anatomical Suffolk sheep head with tapered muzzle, fluffy wool forehead topknot & velvety drooping ears!
+        addSheepPartLobe(0f, 0.352f, 0.348f, 0.098f, 0.098f, 0.146f, segs = 16, rings = 10, uMode = 1, tintR = 1.00f, tintG = 1.00f, tintB = 1.00f, aoStrength = 0.20f, snoutTaper = 0.36f)
+        // Fluffy wool forehead crown topknot (v = 0.625 is head UV, so map into wool region uMode = 0? Wait: keep head moving with neck!)
+        // Place topknot inside head UV crown (uMode = 1, upper crown y < 680 is cream scalloped wool!) so it moves with head & grazes!
+        addSheepPartLobe(0f, 0.435f, 0.315f, 0.078f, 0.048f, 0.074f, segs = 12, rings = 7, uMode = 1, tintR = 1.00f, tintG = 1.00f, tintB = 0.98f, aoStrength = 0.18f, woolReliefAmp = 0.11f, seedOff = 2.4f)
+        addSheepPartLobe(-0.105f, 0.388f, 0.308f, 0.060f, 0.032f, 0.046f, segs = 10, rings = 6, uMode = 2, tintR = 1.00f, tintG = 1.00f, tintB = 1.00f, aoStrength = 0.18f)
+        addSheepPartLobe(0.105f, 0.388f, 0.308f, 0.060f, 0.032f, 0.046f, segs = 10, rings = 6, uMode = 2, tintR = 1.00f, tintG = 1.00f, tintB = 1.00f, aoStrength = 0.18f)
 
-        // 3. 4 smooth 10-segment slender dark legs shading into glossy cloven keratin hooves (EXACT same coordinates & radii!)
+        // 3. 4 smooth 10-segment slender dark Suffolk legs shading into glossy cloven keratin hooves
         val legSegs = 10
-        val legH = 0.22f; val rBot = 0.036f; val rTop = 0.042f
+        val legH = 0.22f; val rBot = 0.035f; val rTop = 0.042f
         val vLegTop = 0.818f; val vLegBot = 0.992f
         val aoBot = lin(0.86f); val aoTop = lin(0.98f)
         for (lx in floatArrayOf(-0.11f, 0.11f)) {
@@ -2693,7 +2755,6 @@ class AnnoVillageBuilder {
         val nHoriz = slopeDy / slopeLen
         val nVert = slopeDr / slopeLen
         val nStacks = max(1, stacks)
-        // Micro-softened top rim normal removes harsh 90-degree highlight seams on hat & coat edges
         val rimHorizRaw = nHoriz * 0.78f
         val rimVertRaw = nVert * 0.78f + 0.22f
         val rimLen = max(0.001f, hypot(rimHorizRaw, rimVertRaw))
@@ -2741,7 +2802,6 @@ class AnnoVillageBuilder {
 
         if (capTop && rTop > 0.005f) {
             val capV = vTop + (vBot - vTop) * 0.14f
-            // Soft outer-ring normal on top cap eliminates sharp specular cutoff on hat crown & brim
             val capEdgeH = nHoriz * 0.24f
             val capEdgeV = 0.97f
             for (i in 0 until segs) {
@@ -2758,37 +2818,162 @@ class AnnoVillageBuilder {
         }
     }
 
-    // Exact-envelope smooth ellipsoid with custom atlas V-range (u=0.25 = exact front +Z, zero geometric faceting!)
+    // Smooth lofted anatomical cross-section mesh (u=0.25 = exact forward +Z) for realistic human coat, sleeves & limbs!
+    private fun addLoftedRings(
+        ringsY: FloatArray,
+        ringsCx: FloatArray,
+        ringsCz: FloatArray,
+        ringsRx: FloatArray,
+        ringsRz: FloatArray,
+        ringsV: FloatArray,
+        ringsAO: FloatArray,
+        segs: Int,
+        target: FloatList,
+        capTop: Boolean = false,
+        capBot: Boolean = false,
+        pleatAmp: Float = 0f,
+        uCenter: Float = 0f,
+        uSpan: Float = 1f
+    ) {
+        val nR = ringsY.size
+        val px = Array(nR) { FloatArray(segs + 1) }
+        val py = Array(nR) { FloatArray(segs + 1) }
+        val pz = Array(nR) { FloatArray(segs + 1) }
+
+        for (r in 0 until nR) {
+            val y = ringsY[r]
+            val cx = ringsCx[r]; val cz = ringsCz[r]
+            val rx = ringsRx[r]; val rz = ringsRz[r]
+            // Subtle tailored cloth pleat ripple on lower coat skirt rings only
+            val skirtT = if (pleatAmp > 0f) (1f - r.toFloat() / max(1, nR - 1)).coerceIn(0f, 1f) else 0f
+            val pAmp = pleatAmp * skirtT * skirtT
+            for (s in 0..segs) {
+                val a = (s.toFloat() / segs) * TWO_PI
+                val ca = cos(a); val sa = sin(a)
+                val pleat = if (pAmp > 0f) 1f + sin(a * 6f) * pAmp else 1f
+                px[r][s] = cx + ca * rx * pleat
+                py[r][s] = y
+                pz[r][s] = cz + sa * rz * pleat
+            }
+        }
+
+        val nx = Array(nR) { FloatArray(segs + 1) }
+        val ny = Array(nR) { FloatArray(segs + 1) }
+        val nz = Array(nR) { FloatArray(segs + 1) }
+        for (r in 0 until nR) {
+            val rPrev = max(0, r - 1)
+            val rNext = min(nR - 1, r + 1)
+            for (s in 0..segs) {
+                val sPrev = (s - 1 + segs) % segs
+                val sNext = (s + 1) % segs
+                val ux = px[r][sNext] - px[r][sPrev]
+                val uy = py[r][sNext] - py[r][sPrev]
+                val uz = pz[r][sNext] - pz[r][sPrev]
+                val vx = px[rNext][s] - px[rPrev][s]
+                val vy = py[rNext][s] - py[rPrev][s]
+                val vz = pz[rNext][s] - pz[rPrev][s]
+                // Cross(v_up, u_ccw) points outward!
+                var nnx = vy * uz - vz * uy
+                var nny = vz * ux - vx * uz
+                var nnz = vx * uy - vy * ux
+                val len = max(1e-5f, sqrt(nnx * nnx + nny * nny + nnz * nnz))
+                nx[r][s] = nnx / len; ny[r][s] = nny / len; nz[r][s] = nnz / len
+            }
+        }
+
+        for (r in 0 until nR - 1) {
+            val v0 = ringsV[r]; val v1 = ringsV[r + 1]
+            val ao0 = ringsAO[r]; val ao1 = ringsAO[r + 1]
+            for (s in 0 until segs) {
+                val u0 = uCenter + (s.toFloat() / segs) * uSpan
+                val u1 = uCenter + ((s + 1).toFloat() / segs) * uSpan
+                target.pushVertex(px[r][s], py[r][s], pz[r][s], nx[r][s], ny[r][s], nz[r][s], u0, v0, ao0, ao0, ao0)
+                target.pushVertex(px[r + 1][s + 1], py[r + 1][s + 1], pz[r + 1][s + 1], nx[r + 1][s + 1], ny[r + 1][s + 1], nz[r + 1][s + 1], u1, v1, ao1, ao1, ao1)
+                target.pushVertex(px[r][s + 1], py[r][s + 1], pz[r][s + 1], nx[r][s + 1], ny[r][s + 1], nz[r][s + 1], u1, v0, ao0, ao0, ao0)
+
+                target.pushVertex(px[r][s], py[r][s], pz[r][s], nx[r][s], ny[r][s], nz[r][s], u0, v0, ao0, ao0, ao0)
+                target.pushVertex(px[r + 1][s], py[r + 1][s], pz[r + 1][s], nx[r + 1][s], ny[r + 1][s], nz[r + 1][s], u0, v1, ao1, ao1, ao1)
+                target.pushVertex(px[r + 1][s + 1], py[r + 1][s + 1], pz[r + 1][s + 1], nx[r + 1][s + 1], ny[r + 1][s + 1], nz[r + 1][s + 1], u1, v1, ao1, ao1, ao1)
+            }
+        }
+
+        if (capTop) {
+            val top = nR - 1
+            val vTop = ringsV[top]; val ao = ringsAO[top]
+            for (s in 0 until segs) {
+                val u0 = uCenter + (s.toFloat() / segs) * uSpan
+                val u1 = uCenter + ((s + 1).toFloat() / segs) * uSpan
+                target.pushVertex(ringsCx[top], ringsY[top], ringsCz[top], 0f, 1f, 0f, uCenter + 0.5f * uSpan, vTop, ao, ao, ao)
+                target.pushVertex(px[top][s + 1], py[top][s + 1], pz[top][s + 1], 0f, 1f, 0f, u1, vTop, ao, ao, ao)
+                target.pushVertex(px[top][s], py[top][s], pz[top][s], 0f, 1f, 0f, u0, vTop, ao, ao, ao)
+            }
+        }
+        if (capBot) {
+            val vBot = ringsV[0]; val ao = ringsAO[0] * 0.85f
+            for (s in 0 until segs) {
+                val u0 = uCenter + (s.toFloat() / segs) * uSpan
+                val u1 = uCenter + ((s + 1).toFloat() / segs) * uSpan
+                target.pushVertex(ringsCx[0], ringsY[0], ringsCz[0], 0f, -1f, 0f, uCenter + 0.5f * uSpan, vBot, ao, ao, ao)
+                target.pushVertex(px[0][s], py[0][s], pz[0][s], 0f, -1f, 0f, u0, vBot, ao, ao, ao)
+                target.pushVertex(px[0][s + 1], py[0][s + 1], pz[0][s + 1], 0f, -1f, 0f, u1, vBot, ao, ao, ao)
+            }
+        }
+    }
+
+    // Smooth anatomical ellipsoid with optional jawline/nose/cranial sculpting (u=0.25 = exact front +Z)
     private fun addVillagerSmoothEllipsoid(
         cx: Float, cy: Float, cz: Float,
         rx: Float, ry: Float, rz: Float,
         rings: Int, segs: Int,
         vTop: Float, vBot: Float,
         aoStrength: Float,
-        target: FloatList
+        target: FloatList,
+        sculptHumanHead: Boolean = false,
+        uCenter: Float = 0f,
+        uSpan: Float = 1f
     ) {
         val invRx = 1f / max(0.01f, rx)
         val invRy = 1f / max(0.01f, ry)
         val invRz = 1f / max(0.01f, rz)
         val minShade = 1f - aoStrength
 
+        fun evalHead(phi: Float, th: Float, out: FloatArray) {
+            val sp = sin(phi); val cp = cos(phi)
+            val ux = sp * cos(th); val uy = cp; val uz = sp * sin(th)
+            var px = ux * rx; var py = uy * ry; var pz = uz * rz
+            if (sculptHumanHead) {
+                // Realistic European cranial anatomy: tapered chin/jawline, fuller occiput, gentle brow & nose ridge
+                if (uy < 0f) {
+                    val jawT = (-uy).coerceIn(0f, 1f)
+                    px *= (1f - jawT * 0.24f)
+                    pz *= (1f - jawT * 0.14f)
+                    // Subtle chin projection in +Z
+                    if (uz > 0.35f) pz += (uz - 0.35f) * jawT * 0.010f
+                }
+                // Subtle anatomical nose bridge right at front center (+Z, around eye-to-mouth latitude)
+                if (uz > 0.72f && uy > -0.35f && uy < 0.24f) {
+                    val nxMask = max(0f, 1f - abs(ux) / 0.26f)
+                    val nyMask = max(0f, 1f - abs(uy + 0.06f) / 0.28f)
+                    pz += nxMask * nxMask * nyMask * 0.016f
+                }
+            }
+            out[0] = cx + px; out[1] = cy + py; out[2] = cz + pz
+        }
+
+        val p0 = FloatArray(3)
         fun pushVert(r: Int, s: Int) {
             val phi = (r.toFloat() / rings) * PI.toFloat()
             val th = (s.toFloat() / segs) * TWO_PI
             val sp = sin(phi); val cp = cos(phi)
             val ux = sp * cos(th); val uy = cp; val uz = sp * sin(th)
+            evalHead(phi, th, p0)
             var nx = ux * invRx; var ny = uy * invRy; var nz = uz * invRz
             val invLen = 1f / max(1e-5f, sqrt(nx * nx + ny * ny + nz * nz))
             nx *= invLen; ny *= invLen; nz *= invLen
-            val u = s.toFloat() / segs
+            val u = uCenter + (s.toFloat() / segs) * uSpan
             val v = vTop + (r.toFloat() / rings) * (vBot - vTop)
             val shade = (minShade + aoStrength * (ny * 0.5f + 0.5f)).coerceIn(0.68f, 1.06f)
-            target.pushVertex(
-                cx + ux * rx, cy + uy * ry, cz + uz * rz,
-                nx, ny, nz,
-                u, v,
-                shade, shade, shade
-            )
+            target.pushVertex(p0[0], p0[1], p0[2], nx, ny, nz, u, v, shade, shade, shade)
         }
 
         for (r in 0 until rings) {
@@ -2807,70 +2992,181 @@ class AnnoVillageBuilder {
         }
     }
 
-    // Sculpted European villager cloak/tunic (EXACT locked form & dimensions, film-smooth PBR mapping to MatId.VILLAGER_GARMENT)
+    // Ultra-detailed anatomical European villager tailored wool coat + articulated 3D left/right sleeves!
+    // Maps cleanly to MatId.VILLAGER_GARMENT 1024px real photographic herringbone wool, lapels, shirt, cravat & leather belt.
     private fun buildVillagerTunicUnitMesh(): FloatArray {
         resetGroup()
-        val list = FloatList(16384)
-        // Tapered tailored wool coat (y = 0.14..0.58, rBot = 0.165, rTop = 0.115 -> exact locked form!)
-        addVillagerSmoothCylinder(
-            cx = 0f, y0 = 0.14f, cz = 0f,
-            rBot = 0.165f, rTop = 0.115f, h = 0.44f,
-            segs = 32, vTop = 0.36f, vBot = 1.00f,
-            capTop = true, botAO = 0.78f, topAO = 1.02f, target = list,
-            stacks = 6
-        )
-        // Rounded shoulder cape & collar (cy = 0.56, radii 0.145 x 0.09 x 0.115 -> exact locked form!)
+        val list = FloatList(24576)
+
+        // 1. Anatomically proportioned European tailored coat torso (flared knee skirt -> cinched belted waist -> broad chest -> collar)
+        val torsoY  = floatArrayOf(0.215f, 0.255f, 0.305f, 0.355f, 0.388f, 0.422f, 0.475f, 0.528f, 0.562f, 0.588f)
+        val torsoCx = FloatArray(torsoY.size) { 0f }
+        val torsoCz = floatArrayOf(-0.008f, -0.005f, -0.002f, 0.000f, 0.002f, 0.004f, 0.006f, 0.004f, 0.000f, -0.002f)
+        val torsoRx = floatArrayOf(0.146f, 0.136f, 0.122f, 0.104f, 0.097f, 0.103f, 0.118f, 0.124f, 0.118f, 0.056f)
+        val torsoRz = floatArrayOf(0.118f, 0.108f, 0.095f, 0.083f, 0.079f, 0.083f, 0.090f, 0.088f, 0.082f, 0.054f)
+        // Align leather belt (v = 0.60..0.65) cleanly onto the cinched waist rings (y = 0.388..0.422)!
+        val torsoV  = floatArrayOf(0.995f, 0.905f, 0.800f, 0.695f, 0.630f, 0.585f, 0.505f, 0.425f, 0.378f, 0.355f)
+        val torsoAO = floatArrayOf(0.76f,  0.81f,  0.86f,  0.90f,  0.92f,  0.94f,  0.98f,  1.01f,  1.02f,  0.98f)
+        addLoftedRings(torsoY, torsoCx, torsoCz, torsoRx, torsoRz, torsoV, torsoAO, segs = 28, target = list, capTop = true, capBot = false, pleatAmp = 0.042f)
+
+        // Tailored shoulder yoke & turned coat collar (maps to clean dyed herringbone wool v = 0.04..0.32)
         addVillagerSmoothEllipsoid(
-            cx = 0f, cy = 0.56f, cz = 0f,
-            rx = 0.145f, ry = 0.09f, rz = 0.115f,
-            rings = 14, segs = 32, vTop = 0.00f, vBot = 0.34f,
-            aoStrength = 0.18f, target = list
+            cx = 0f, cy = 0.562f, cz = 0f,
+            rx = 0.142f, ry = 0.056f, rz = 0.096f,
+            rings = 10, segs = 24, vTop = 0.04f, vBot = 0.30f,
+            aoStrength = 0.16f, target = list
         )
+
+        // 2. Sculpted 3D articulated LEFT & RIGHT coat sleeves (deltoid shoulder -> upper arm -> elbow -> forearm -> cuff!)
+        // Cleanly separated from the waist (abs(x) >= 0.125) so arms visibly swing independently in MAIN_VS!
+        for (side in floatArrayOf(-1f, 1f)) {
+            // Rounded deltoid shoulder cap bridging yoke to sleeve
+            addVillagerSmoothEllipsoid(
+                cx = side * 0.132f, cy = 0.548f, cz = 0f,
+                rx = 0.042f, ry = 0.044f, rz = 0.042f,
+                rings = 8, segs = 14, vTop = 0.06f, vBot = 0.28f,
+                aoStrength = 0.18f, target = list
+            )
+            val armY  = floatArrayOf(0.302f, 0.322f, 0.368f, 0.415f, 0.462f, 0.512f, 0.550f)
+            val armCx = floatArrayOf(side * 0.144f, side * 0.144f, side * 0.143f, side * 0.142f, side * 0.139f, side * 0.136f, side * 0.130f)
+            val armCz = floatArrayOf(0.018f, 0.016f, 0.010f, 0.002f, 0.000f, 0.000f, 0.000f)
+            val armRx = floatArrayOf(0.025f, 0.027f, 0.029f, 0.032f, 0.035f, 0.038f, 0.039f)
+            val armRz = floatArrayOf(0.026f, 0.028f, 0.030f, 0.033f, 0.036f, 0.039f, 0.040f)
+            val armV  = floatArrayOf(0.31f,  0.27f,  0.22f,  0.17f,  0.13f,  0.09f,  0.05f)
+            val armAO = floatArrayOf(0.84f,  0.87f,  0.90f,  0.93f,  0.96f,  0.99f,  1.01f)
+            addLoftedRings(armY, armCx, armCz, armRx, armRz, armV, armAO, segs = 14, target = list, capTop = false, capBot = true)
+        }
         return list.toTrimmedArray()
     }
 
-    // Sculpted European villager head + hat + boots (EXACT locked form & dimensions, film-smooth PBR mapping to MatId.VILLAGER_HEAD)
+    // Ultra-detailed anatomical European villager head, neck, ears, curved hat, sculpted hands, articulated legs & shaped boots!
+    // Maps seamlessly to MatId.VILLAGER_HEAD (v=0..0.54 studio face/skin/hair, v=0.56..0.78 wool hat, v=0.80..1.00 trousers & leather boots).
     private fun buildVillagerHeadUnitMesh(): FloatArray {
         resetGroup()
-        val list = FloatList(24576)
-        // Anatomical human head, real studio portrait face & flowing hair (cy = 0.70, radii 0.095 x 0.105 x 0.095 -> exact locked form!)
+        val list = FloatList(32768)
+
+        // 1. True cylindrical human neck seamlessly joining collar (y=0.57) and jawline (y=0.64)
+        addVillagerSmoothCylinder(
+            cx = 0f, y0 = 0.568f, cz = -0.004f,
+            rBot = 0.044f, rTop = 0.039f, h = 0.072f,
+            segs = 18, vTop = 0.44f, vBot = 0.52f,
+            capTop = false, botAO = 0.78f, topAO = 0.94f, target = list, stacks = 2
+        )
+
+        // 2. Anatomically sculpted European human head (jaw taper + chin + nose bridge + studio portrait face & hair)
         addVillagerSmoothEllipsoid(
-            cx = 0f, cy = 0.70f, cz = 0f,
-            rx = 0.095f, ry = 0.105f, rz = 0.095f,
-            rings = 20, segs = 36, vTop = 0.00f, vBot = 0.54f,
-            aoStrength = 0.14f, target = list
+            cx = 0f, cy = 0.706f, cz = 0.002f,
+            rx = 0.084f, ry = 0.098f, rz = 0.089f,
+            rings = 20, segs = 34, vTop = 0.00f, vBot = 0.535f,
+            aoStrength = 0.14f, target = list, sculptHumanHead = true
         )
-        // Brushed dark wool-felt hat brim (y = 0.77, r = 0.145..0.140, h = 0.032 -> exact locked form!)
-        addVillagerSmoothCylinder(
-            cx = 0f, y0 = 0.77f, cz = 0f,
-            rBot = 0.145f, rTop = 0.140f, h = 0.032f,
-            segs = 32, vTop = 0.56f, vBot = 0.68f,
-            capTop = true, botAO = 0.86f, topAO = 1.00f, target = list,
-            stacks = 2
-        )
-        // Wool-felt hat crown with crimson satin hatband ribbon around base (y = 0.80, r = 0.090..0.080, h = 0.085 -> exact locked form!)
-        addVillagerSmoothCylinder(
-            cx = 0f, y0 = 0.80f, cz = 0f,
-            rBot = 0.090f, rTop = 0.080f, h = 0.085f,
-            segs = 32, vTop = 0.56f, vBot = 0.78f,
-            capTop = true, botAO = 0.90f, topAO = 1.02f, target = list,
-            stacks = 4
-        )
-        // Dark wool trouser cuffs & oiled-calfskin leather boots (x = +-0.055, y = 0..0.16 -> exact locked form!)
-        addVillagerSmoothCylinder(
-            cx = -0.055f, y0 = 0f, cz = 0f,
-            rBot = 0.040f, rTop = 0.044f, h = 0.16f,
-            segs = 20, vTop = 0.80f, vBot = 1.00f,
-            capTop = false, botAO = 0.80f, topAO = 1.00f, target = list,
-            stacks = 3
-        )
-        addVillagerSmoothCylinder(
-            cx = 0.055f, y0 = 0f, cz = 0f,
-            rBot = 0.040f, rTop = 0.044f, h = 0.16f,
-            segs = 20, vTop = 0.80f, vBot = 1.00f,
-            capTop = false, botAO = 0.80f, topAO = 1.00f, target = list,
-            stacks = 3
-        )
+        // Subtle sculpted human ears on left & right temples (sampled from warm skin cheek area u=0.25, v=0.40..0.46)
+        for (side in floatArrayOf(-1f, 1f)) {
+            addVillagerSmoothEllipsoid(
+                cx = side * 0.082f, cy = 0.700f, cz = -0.008f,
+                rx = 0.015f, ry = 0.024f, rz = 0.018f,
+                rings = 6, segs = 10, vTop = 0.40f, vBot = 0.47f,
+                aoStrength = 0.18f, target = list, uCenter = 0.22f, uSpan = 0.06f
+            )
+        }
+
+        // 3. Tailored 19th-century curved-brim wool-felt hat (curved dip front/back + gentle side curl + tapered crown!)
+        val brimSegs = 32
+        val bY = 0.774f; val bThick = 0.016f
+        val rIn = 0.078f; val rOut = 0.138f
+        for (i in 0 until brimSegs) {
+            val a0 = (i.toFloat() / brimSegs) * TWO_PI
+            val a1 = ((i + 1).toFloat() / brimSegs) * TWO_PI
+            val c0 = cos(a0); val s0 = sin(a0); val c1 = cos(a1); val s1 = sin(a1)
+            val u0 = i.toFloat() / brimSegs; val u1 = (i + 1).toFloat() / brimSegs
+            // Classic homburg/fedora subtle front/back dip and side lift!
+            val curl0 = (c0 * c0 - s0 * s0) * 0.011f
+            val curl1 = (c1 * c1 - s1 * s1) * 0.011f
+            val yOutTop0 = bY + bThick + curl0; val yOutTop1 = bY + bThick + curl1
+            val yOutBot0 = bY + curl0;          val yOutBot1 = bY + curl1
+            val xIn0 = c0 * rIn; val zIn0 = s0 * rIn
+            val xIn1 = c1 * rIn; val zIn1 = s1 * rIn
+            val xOut0 = c0 * rOut; val zOut0 = s0 * rOut
+            val xOut1 = c1 * rOut; val zOut1 = s1 * rOut
+            // Upper brim surface
+            list.pushVertex(xIn0, bY + bThick, zIn0, c0 * 0.15f, 0.98f, s0 * 0.15f, u0, 0.60f, 0.96f, 0.96f, 0.96f)
+            list.pushVertex(xOut1, yOutTop1, zOut1, c1 * 0.22f, 0.97f, s1 * 0.22f, u1, 0.65f, 1.00f, 1.00f, 1.00f)
+            list.pushVertex(xOut0, yOutTop0, zOut0, c0 * 0.22f, 0.97f, s0 * 0.22f, u0, 0.65f, 1.00f, 1.00f, 1.00f)
+            list.pushVertex(xIn0, bY + bThick, zIn0, c0 * 0.15f, 0.98f, s0 * 0.15f, u0, 0.60f, 0.96f, 0.96f, 0.96f)
+            list.pushVertex(xIn1, bY + bThick, zIn1, c1 * 0.15f, 0.98f, s1 * 0.15f, u1, 0.60f, 0.96f, 0.96f, 0.96f)
+            list.pushVertex(xOut1, yOutTop1, zOut1, c1 * 0.22f, 0.97f, s1 * 0.22f, u1, 0.65f, 1.00f, 1.00f, 1.00f)
+            // Outer brim rim edge
+            list.pushVertex(xOut0, yOutBot0, zOut0, c0, 0f, s0, u0, 0.67f, 0.86f, 0.86f, 0.86f)
+            list.pushVertex(xOut1, yOutTop1, zOut1, c1, 0f, s1, u1, 0.64f, 0.96f, 0.96f, 0.96f)
+            list.pushVertex(xOut1, yOutBot1, zOut1, c1, 0f, s1, u1, 0.67f, 0.86f, 0.86f, 0.86f)
+            list.pushVertex(xOut0, yOutBot0, zOut0, c0, 0f, s0, u0, 0.67f, 0.86f, 0.86f, 0.86f)
+            list.pushVertex(xOut0, yOutTop0, zOut0, c0, 0f, s0, u0, 0.64f, 0.96f, 0.96f, 0.96f)
+            list.pushVertex(xOut1, yOutTop1, zOut1, c1, 0f, s1, u1, 0.64f, 0.96f, 0.96f, 0.96f)
+            // Under-brim surface
+            list.pushVertex(xIn0, bY, zIn0, 0f, -1f, 0f, u0, 0.66f, 0.78f, 0.78f, 0.78f)
+            list.pushVertex(xOut0, yOutBot0, zOut0, 0f, -1f, 0f, u0, 0.68f, 0.82f, 0.82f, 0.82f)
+            list.pushVertex(xOut1, yOutBot1, zOut1, 0f, -1f, 0f, u1, 0.68f, 0.82f, 0.82f, 0.82f)
+            list.pushVertex(xIn0, bY, zIn0, 0f, -1f, 0f, u0, 0.66f, 0.78f, 0.78f, 0.78f)
+            list.pushVertex(xOut1, yOutBot1, zOut1, 0f, -1f, 0f, u1, 0.68f, 0.82f, 0.82f, 0.82f)
+            list.pushVertex(xIn1, bY, zIn1, 0f, -1f, 0f, u1, 0.66f, 0.78f, 0.78f, 0.78f)
+        }
+        // Tapered sculpted hat crown with satin ribbon band (v = 0.56..0.78)
+        val crownY  = floatArrayOf(0.786f, 0.806f, 0.838f, 0.862f, 0.876f)
+        val crownCx = FloatArray(5) { 0f }
+        val crownCz = FloatArray(5) { 0.002f }
+        val crownRx = floatArrayOf(0.086f, 0.084f, 0.080f, 0.072f, 0.052f)
+        val crownRz = floatArrayOf(0.092f, 0.090f, 0.085f, 0.077f, 0.056f)
+        val crownV  = floatArrayOf(0.775f, 0.735f, 0.655f, 0.595f, 0.565f)
+        val crownAO = floatArrayOf(0.88f,  0.92f,  0.97f,  1.01f,  1.03f)
+        addLoftedRings(crownY, crownCx, crownCz, crownRx, crownRz, crownV, crownAO, segs = 28, target = list, capTop = true)
+
+        // 4. Sculpted 3D human LEFT & RIGHT HANDS (abs(x) > 0.11, y = 0.25..0.305) mapped to natural skin tone (v < 0.54)!
+        for (side in floatArrayOf(-1f, 1f)) {
+            // Sculpted palm & gently curved fingers right below coat wrist cuff
+            addVillagerSmoothEllipsoid(
+                cx = side * 0.144f, cy = 0.282f, cz = 0.022f,
+                rx = 0.018f, ry = 0.028f, rz = 0.024f,
+                rings = 8, segs = 12, vTop = 0.42f, vBot = 0.50f,
+                aoStrength = 0.18f, target = list, uCenter = 0.22f, uSpan = 0.06f
+            )
+            // Tapered finger tip cluster & inner thumb
+            addVillagerSmoothEllipsoid(
+                cx = side * 0.141f, cy = 0.258f, cz = 0.028f,
+                rx = 0.014f, ry = 0.018f, rz = 0.017f,
+                rings = 6, segs = 10, vTop = 0.43f, vBot = 0.49f,
+                aoStrength = 0.20f, target = list, uCenter = 0.22f, uSpan = 0.06f
+            )
+            addVillagerSmoothEllipsoid(
+                cx = side * 0.128f, cy = 0.278f, cz = 0.036f,
+                rx = 0.010f, ry = 0.014f, rz = 0.014f,
+                rings = 5, segs = 8, vTop = 0.43f, vBot = 0.49f,
+                aoStrength = 0.18f, target = list, uCenter = 0.22f, uSpan = 0.06f
+            )
+        }
+
+        // 5. True 2-joint articulated human LEGS (upper trouser thigh + knee + tapered calf + shaped forward-toed leather boots!)
+        for (side in floatArrayOf(-1f, 1f)) {
+            val lx = side * 0.056f
+            // Upper trouser thigh -> knee -> tapered calf -> ankle (y = 0.065..0.335, tucked cleanly up under coat hem!)
+            val legY  = floatArrayOf(0.062f, 0.105f, 0.155f, 0.195f, 0.255f, 0.335f)
+            val legCx = FloatArray(6) { lx }
+            val legCz = floatArrayOf(-0.004f, -0.005f, -0.002f, 0.003f, 0.002f, 0.000f)
+            val legRx = floatArrayOf(0.030f, 0.034f, 0.037f, 0.040f, 0.044f, 0.047f)
+            val legRz = floatArrayOf(0.032f, 0.035f, 0.038f, 0.041f, 0.045f, 0.048f)
+            val legV  = floatArrayOf(0.920f, 0.875f, 0.840f, 0.822f, 0.812f, 0.804f)
+            val legAO = floatArrayOf(0.84f,  0.88f,  0.92f,  0.95f,  0.96f,  0.92f)
+            addLoftedRings(legY, legCx, legCz, legRx, legRz, legV, legAO, segs = 16, target = list, capTop = true)
+
+            // Shaped oiled-calfskin European leather boot: heel + arched instep + rounded forward toe box (y = 0.0..0.070)!
+            val bootY  = floatArrayOf(0.000f, 0.018f, 0.042f, 0.066f)
+            val bootCx = FloatArray(4) { lx }
+            val bootCz = floatArrayOf(0.024f, 0.022f, 0.012f, -0.002f)
+            val bootRx = floatArrayOf(0.032f, 0.033f, 0.032f, 0.030f)
+            val bootRz = floatArrayOf(0.056f, 0.056f, 0.046f, 0.034f)
+            val bootV  = floatArrayOf(0.996f, 0.972f, 0.942f, 0.916f)
+            val bootAO = floatArrayOf(0.76f,  0.84f,  0.90f,  0.92f)
+            addLoftedRings(bootY, bootCx, bootCz, bootRx, bootRz, bootV, bootAO, segs = 16, target = list, capTop = true, capBot = true)
+        }
         return list.toTrimmedArray()
     }
 

@@ -603,27 +603,27 @@ internal object PasturePbrTextures {
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         val rng = FastRng(seed)
 
-        // Height field & roughness field for custom sculpted PBR bumpRough map
-        val heightField = FloatArray(s * s) { 0.50f }
-        val roughField = FloatArray(s * s) { 0.86f }
+        // Compact 1MB height & roughness fields (saves 6MB peak heap vs FloatArrays)
+        val heightB = ByteArray(s * s) { 78 }
+        val roughB = ByteArray(s * s) { 224.toByte() }
 
         // =====================================================================
-        // REGION 1: CURLY LANOLIN SHEEP FLEECE (y = 0 .. 614, seamless in X!)
+        // REGION 1: ULTRA-TACTILE CURLY LANOLIN SHEEP FLEECE (y = 0 .. 616, seamless in X!)
         // =====================================================================
         val woolH = 616
         c.save()
         c.clipRect(0f, 0f, sf, woolH.toFloat())
-        // Deep warm lanolin-taupe under-fleece shadow
-        c.drawColor(Color.rgb(164, 152, 130))
+        // Deep warm lanolin-umber under-fleece shadow crevices so every wool lock pops in 3D relief
+        c.drawColor(Color.rgb(122, 110, 90))
 
-        // Soft macro fleece warmth variation (sun-bleached cream back vs subtle warm oat lanolin)
+        // Soft macro fleece warmth variation (sun-bleached ivory back vs warm oat lanolin flanks)
         p.style = Paint.Style.FILL
         for (i in 0 until 95) {
             val cx = rng.nextFloat() * sf
             val cy = rng.nextFloat() * woolH
             val rx = 38f + rng.nextFloat() * 72f
             val ry = 28f + rng.nextFloat() * 54f
-            p.color = if (rng.nextFloat() > 0.45f) Color.argb(46, 236, 229, 212) else Color.argb(42, 178, 166, 142)
+            p.color = if (rng.nextFloat() > 0.45f) Color.argb(56, 240, 232, 214) else Color.argb(52, 152, 138, 114)
             for (ox in floatArrayOf(-sf, 0f, sf)) {
                 if (cx + ox + rx >= 0f && cx + ox - rx <= sf) {
                     c.drawOval(RectF(cx + ox - rx, cy - ry, cx + ox + rx, cy + ry), p)
@@ -633,63 +633,63 @@ internal object PasturePbrTextures {
 
         // Helper: stamp a plump sculpted 3D curly wool lock into both Diffuse and HeightField (seamless in X)
         fun stampWoolCurl(cx: Float, cy: Float, rad: Float, rot: Float, brightShift: Int) {
-            val rx = rad * (0.94f + rng.nextFloat() * 0.22f)
-            val ry = rad * (0.82f + rng.nextFloat() * 0.20f)
-            val rCream = (242 + brightShift).coerceIn(216, 252)
-            val gCream = (236 + brightShift).coerceIn(208, 248)
-            val bCream = (220 + brightShift).coerceIn(190, 236)
-            val rMid = (212 + brightShift).coerceIn(184, 232)
-            val gMid = (203 + brightShift).coerceIn(174, 224)
-            val bMid = (182 + brightShift).coerceIn(152, 206)
-            val rShad = (132 + brightShift / 2).coerceIn(104, 162)
-            val gShad = (120 + brightShift / 2).coerceIn(92, 150)
-            val bShad = (100 + brightShift / 2).coerceIn(76, 128)
+            val rx = rad * (0.92f + rng.nextFloat() * 0.24f)
+            val ry = rad * (0.80f + rng.nextFloat() * 0.22f)
+            val rCream = (248 + brightShift).coerceIn(220, 255)
+            val gCream = (242 + brightShift).coerceIn(212, 252)
+            val bCream = (224 + brightShift).coerceIn(192, 238)
+            val rMid = (210 + brightShift).coerceIn(176, 234)
+            val gMid = (199 + brightShift).coerceIn(164, 224)
+            val bMid = (176 + brightShift).coerceIn(142, 204)
+            val rShad = (102 + brightShift / 2).coerceIn(76, 134)
+            val gShad = (91 + brightShift / 2).coerceIn(66, 122)
+            val bShad = (74 + brightShift / 2).coerceIn(52, 102)
 
             for (ox in floatArrayOf(-sf, 0f, sf)) {
                 val x = cx + ox
-                if (x + rx + 8f < 0f || x - rx - 8f > sf) continue
+                if (x + rx + 10f < 0f || x - rx - 10f > sf) continue
 
-                // 1. Deep crevice shadow under the wool lock
+                // 1. Deep woolly parting crevice shadow underneath the tuft
                 p.style = Paint.Style.FILL
                 p.shader = null
-                p.color = Color.argb(145, rShad, gShad, bShad)
-                c.drawOval(RectF(x - rx * 1.06f, cy - ry * 0.82f + 2.8f, x + rx * 1.06f, cy + ry * 1.14f + 2.8f), p)
+                p.color = Color.argb(185, rShad, gShad, bShad)
+                c.drawOval(RectF(x - rx * 1.12f, cy - ry * 0.80f + 3.4f, x + rx * 1.12f, cy + ry * 1.18f + 3.4f), p)
 
-                // 2. Plump rounded curly wool tuft body with sunlit upper-left cream dome
+                // 2. Plump cloud-like curly wool dome with bright ivory crest & warm lanolin base
                 p.shader = RadialGradient(
-                    x - rx * 0.22f, cy - ry * 0.24f, max(6f, rx * 1.15f),
+                    x - rx * 0.24f, cy - ry * 0.26f, max(6f, rx * 1.16f),
                     intArrayOf(
                         Color.rgb(rCream, gCream, bCream),
                         Color.rgb(rMid, gMid, bMid),
-                        Color.rgb(rShad + 22, gShad + 20, bShad + 16)
+                        Color.rgb(rShad + 16, gShad + 14, bShad + 10)
                     ),
-                    floatArrayOf(0.0f, 0.64f, 1.0f),
+                    floatArrayOf(0.0f, 0.58f, 1.0f),
                     Shader.TileMode.CLAMP
                 )
                 c.drawOval(RectF(x - rx, cy - ry, x + rx, cy + ry), p)
                 p.shader = null
 
-                // 3. Curled staple-lock spiral ridges & delicate fine wool fiber wisps
+                // 3. Tactile spiral crimp-lock ridges & fuzzy curled staple loops inside every tuft
                 p.style = Paint.Style.STROKE
                 p.strokeCap = Paint.Cap.ROUND
-                for (w in 0 until 4) {
-                    val a0 = rot + w * 1.45f
-                    val a1 = a0 + 1.85f
-                    val wr = rx * (0.34f + w * 0.16f)
-                    val wy = ry * (0.34f + w * 0.16f)
+                for (w in 0 until 5) {
+                    val a0 = rot + w * 1.28f
+                    val a1 = a0 + 2.05f
+                    val wr = rx * (0.28f + w * 0.145f)
+                    val wy = ry * (0.28f + w * 0.145f)
                     p.color = if (w % 2 == 0) {
-                        Color.argb(150, min(255, rCream + 6), min(255, gCream + 6), min(255, bCream + 8))
+                        Color.argb(185, min(255, rCream + 6), min(255, gCream + 6), min(255, bCream + 8))
                     } else {
-                        Color.argb(95, rShad + 8, gShad + 6, bShad + 4)
+                        Color.argb(132, rShad + 6, gShad + 4, bShad + 2)
                     }
-                    p.strokeWidth = 1.25f + (w % 2) * 0.65f
+                    p.strokeWidth = 1.45f + (w % 2) * 0.85f
                     val arcPath = Path().apply {
                         val sx = x + cos(a0) * wr
                         val sy = cy + sin(a0) * wy
-                        val mx = x + cos((a0 + a1) * 0.5f) * wr * 1.18f
-                        val my = cy + sin((a0 + a1) * 0.5f) * wy * 1.18f
-                        val ex = x + cos(a1) * wr * 0.85f
-                        val ey = cy + sin(a1) * wy * 0.85f
+                        val mx = x + cos((a0 + a1) * 0.5f) * wr * 1.22f
+                        val my = cy + sin((a0 + a1) * 0.5f) * wy * 1.22f
+                        val ex = x + cos(a1) * wr * 0.82f
+                        val ey = cy + sin(a1) * wy * 0.82f
                         moveTo(sx, sy)
                         quadTo(mx, my, ex, ey)
                     }
@@ -697,11 +697,11 @@ internal object PasturePbrTextures {
                 }
             }
 
-            // Sculpt corresponding dome & crevice relief directly into heightField (seamless in X)
-            val ix0 = (cx - rx - 2f).toInt()
-            val ix1 = (cx + rx + 2f).toInt()
-            val iy0 = max(0, (cy - ry - 2f).toInt())
-            val iy1 = min(woolH - 1, (cy + ry + 2f).toInt())
+            // Sculpt deep tactile dome, spiral crimp & dark parting moat directly into heightB (seamless in X)
+            val ix0 = (cx - rx - 3f).toInt()
+            val ix1 = (cx + rx + 3f).toInt()
+            val iy0 = max(0, (cy - ry - 3f).toInt())
+            val iy1 = min(woolH - 1, (cy + ry + 3f).toInt())
             val invRx = 1f / max(1f, rx)
             val invRy = 1f / max(1f, ry)
             for (py in iy0..iy1) {
@@ -711,55 +711,55 @@ internal object PasturePbrTextures {
                 for (pxRaw in ix0..ix1) {
                     val dx = (pxRaw - cx) * invRx
                     val r2 = dx * dx + dy2
-                    if (r2 >= 1.12f) continue
+                    if (r2 >= 1.16f) continue
                     val px = ((pxRaw % s) + s) % s
                     val idx = row + px
+                    val prevH = heightB[idx].toInt() and 0xFF
                     if (r2 < 1.0f) {
                         val dome = sqrt(max(0f, 1f - r2))
-                        // Spiral ripple inside each wool curl for authentic woolly micro-normals!
                         val ang = atan2(dy, dx) + rot
-                        val spiral = sin(ang * 2.0f + sqrt(r2) * 8.5f) * 0.08f
-                        val hVal = (0.38f + dome * 0.54f + spiral).coerceIn(0.08f, 0.98f)
-                        if (hVal > heightField[idx]) {
-                            heightField[idx] = hVal
-                            roughField[idx] = (0.89f - dome * 0.10f).coerceIn(0.76f, 0.94f)
+                        val spiral = sin(ang * 2.0f + sqrt(r2) * 9.5f) * 0.11f
+                        val hInt = ((0.24f + dome * 0.68f + spiral).coerceIn(0.05f, 0.99f) * 255f).toInt()
+                        if (hInt > prevH) {
+                            heightB[idx] = hInt.toByte()
+                            roughB[idx] = ((0.94f - dome * 0.12f).coerceIn(0.80f, 0.96f) * 255f).toInt().toByte()
                         }
                     } else {
-                        // Subtle recessed crevice moat right outside the curl rim
-                        heightField[idx] = min(heightField[idx], 0.24f)
+                        val moat = 34
+                        if (moat < prevH) heightB[idx] = moat.toByte()
                     }
                 }
             }
         }
 
-        // Jittered dense grid of 680 overlapping curly fleece locks (2 passes: base locks + top highlight curls)
-        val cols = 28; val rows = 16
+        // Dense multi-scale curly fleece locks: base billows + mid ringlets + fine fuzzy crown curls!
+        val cols = 22; val rows = 13
         val cw = sf / cols; val ch = woolH.toFloat() / rows
         for (ry in 0 until rows) {
             for (rx in 0 until cols) {
-                val cx = (rx + 0.15f + rng.nextFloat() * 0.70f) * cw
-                val cy = (ry + 0.15f + rng.nextFloat() * 0.70f) * ch
-                val rad = 18f + rng.nextFloat() * 11f
-                stampWoolCurl(cx, cy, rad, rng.nextFloat() * 6.283f, ((rng.nextFloat() - 0.45f) * 20f).toInt())
+                val cx = (rx + 0.14f + rng.nextFloat() * 0.72f) * cw
+                val cy = (ry + 0.14f + rng.nextFloat() * 0.72f) * ch
+                val rad = 22f + rng.nextFloat() * 13f
+                stampWoolCurl(cx, cy, rad, rng.nextFloat() * 6.283f, ((rng.nextFloat() - 0.45f) * 22f).toInt())
             }
         }
-        for (i in 0 until 230) {
+        for (i in 0 until 320) {
             val cx = rng.nextFloat() * sf
             val cy = rng.nextFloat() * woolH
-            val rad = 11f + rng.nextFloat() * 9f
-            stampWoolCurl(cx, cy, rad, rng.nextFloat() * 6.283f, ((rng.nextFloat() - 0.3f) * 24f).toInt())
+            val rad = 12f + rng.nextFloat() * 10f
+            stampWoolCurl(cx, cy, rad, rng.nextFloat() * 6.283f, ((rng.nextFloat() - 0.30f) * 26f).toInt())
         }
 
-        // Ultra-fine wispy loose fleece hairs across the wool bed
+        // Thousands of crisp curled wool micro-fibers & fluffy lint wisps across every tuft
         p.style = Paint.Style.STROKE
         p.strokeCap = Paint.Cap.ROUND
-        for (i in 0 until 2800) {
+        for (i in 0 until 3800) {
             val x = rng.nextFloat() * sf
             val y = rng.nextFloat() * woolH
             val ang = rng.nextFloat() * 6.2831853f
-            val len = 6f + rng.nextFloat() * 12f
-            p.color = if (rng.nextFloat() > 0.35f) Color.argb(72, 248, 244, 232) else Color.argb(54, 152, 140, 118)
-            p.strokeWidth = 0.75f + rng.nextFloat() * 0.65f
+            val len = 5f + rng.nextFloat() * 11f
+            p.color = if (rng.nextFloat() > 0.34f) Color.argb(92, 252, 248, 236) else Color.argb(72, 128, 114, 92)
+            p.strokeWidth = 0.85f + rng.nextFloat() * 0.75f
             c.drawLine(x, y, x + cos(ang) * len, y + sin(ang) * len, p)
         }
         c.restore()
@@ -865,8 +865,8 @@ internal object PasturePbrTextures {
                     val r2 = dx * dx + dy * dy
                     if (r2 < 1f) {
                         val dome = sqrt(1f - r2)
-                        heightField[row + px] = 0.56f + dome * 0.36f
-                        roughField[row + px] = 0.12f
+                        heightB[row + px] = ((0.56f + dome * 0.36f) * 255f).toInt().coerceIn(0, 255).toByte()
+                        roughB[row + px] = 31.toByte()
                     }
                 }
             }
@@ -895,8 +895,8 @@ internal object PasturePbrTextures {
         for (py in 620 until s) {
             val row = py * s
             for (px in 0 until 566) {
-                if (roughField[row + px] > 0.30f) {
-                    roughField[row + px] = if (py < 700) 0.85f else 0.66f
+                if ((roughB[row + px].toInt() and 0xFF) > 76) {
+                    roughB[row + px] = (if (py < 700) 224 else 168).toByte()
                 }
             }
         }
@@ -930,7 +930,7 @@ internal object PasturePbrTextures {
         }
         for (py in 620 until 822) {
             val row = py * s
-            for (px in 572 until s) roughField[row + px] = 0.72f
+            for (px in 572 until s) roughB[row + px] = 184.toByte()
         }
         c.restore()
 
@@ -977,17 +977,18 @@ internal object PasturePbrTextures {
         for (py in 824 until s) {
             val row = py * s
             val isHoof = py >= 962
-            val rVal = if (isHoof) 0.34f else 0.72f
+            val rByte = (if (isHoof) 86 else 184).toByte()
+            val hByte = ((0.52f + sin(py * 0.7f) * 0.06f) * 255f).toInt().coerceIn(0, 255).toByte()
             for (px in 572 until s) {
-                roughField[row + px] = rVal
-                if (isHoof) heightField[row + px] = 0.52f + sin(py * 0.7f) * 0.06f
+                roughB[row + px] = rByte
+                if (isHoof) heightB[row + px] = hByte
             }
         }
         c.restore()
 
-        // Build smooth Sobel PBR Bump+Roughness Bitmap (RG = tangent normal XY, B = roughness)
+        // Build crisp high-relief Sobel PBR Bump+Roughness Bitmap (RG = tangent normal XY, B = roughness)
         val brPixels = IntArray(s * s)
-        val bumpScale = 5.4f
+        val inv255 = 1f / 255f
         for (y in 0 until s) {
             val ym = max(0, y - 1)
             val yp = min(s - 1, y + 1)
@@ -995,22 +996,23 @@ internal object PasturePbrTextures {
             val row0 = y * s
             val rowP = yp * s
             val wrapX = y < woolH
+            val bumpScale = (if (wrapX) 7.8f else 5.2f) * inv255
             for (x in 0 until s) {
                 val xm = if (wrapX) (x - 1 + s) % s else max(0, x - 1)
                 val xp = if (wrapX) (x + 1) % s else min(s - 1, x + 1)
                 val gx = (
-                    (heightField[rowM + xp] + 2f * heightField[row0 + xp] + heightField[rowP + xp]) -
-                        (heightField[rowM + xm] + 2f * heightField[row0 + xm] + heightField[rowP + xm])
+                    ((heightB[rowM + xp].toInt() and 0xFF) + 2 * (heightB[row0 + xp].toInt() and 0xFF) + (heightB[rowP + xp].toInt() and 0xFF)) -
+                        ((heightB[rowM + xm].toInt() and 0xFF) + 2 * (heightB[row0 + xm].toInt() and 0xFF) + (heightB[rowP + xm].toInt() and 0xFF))
                     ) * bumpScale
                 val gy = (
-                    (heightField[rowP + xm] + 2f * heightField[rowP + x] + heightField[rowP + xp]) -
-                        (heightField[rowM + xm] + 2f * heightField[rowM + x] + heightField[rowM + xp])
+                    ((heightB[rowP + xm].toInt() and 0xFF) + 2 * (heightB[rowP + x].toInt() and 0xFF) + (heightB[rowP + xp].toInt() and 0xFF)) -
+                        ((heightB[rowM + xm].toInt() and 0xFF) + 2 * (heightB[rowM + x].toInt() and 0xFF) + (heightB[rowM + xp].toInt() and 0xFF))
                     ) * bumpScale
                 val nx = (-gx).coerceIn(-1f, 1f)
                 val ny = (-gy).coerceIn(-1f, 1f)
                 val r = ((nx * 0.5f + 0.5f) * 255f).toInt().coerceIn(0, 255)
                 val g = ((ny * 0.5f + 0.5f) * 255f).toInt().coerceIn(0, 255)
-                val b = (roughField[row0 + x] * 255f).toInt().coerceIn(20, 248)
+                val b = (roughB[row0 + x].toInt() and 0xFF).coerceIn(20, 248)
                 brPixels[row0 + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
             }
         }

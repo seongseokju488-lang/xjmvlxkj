@@ -1103,7 +1103,8 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, wagonTrimVertCount)
         }
 
-        // Pass 6: Articulated anatomical draft horses (coat tinted per horse, mode 6.0)
+        // Pass 6: Articulated anatomical carriage horses with glossy satin coat shading (uIsGround = -9.0, mode 6.0)
+        GLES20.glUniform1f(uIsGround, -9f)
         bindMainVboPointers(horseCoatVbo)
         for (k in 0 until count) {
             GLES20.glUniform3f(uActorTint, horR[k], horG[k], horB[k])
@@ -1113,8 +1114,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             GLES20.glUniform4f(uActorLook, hYaw[k], hTail[k], hNod[k], hWait[k])
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, horseCoatVertCount)
         }
+        GLES20.glUniform1f(uIsGround, 0f)
 
-        // Pass 7: Horse mane, sweeping tail, keratin hooves, leather collar/bridle & hinged wooden shafts (mode 6.0)
+        // Pass 7: Horse mane, sweeping tail, shod hooves, brass-fitted harness & curved shafts (mode 6.0)
         bindMaterial(timberDark)
         GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
         bindMainVboPointers(horseTackVbo)
@@ -1473,51 +1475,129 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                         float sway = sin(phi);
                         float strideC = cos(phi);
                         float bank = uActorLook.z;
-                        // Smooth C-infinity double-cosine human walking arc (zero sharp abs(sin) cusps)
-                        float gaitBounce = (0.5 - 0.5 * cos(phi * 2.0)) * 0.022 * walk;
-                        float hipShiftX = sway * 0.013 * walk;
-                        vec3 hip = vec3(0.0, 0.18, 0.0);
+                        // Authentic inverted-pendulum human gait: peak height at mid-stance, gentle dip at stride extension
+                        float gaitBounce = (0.5 + 0.5 * cos(phi * 2.0)) * 0.020 * walk;
+                        // Natural lateral weight transfer onto the stance foot
+                        float hipShiftX = -strideC * 0.011 * walk;
+                        vec3 hip = vec3(0.0, 0.32, 0.0);
 
                         if (uActorAnim.w < 1.5) {
-                            // Villager tailored coat & shoulder cape
-                            float hT = clamp((lp.y - 0.14) / 0.46, 0.0, 1.0);
-                            float hemMask = clamp((0.36 - lp.y) / 0.22, 0.0, 1.0);
-                            float sideBias = clamp(lp.x / 0.15, -1.0, 1.0);
-                            lp.z += sideBias * sway * 0.032 * walk * hemMask;
-                            lp.x += sideBias * abs(sway) * 0.008 * walk * hemMask;
+                            // Villager tailored wool coat + articulated left/right swinging sleeves
+                            float armMask = (aUv.y < 0.33)
+                                ? (smoothstep(0.576, 0.525, lp.y) * smoothstep(0.084, 0.104, abs(lp.x)))
+                                : 0.0;
 
-                            float chDy = (lp.y - 0.48) / 0.11;
-                            float chestMask = exp(-chDy * chDy);
-                            lp.xz *= (1.0 + breathW * 0.018 * chestMask);
+                            if (armMask > 0.001) {
+                                float armSide = (lp.x >= 0.0) ? 1.0 : -1.0;
+                                // Exact counter-phase arm swing (left arm forward when right leg swings forward)
+                                float armPhi = phi + ((armSide > 0.0) ? 3.14159265 : 0.0);
+                                vec3 elbowPiv = vec3(armSide * 0.142, 0.415, 0.002);
+                                float ebW = smoothstep(0.418, 0.392, lp.y);
+                                // Natural forward elbow bend (negative rotX swings forearm forward toward +Z)
+                                float elbowFlex = -(0.06 + (0.14 + max(0.0, sin(armPhi)) * 0.44 + max(0.0, cos(armPhi)) * 0.08) * walk);
+                                if (ebW > 0.001) {
+                                    vec3 eRel = rotX(lp - elbowPiv, elbowFlex * ebW * armMask);
+                                    ln = rotX(ln, elbowFlex * ebW * armMask);
+                                    lp = elbowPiv + eRel;
+                                }
+                                vec3 shPiv = vec3(armSide * 0.132, 0.548, 0.0);
+                                float shSwing = -sin(armPhi) * 0.46 * walk * armMask;
+                                float shOut = armSide * (0.042 * walk + 0.018) * armMask;
+                                vec3 sRel = lp - shPiv;
+                                sRel = rotZ(sRel, shOut); ln = rotZ(ln, shOut);
+                                sRel = rotX(sRel, shSwing); ln = rotX(ln, shSwing);
+                                lp = shPiv + sRel;
+                            } else {
+                                // Coat skirt stride billowing & subtle chest breathing
+                                float hemMask = clamp((0.36 - lp.y) / 0.16, 0.0, 1.0);
+                                float sideBias = clamp(lp.x / 0.14, -1.0, 1.0);
+                                lp.z += sideBias * sway * 0.036 * walk * hemMask;
+                                lp.x += sideBias * abs(sway) * 0.009 * walk * hemMask;
 
-                            float torsoYaw = -sway * 0.14 * walk * smoothstep(0.12, 0.88, hT);
-                            float torsoPitch = (0.068 * walk + breathW * 0.011) * hT;
-                            float torsoRoll = (strideC * 0.040 * walk + bank * 0.16) * hT;
+                                float chDy = (lp.y - 0.49) / 0.10;
+                                float chestMask = exp(-chDy * chDy);
+                                lp.xz *= (1.0 + breathW * 0.017 * chestMask);
+                            }
+
+                            float hT = mix(clamp((lp.y - 0.21) / 0.37, 0.0, 1.0), 0.92, armMask);
+                            // True counter-rotation: shoulders twist opposite to hips/pelvis!
+                            float torsoYaw = sway * 0.15 * walk * smoothstep(0.10, 0.88, hT);
+                            float torsoPitch = (0.062 * walk + breathW * 0.010) * hT;
+                            float torsoRoll = (strideC * 0.036 * walk + bank * 0.15) * hT;
 
                             vec3 rel = lp - hip;
                             rel = rotZ(rel, torsoRoll); ln = rotZ(ln, torsoRoll);
                             rel = rotX(rel, torsoPitch); ln = rotX(ln, torsoPitch);
                             rel = rotY(rel, torsoYaw); ln = rotY(ln, torsoYaw);
                             lp = hip + rel + vec3(hipShiftX, gaitBounce + breathW * 0.004 * hT, 0.0);
-                        } else if (lp.y < 0.45) {
-                            // Villager alternating left/right striding legs & leather boots
+                        } else if (lp.y < 0.50 && abs(lp.x) > 0.108) {
+                            // Sculpted 3D human left & right hands (100% rigid-locked to swinging coat cuffs!)
+                            float armSide = (lp.x >= 0.0) ? 1.0 : -1.0;
+                            float armPhi = phi + ((armSide > 0.0) ? 3.14159265 : 0.0);
+                            vec3 elbowPiv = vec3(armSide * 0.142, 0.415, 0.002);
+                            float elbowFlex = -(0.06 + (0.14 + max(0.0, sin(armPhi)) * 0.44 + max(0.0, cos(armPhi)) * 0.08) * walk);
+                            lp = elbowPiv + rotX(lp - elbowPiv, elbowFlex);
+                            ln = rotX(ln, elbowFlex);
+
+                            vec3 shPiv = vec3(armSide * 0.132, 0.548, 0.0);
+                            float shSwing = -sin(armPhi) * 0.46 * walk;
+                            float shOut = armSide * (0.042 * walk + 0.018);
+                            vec3 sRel = lp - shPiv;
+                            sRel = rotZ(sRel, shOut); ln = rotZ(ln, shOut);
+                            sRel = rotX(sRel, shSwing); ln = rotX(ln, shSwing);
+                            lp = shPiv + sRel;
+
+                            float hT = 0.92;
+                            float torsoYaw = sway * 0.15 * walk;
+                            float torsoPitch = (0.062 * walk + breathW * 0.010) * hT;
+                            float torsoRoll = (strideC * 0.036 * walk + bank * 0.15) * hT;
+
+                            vec3 rel = lp - hip;
+                            rel = rotZ(rel, torsoRoll); ln = rotZ(ln, torsoRoll);
+                            rel = rotX(rel, torsoPitch); ln = rotX(ln, torsoPitch);
+                            rel = rotY(rel, torsoYaw); ln = rotY(ln, torsoYaw);
+                            lp = hip + rel + vec3(hipShiftX, gaitBounce + breathW * 0.004 * hT, 0.0);
+                        } else if (lp.y < 0.50) {
+                            // True 2-joint anatomical human legs (hip + knee bend + heel-strike/toe-off ankle pitch!)
                             float legSide = (lp.x >= 0.0) ? 1.0 : -1.0;
                             float legPhi = phi + ((legSide > 0.0) ? 0.0 : 3.14159265);
-                            vec3 legPivot = vec3(legSide * 0.055, 0.21, 0.0);
-                            float legPitch = -sin(legPhi) * 0.56 * walk;
-                            float swingLift = max(0.0, cos(legPhi));
-                            float footClear = swingLift * swingLift * 0.036 * walk * clamp(1.0 - lp.y / 0.165, 0.0, 1.0);
+                            vec3 hipPiv = vec3(legSide * 0.056, 0.335, 0.0);
+                            vec3 kneePiv = vec3(legSide * 0.056, 0.195, 0.003);
+                            vec3 anklePiv = vec3(legSide * 0.056, 0.056, 0.004);
 
-                            vec3 rel = rotX(lp - legPivot, legPitch);
-                            ln = rotX(ln, legPitch);
-                            lp = legPivot + rel + vec3(hipShiftX * 0.35, footClear, 0.0);
+                            float swingPhase = max(0.0, cos(legPhi));
+                            float trailPhase = max(0.0, -sin(legPhi));
+                            // Forward hip swing & slight extra reach on swing-through
+                            float hipPitch = -sin(legPhi) * 0.50 * walk;
+                            // Smooth backward knee bend during swing-through & gentle push-off flex
+                            float kneeBend = (swingPhase * swingPhase * 0.68 + trailPhase * 0.22) * walk;
+                            // Realistic heel-strike toe-up (negative rotX) and push-off toe-down (positive rotX)
+                            float anklePitch = -sin(legPhi) * 0.22 * walk;
+
+                            float ankleW = smoothstep(0.068, 0.042, lp.y);
+                            if (ankleW > 0.001) {
+                                lp = anklePiv + rotX(lp - anklePiv, anklePitch * ankleW);
+                                ln = rotX(ln, anklePitch * ankleW);
+                            }
+                            float kneeW = smoothstep(0.215, 0.172, lp.y);
+                            if (kneeW > 0.001) {
+                                lp = kneePiv + rotX(lp - kneePiv, kneeBend * kneeW);
+                                ln = rotX(ln, kneeBend * kneeW);
+                            }
+
+                            float tTop = clamp(lp.y / 0.335, 0.0, 1.0);
+                            float footClear = swingPhase * swingPhase * 0.032 * walk * (1.0 - tTop);
+                            vec3 rel = rotX(lp - hipPiv, hipPitch);
+                            ln = rotX(ln, hipPitch);
+                            lp = hipPiv + rel + vec3(hipShiftX * (0.32 + 0.68 * tTop), gaitBounce * tTop + footClear, 0.0);
                             lp.y = max(lp.y, 0.0);
                         } else {
-                            // Villager human head & wool-felt hat: independent natural glances + seamless neck tracking
-                            vec3 neck = vec3(0.0, 0.60, 0.0);
-                            float hPitchEff = uActorLook.y - 0.035 * walk + cos(phi * 2.0) * 0.018 * walk;
-                            float hYawEff = uActorLook.x + sway * 0.045 * walk;
-                            float hRollEff = -uActorLook.x * 0.10;
+                            // Villager human neck, sculpted face, ears & curved wool hat: natural gaze + seamless collar join
+                            vec3 neck = vec3(0.0, 0.59, -0.002);
+                            float neckW = smoothstep(0.568, 0.635, lp.y);
+                            float hPitchEff = (uActorLook.y - 0.032 * walk + cos(phi * 2.0) * 0.015 * walk) * neckW;
+                            float hYawEff = (uActorLook.x - sway * 0.065 * walk) * neckW;
+                            float hRollEff = (-uActorLook.x * 0.10) * neckW;
 
                             vec3 hRel = lp - neck;
                             hRel = rotZ(hRel, hRollEff); ln = rotZ(ln, hRollEff);
@@ -1525,9 +1605,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                             hRel = rotY(hRel, hYawEff); ln = rotY(ln, hYawEff);
                             lp = neck + hRel;
 
-                            float torsoYaw = -sway * 0.14 * walk;
-                            float torsoPitch = 0.068 * walk + breathW * 0.011;
-                            float torsoRoll = strideC * 0.040 * walk + bank * 0.16;
+                            float torsoYaw = sway * 0.15 * walk;
+                            float torsoPitch = 0.062 * walk + breathW * 0.010;
+                            float torsoRoll = strideC * 0.036 * walk + bank * 0.15;
 
                             vec3 rel = lp - hip;
                             rel = rotZ(rel, torsoRoll); ln = rotZ(ln, torsoRoll);
@@ -1621,15 +1701,16 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                             lp = piv + rel;
                         }
                     } else if (uActorAnim.w < 5.5) {
-                        // Moving carriage sprung body, canvas canopy, lanterns & coachman (5.0): leaf-spring heave/pitch/roll
+                        // Moving carriage sprung body, canvas canopy, lanterns & seated coachman (5.0): leaf-spring heave/pitch/roll
                         float heave = uActorAnim.x;
                         float pitch = uActorAnim.y;
                         float roll = uActorAnim.z;
                         float coachHeadYaw = uActorLook.x;
-                        if (abs(coachHeadYaw) > 0.001 && lp.z > 0.62 && lp.y > 1.16 && abs(lp.x) < 0.20) {
-                            vec3 neck = vec3(0.0, 1.18, 0.78);
-                            vec3 hRel = rotY(lp - neck, coachHeadYaw);
-                            ln = rotY(ln, coachHeadYaw);
+                        if (abs(coachHeadYaw) > 0.001 && lp.z > 0.64 && lp.z < 0.96 && lp.y > 1.20 && abs(lp.x) < 0.16) {
+                            vec3 neck = vec3(0.0, 1.21, 0.78);
+                            float nw = smoothstep(1.20, 1.26, lp.y);
+                            vec3 hRel = rotY(lp - neck, coachHeadYaw * nw);
+                            ln = rotY(ln, coachHeadYaw * nw);
                             lp = neck + hRel;
                         }
                         float springMask = smoothstep(0.36, 0.48, lp.y);
@@ -1639,7 +1720,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                         sRel = rotX(sRel, pitch * springMask); ln = rotX(ln, pitch * springMask);
                         lp = spPiv + sRel + vec3(0.0, heave * springMask, 0.0);
                     } else {
-                        // Articulated European draft horse & hinged wooden shafts (6.0): diagonal trot, knee bend, head nod & tail swish
+                        // Articulated anatomical European carriage horse & curved wooden shafts (6.0): diagonal trot, knee/hock bend, head nod & tail swish
                         float phi = uActorAnim.x;
                         float trot = uActorAnim.y;
                         float breathW = sin(uActorAnim.z);
@@ -1648,51 +1729,53 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                         float headNod = uActorLook.z;
 
                         float bodyBounce = (0.5 - 0.5 * cos(phi * 2.0)) * 0.024 * trot;
-                        float bodyRoll = sin(phi) * 0.032 * trot;
+                        float bodyRoll = sin(phi) * 0.030 * trot;
                         vec3 torsoPiv = vec3(0.0, 0.70, 0.0);
 
-                        if (abs(lp.x) > 0.195 || lp.z < -0.62 || (lp.z < -0.48 && abs(lp.x) > 0.14)) {
-                            // Twin wooden shafts & singletree: rear hitch tip (z=-0.88) stays 100% locked onto carriage bolster
+                        if (abs(lp.x) > 0.195 || lp.z < -0.62 || (lp.z < -0.48 && abs(lp.x) > 0.145)) {
+                            // Twin curved ash shafts & singletree: rear hitch tip (z=-0.88) stays 100% locked onto carriage bolster
                             float tFront = clamp((lp.z + 0.88) / 1.18, 0.0, 1.0);
                             lp.y += bodyBounce * tFront * 0.75;
-                        } else if (lp.z < -0.45 && abs(lp.x) < 0.14) {
-                            // Sweeping horsetail with traveling wave & lively trot lift
-                            vec3 tailDock = vec3(0.0, 0.78, -0.47);
-                            float dropT = clamp((0.78 - lp.y) / 0.46, 0.0, 1.0);
-                            float tailSwish = (sin(tailPh - dropT * 1.4) * 0.22 + sin(tailPh * 1.73 - dropT * 2.1) * 0.09) * (0.45 + 0.55 * trot);
-                            float tailLift = 0.20 * trot + 0.06 * sin(phi * 2.0) * trot;
+                        } else if (lp.z < -0.46 && abs(lp.x) < 0.090) {
+                            // Cascading multi-lock horsetail with traveling wave & lively trot lift
+                            vec3 tailDock = vec3(0.0, 0.79, -0.47);
+                            float dropT = clamp((0.79 - lp.y) / 0.50, 0.0, 1.0);
+                            float tailSwish = (sin(tailPh - dropT * 1.45) * 0.22 + sin(tailPh * 1.73 - dropT * 2.1) * 0.09) * (0.45 + 0.55 * trot);
+                            float tailLift = 0.22 * trot + 0.06 * sin(phi * 2.0) * trot;
                             vec3 tRel = lp - tailDock;
                             tRel = rotX(tRel, -tailLift); ln = rotX(ln, -tailLift);
                             tRel = rotZ(tRel, tailSwish * (0.35 + 0.65 * dropT)); ln = rotZ(ln, tailSwish * (0.35 + 0.65 * dropT));
                             lp = tailDock + tRel + vec3(0.0, bodyBounce, 0.0);
-                        } else if (lp.y < 0.55 && lp.z > -0.48 && lp.z < 0.48) {
-                            // 4 articulated equine legs & hooves: diagonal trot + two-joint knee bend on forward swing
+                        } else if (lp.y < 0.57 && lp.z > -0.47 && lp.z < 0.46) {
+                            // 4 anatomical equine legs (sloped shoulder/hock + knee/hock flex + shod hooves)
                             float legSide = (lp.x >= 0.0) ? 1.0 : -1.0;
                             float legFront = (lp.z >= 0.0) ? 1.0 : -1.0;
-                            vec3 hipPiv = vec3(legSide * 0.105, 0.54, (legFront > 0.0) ? 0.30 : -0.32);
+                            vec3 hipPiv = vec3(legSide * 0.105, (legFront > 0.0) ? 0.56 : 0.58, (legFront > 0.0) ? 0.29 : -0.31);
                             float diagOff = ((legSide * legFront) > 0.0) ? 0.0 : 3.14159265;
                             float rearLag = (legFront < 0.0) ? 0.22 * (1.0 - trot * 0.65) : 0.0;
                             float legPhi = phi + diagOff + rearLag;
 
                             float swingAng = -sin(legPhi) * 0.48 * trot;
                             float liftPhase = max(0.0, cos(legPhi));
-                            if (lp.y < 0.29) {
-                                vec3 kneePiv = vec3(legSide * 0.105, 0.29, (legFront > 0.0) ? 0.30 : -0.32);
-                                float kneeBend = liftPhase * liftPhase * 0.68 * trot * ((legFront > 0.0) ? 1.0 : 0.72);
+                            float jointY = (legFront > 0.0) ? 0.285 : 0.310;
+                            float jointW = smoothstep(jointY + 0.025, jointY - 0.025, lp.y);
+                            if (jointW > 0.001) {
+                                vec3 kneePiv = vec3(legSide * 0.105, jointY, (legFront > 0.0) ? 0.312 : -0.390);
+                                float kneeBend = liftPhase * liftPhase * 0.70 * trot * ((legFront > 0.0) ? 1.0 : 0.64) * jointW;
                                 vec3 kRel = rotX(lp - kneePiv, kneeBend);
                                 ln = rotX(ln, kneeBend);
                                 lp = kneePiv + kRel;
                             }
-                            float tTop = clamp(lp.y / 0.54, 0.0, 1.0);
-                            float hoofClear = liftPhase * liftPhase * 0.055 * trot * (1.0 - tTop);
+                            float tTop = clamp(lp.y / 0.56, 0.0, 1.0);
+                            float hoofClear = liftPhase * liftPhase * 0.056 * trot * (1.0 - tTop);
                             vec3 lRel = rotX(lp - hipPiv, swingAng);
                             ln = rotX(ln, swingAng);
                             lp = hipPiv + lRel + vec3(0.0, bodyBounce * tTop + hoofClear, 0.0);
                             lp.y = max(lp.y, 0.0);
-                        } else if (lp.z > 0.35 && lp.y >= 0.54) {
-                            // Arched equine neck, mane, head, ears & bridle: stride-synced head nod & turn gaze
-                            vec3 neckBase = vec3(0.0, 0.72, 0.35);
-                            float neckW = smoothstep(0.35, 0.48, lp.z);
+                        } else if (lp.z > 0.33 && lp.y >= 0.57) {
+                            // S-curved equine neck, flowing mane, sculpted head, ears & bridle: stride-synced head nod & turn gaze
+                            vec3 neckBase = vec3(0.0, 0.74, 0.33);
+                            float neckW = smoothstep(0.33, 0.50, lp.z);
                             vec3 nRel = lp - neckBase;
                             nRel = rotX(nRel, headNod * neckW); ln = rotX(ln, headNod * neckW);
                             nRel = rotY(nRel, hYaw * neckW); ln = rotY(ln, hYaw * neckW);
@@ -1700,7 +1783,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                             lp = torsoPiv + rotZ(lp - torsoPiv, bodyRoll) + vec3(0.0, bodyBounce, 0.0);
                             ln = rotZ(ln, bodyRoll);
                         } else {
-                            // Muscular horse torso, leather draft collar & saddle girth with subtle breathing
+                            // Sculpted horse barrel, leather draft collar, breeching & saddle girth with subtle breathing
                             float ribZ = lp.z / 0.28;
                             float ribMask = exp(-ribZ * ribZ);
                             lp.x *= (1.0 + breathW * 0.018 * ribMask);
@@ -1852,20 +1935,32 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 float woolSheenMask = 0.0;
                 float grassSheenMask = 0.0;
 
-                // Photorealistic curly-fleece sheep (-8.0), 3D alpha-cutout tree leaf boughs (-7.0), human head (-5.0),
+                // Satin equine coat (-9.0), curly-fleece sheep (-8.0), 3D alpha-cutout tree leaf boughs (-7.0), human head (-5.0),
                 // human garment (-4.0), alpha-cutout crop/wheat/pasture grass curtains (-3.0), dirt road aprons (-2.0),
                 // dirt roads (-1.0), opaque standard materials (0.0), and village ground (> 0.5).
-                if (uIsGround < -7.5) {
+                if (uIsGround < -8.5) {
+                    // Glossy short-haired European carriage horse coat: sleek satin specular highlight + warm muscular rim sheen
                     vec3 tex = texture2D(uDiffuseTex, vUv).rgb;
                     vec3 br = texture2D(uBumpRoughTex, vUv).rgb;
                     albedo = (tex * tex) * vColor;
-                    float sDistT = smoothstep(14.0, 62.0, dist);
-                    bumpXY = (br.rg * 2.0 - 1.0) * uBumpStrength * mix(1.0, 0.28, sDistT);
-                    roughness = clamp(br.b, 0.10, 0.96);
+                    bumpXY = (br.rg * 2.0 - 1.0) * uBumpStrength * 0.26;
+                    roughness = 0.34;
+                    metalness = 0.04;
+                    woolSheenMask = 0.58;
+                    sssTint = vec3(1.16, 0.86, 0.62);
+                    fogScale = 0.0021 / (1.0 + max(uCamPos.y - 90.0, 0.0) * 0.0045);
+                } else if (uIsGround < -7.5) {
+                    vec3 tex = texture2D(uDiffuseTex, vUv).rgb;
+                    vec3 br = texture2D(uBumpRoughTex, vUv).rgb;
+                    albedo = (tex * tex) * vColor;
+                    // Preserve high-relief curly wool texture even at mid village zoom distances!
+                    float sDistT = smoothstep(26.0, 120.0, dist);
+                    bumpXY = (br.rg * 2.0 - 1.0) * uBumpStrength * mix(1.48, 0.56, sDistT);
+                    roughness = clamp(br.b, 0.12, 0.98);
                     if (vUv.y < 0.61) {
-                        // Curly lanolin sheep fleece: warm sunlit peach-fuzz wool sheen & gentle wrap!
-                        woolSheenMask = 1.0;
-                        sssTint = vec3(1.22, 1.14, 0.92);
+                        // Curly lanolin sheep fleece: pronounced velvety wool rim fuzz & warm sunlit crimp scatter!
+                        woolSheenMask = 1.75;
+                        sssTint = vec3(1.26, 1.18, 0.96);
                     } else {
                         // Dark Suffolk face/ears/hooves: preserve glossy eye catchlights & satin keratin hooves
                         sssTint = vec3(0.90, 0.68, 0.54);

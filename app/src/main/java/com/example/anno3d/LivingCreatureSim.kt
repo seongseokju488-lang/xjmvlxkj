@@ -237,7 +237,7 @@ class LivingCreatureSim {
 
             val initT = v.t.coerceIn(0.04f, 0.96f)
             val initDir = if (v.dir >= 0f) 1f else -1f
-            val baseSpeed = (v.speed * len).coerceIn(0.95f, 1.72f)
+            val baseSpeed = (v.speed * len).coerceIn(0.86f, 1.48f)
             val initPaused = nextF() < 0.14f
             val initHeading = atan2(segDx * initDir, segDz * initDir)
 
@@ -648,8 +648,8 @@ class LivingCreatureSim {
                 st.z += (clampedZ - st.z) * pull
             }
 
-            // Distance-integrated human stride phase (exact match to boot travel -> zero foot skating!)
-            st.gaitPhase += st.curSpeed * 4.55f * dt
+            // Distance-integrated human stride phase (exact match to 0.34m anatomical legs -> zero foot skating!)
+            st.gaitPhase += st.curSpeed * 5.35f * dt
             if (st.gaitPhase > TWO_PI) st.gaitPhase -= TWO_PI
 
             val targetWalkBlend = (st.curSpeed / 0.72f).coerceIn(0f, 1f)
