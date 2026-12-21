@@ -23,7 +23,9 @@ enum class CustomWorldMat {
     PALACE_LIMESTONE,
     PALACE_FACADE,
     PALACE_GOLD,
-    PALACE_MANSARD
+    PALACE_MANSARD,
+    PIG_MUD_GROUND,
+    PIG_SKIN
 }
 
 class WorldMatChunk(
@@ -549,16 +551,20 @@ object WorldSettlementBuilder {
             val rows: Int
             when {
                 abs(px) < 600f && abs(pz) < 600f -> {
-                    minX = -600f; minZ = -600f; cols = 72; rows = 72
-                    dx = 1200f / 72f; dz = 1200f / 72f
+                    minX = -600f; minZ = -600f; cols = 144; rows = 144
+                    dx = 1200f / 144f; dz = 1200f / 144f
                 }
-                abs(px) < 2400f && abs(pz) < 2400f -> {
-                    minX = -2400f; minZ = -2400f; cols = 96; rows = 96
-                    dx = 4800f / 96f; dz = 4800f / 96f
+                abs(px) < 1800f && abs(pz) < 1800f -> {
+                    minX = -1800f; minZ = -1800f; cols = 144; rows = 144
+                    dx = 3600f / 144f; dz = 3600f / 144f
+                }
+                abs(px) < 6600f && abs(pz) < 5400f -> {
+                    minX = -6600f; minZ = -5400f; cols = 176; rows = 144
+                    dx = 13200f / 176f; dz = 10800f / 144f
                 }
                 else -> {
-                    minX = -WorldGeography.HALF_W; minZ = -WorldGeography.HALF_D; cols = 144; rows = 124
-                    dx = (WorldGeography.HALF_W * 2f) / 144f; dz = (WorldGeography.HALF_D * 2f) / 124f
+                    minX = -WorldGeography.HALF_W; minZ = -WorldGeography.HALF_D; cols = 192; rows = 168
+                    dx = WorldGeography.WORLD_WIDTH / 192f; dz = WorldGeography.WORLD_DEPTH / 168f
                 }
             }
             val fx = ((px - minX) / dx).coerceIn(0f, cols - 0.0001f)
@@ -1928,45 +1934,45 @@ object WorldSettlementBuilder {
         // =========================================================================
         // 3. NORDHEIM (NW Cold Continent — Nordic Timber, Slate & Stone Fjord Towns)
         // =========================================================================
-        addHighway(-4626f, -2550f, 1f, 0f, -3884f, -3050f, -1f, 0f, 12.6f, 14.0f, maxStep = 22f)
-        addHighway(-3816f, -3050f, 1f, 0f, -3250f, -2406f, 0f, -1f, 14.0f, 12.2f, maxStep = 22f)
-        addAnnoSettlement(-3850f, -3050f, scale = 5.4f, houseCount = 14, style = RegionStyle.NORDIC, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = false, hasTower = true, skipWestSpoke = true, skipEastSpoke = true)
-        addAnnoSettlement(-4650f, -2550f, scale = 4.8f, houseCount = 10, style = RegionStyle.NORDIC, hasMarketHall = false, hasWarehouse = true, hasPasture = true, hasWheat = false, skipEastSpoke = true)
-        addAnnoSettlement(-3250f, -2380f, scale = 4.6f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = false, hasTower = true, skipNorthSpoke = true)
+        addHighway(-10524f, -6950f, 1f, 0f, -9584f, -7550f, -1f, 0f, 12.6f, 14.0f, maxStep = 28f)
+        addHighway(-9516f, -7550f, 1f, 0f, -8650f, -6876f, 0f, -1f, 14.0f, 12.2f, maxStep = 28f)
+        addAnnoSettlement(-9550f, -7550f, scale = 5.4f, houseCount = 14, style = RegionStyle.NORDIC, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = false, hasTower = true, skipWestSpoke = true, skipEastSpoke = true)
+        addAnnoSettlement(-10550f, -6950f, scale = 4.8f, houseCount = 10, style = RegionStyle.NORDIC, hasMarketHall = false, hasWarehouse = true, hasPasture = true, hasWheat = false, skipEastSpoke = true)
+        addAnnoSettlement(-8650f, -6850f, scale = 4.6f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = false, hasTower = true, skipNorthSpoke = true)
 
         // =========================================================================
         // 4. SOLARIS (NE Canyon & High Plateau — Terracotta Citadels & Sun Markets)
         // =========================================================================
-        addHighway(3240f, -2286f, 0f, -1f, 3885f, -2880f, -1f, 0f, 12.2f, 14.4f, maxStep = 22f)
-        addHighway(3955f, -2880f, 1f, 0f, 4580f, -3396f, 0f, 1f, 14.4f, 12.6f, maxStep = 22f)
-        addAnnoSettlement(3920f, -2880f, scale = 5.5f, houseCount = 14, style = RegionStyle.CANYON, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true, skipWestSpoke = true, skipEastSpoke = true)
-        addAnnoSettlement(4580f, -3420f, scale = 4.8f, houseCount = 10, style = RegionStyle.CANYON, hasMarketHall = false, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true, skipSouthSpoke = true)
-        addAnnoSettlement(3240f, -2260f, scale = 4.6f, houseCount = 10, style = RegionStyle.CANYON, hasMarketHall = true, hasWarehouse = false, hasPasture = true, hasWheat = true, skipNorthSpoke = true)
+        addHighway(8850f, -6476f, 0f, -1f, 9615f, -7150f, -1f, 0f, 12.2f, 14.4f, maxStep = 28f)
+        addHighway(9685f, -7150f, 1f, 0f, 10550f, -7726f, 0f, 1f, 14.4f, 12.6f, maxStep = 28f)
+        addAnnoSettlement(9650f, -7150f, scale = 5.5f, houseCount = 14, style = RegionStyle.CANYON, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true, skipWestSpoke = true, skipEastSpoke = true)
+        addAnnoSettlement(10550f, -7750f, scale = 4.8f, houseCount = 10, style = RegionStyle.CANYON, hasMarketHall = false, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true, skipSouthSpoke = true)
+        addAnnoSettlement(8850f, -6450f, scale = 4.6f, houseCount = 10, style = RegionStyle.CANYON, hasMarketHall = true, hasWarehouse = false, hasPasture = true, hasWheat = true, skipNorthSpoke = true)
 
         // =========================================================================
         // 5. SAHARANIA (SW Great Desert & Savanna — Copper-Domed Oasis Bazaar Cities)
         // =========================================================================
-        addHighway(-4246f, 2660f, 1f, 0f, -3260f, 3332f, 0f, -1f, 13.6f, 12.6f, maxStep = 22f)
-        addHighway(-3260f, 3388f, 0f, 1f, -3897f, 3960f, 1f, 0f, 12.6f, 12.2f, maxStep = 22f)
-        addHighway(-4280f, 2690f, 0f, 1f, -3920f, 3937f, 0f, -1f, 13.6f, 12.2f, maxStep = 22f)
-        addAnnoSettlement(-4280f, 2660f, scale = 5.2f, houseCount = 12, style = RegionStyle.OASIS, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true, skipEastSpoke = true, skipSouthSpoke = true)
-        addAnnoSettlement(-3260f, 3360f, scale = 4.8f, houseCount = 10, style = RegionStyle.OASIS, hasMarketHall = true, hasWarehouse = false, hasPasture = true, hasWheat = true, skipNorthSpoke = true, skipSouthSpoke = true)
-        addAnnoSettlement(-3920f, 3960f, scale = 4.6f, houseCount = 10, style = RegionStyle.TROPICAL, hasMarketHall = false, hasWarehouse = true, hasPasture = true, hasWheat = true, skipEastSpoke = true, skipNorthSpoke = true)
+        addHighway(-9916f, 6750f, 1f, 0f, -8750f, 7522f, 0f, -1f, 13.6f, 12.6f, maxStep = 28f)
+        addHighway(-8750f, 7578f, 0f, 1f, -9527f, 8250f, 1f, 0f, 12.6f, 12.2f, maxStep = 28f)
+        addHighway(-9950f, 6780f, 0f, 1f, -9550f, 8227f, 0f, -1f, 13.6f, 12.2f, maxStep = 28f)
+        addAnnoSettlement(-9950f, 6750f, scale = 5.2f, houseCount = 12, style = RegionStyle.OASIS, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true, skipEastSpoke = true, skipSouthSpoke = true)
+        addAnnoSettlement(-8750f, 7550f, scale = 4.8f, houseCount = 10, style = RegionStyle.OASIS, hasMarketHall = true, hasWarehouse = false, hasPasture = true, hasWheat = true, skipNorthSpoke = true, skipSouthSpoke = true)
+        addAnnoSettlement(-9550f, 8250f, scale = 4.6f, houseCount = 10, style = RegionStyle.TROPICAL, hasMarketHall = false, hasWarehouse = true, hasPasture = true, hasWheat = true, skipEastSpoke = true, skipNorthSpoke = true)
 
         // =========================================================================
         // 6. VERDANTIA (SE Rainforest & Wetlands — River Delta Ports & Plantations)
         // =========================================================================
-        addHighway(3209f, 2180f, 1f, 0f, 3820f, 2688f, 0f, -1f, 12.2f, 14.0f, maxStep = 22f)
-        addHighway(3855f, 2720f, 1f, 0f, 4520f, 3356f, 0f, -1f, 14.0f, 12.6f, maxStep = 22f)
-        addAnnoSettlement(3820f, 2720f, scale = 5.4f, houseCount = 14, style = RegionStyle.TROPICAL, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true, skipNorthSpoke = true, skipEastSpoke = true)
-        addAnnoSettlement(4520f, 3380f, scale = 4.8f, houseCount = 10, style = RegionStyle.TROPICAL, hasMarketHall = false, hasWarehouse = true, hasPasture = true, hasWheat = true, skipNorthSpoke = true)
-        addAnnoSettlement(3180f, 2180f, scale = 4.6f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true, skipEastSpoke = true)
+        addHighway(8779f, 6350f, 1f, 0f, 9550f, 7018f, 0f, -1f, 12.2f, 14.0f, maxStep = 28f)
+        addHighway(9585f, 7050f, 1f, 0f, 10450f, 7726f, 0f, -1f, 14.0f, 12.6f, maxStep = 28f)
+        addAnnoSettlement(9550f, 7050f, scale = 5.4f, houseCount = 14, style = RegionStyle.TROPICAL, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true, skipNorthSpoke = true, skipEastSpoke = true)
+        addAnnoSettlement(10450f, 7750f, scale = 4.8f, houseCount = 10, style = RegionStyle.TROPICAL, hasMarketHall = false, hasWarehouse = true, hasPasture = true, hasWheat = true, skipNorthSpoke = true)
+        addAnnoSettlement(8750f, 6350f, scale = 4.6f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true, skipEastSpoke = true)
 
         // =========================================================================
         // 7. ISLANDS: PELAGIA CORAL HARBOR & IGNIS VOLCANIC FORTRESS
         // =========================================================================
-        addAnnoSettlement(2480f, 740f, scale = 4.4f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = false, hasTower = true)
-        addAnnoSettlement(-2180f, 440f, scale = 4.2f, houseCount = 8, style = RegionStyle.VOLCANIC, hasMarketHall = false, hasWarehouse = true, hasPasture = false, hasWheat = false, hasTower = true)
+        addAnnoSettlement(7820f, 1400f, scale = 4.4f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = false, hasTower = true)
+        addAnnoSettlement(-7280f, 840f, scale = 4.2f, houseCount = 8, style = RegionStyle.VOLCANIC, hasMarketHall = false, hasWarehouse = true, hasPasture = false, hasWheat = false, hasTower = true)
 
         return b.build()
     }

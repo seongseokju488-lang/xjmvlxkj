@@ -80,11 +80,20 @@ internal class WorldForestBuilder {
         gx = x; gy = y; gz = z
         gCos = cos(rotY); gSin = sin(rotY)
         gScale = scale
-        // Fine spatial grid in borderlands (260u cells) for tight close-up frustum culling,
-        // coarser 1800u grid on distant continents to keep draw-call count minimal.
-        val cellSize = if (abs(x) < 620f && abs(z) < 620f) 260f else 1800f
-        curCellX = floor(x / cellSize).toInt() + (if (cellSize > 500f) 10000 else 0)
-        curCellZ = floor(z / cellSize).toInt() + (if (cellSize > 500f) 10000 else 0)
+        // Fine spatial grid in borderlands (260u cells) & expanded Aurelia continent (520u cells)
+        // for tight close-up frustum culling, coarser 1800u grid on distant continents.
+        val cellSize = when {
+            abs(x) < 620f && abs(z) < 620f -> 260f
+            abs(x) < 6400f && abs(z) < 5200f -> 520f
+            else -> 1800f
+        }
+        val tierTag = when {
+            cellSize < 300f -> 0
+            cellSize < 800f -> 5000
+            else -> 10000
+        }
+        curCellX = floor(x / cellSize).toInt() + tierTag
+        curCellZ = floor(z / cellSize).toInt() + tierTag
     }
 
     private fun wx(lx: Float, lz: Float) = gx + (lx * gCos + lz * gSin) * gScale

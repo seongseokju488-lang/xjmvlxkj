@@ -5,9 +5,12 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.opengl.GLES20
 import android.opengl.GLUtils
 import com.example.R
@@ -37,7 +40,11 @@ data class WorldPbrBitmaps(
     val palaceGoldDiff: Bitmap,
     val palaceGoldBr: Bitmap,
     val palaceMansardDiff: Bitmap,
-    val palaceMansardBr: Bitmap
+    val palaceMansardBr: Bitmap,
+    val pigMudGroundDiff: Bitmap,
+    val pigMudGroundBr: Bitmap,
+    val pigSkinDiff: Bitmap,
+    val pigSkinBr: Bitmap
 )
 
 data class WorldPbrGl(
@@ -53,7 +60,9 @@ data class WorldPbrGl(
     val palaceLimestoneMat: MaterialGl,
     val palaceFacadeMat: MaterialGl,
     val palaceGoldMat: MaterialGl,
-    val palaceMansardMat: MaterialGl
+    val palaceMansardMat: MaterialGl,
+    val pigMudGroundMat: MaterialGl,
+    val pigSkinMat: MaterialGl
 )
 
 /**
@@ -93,19 +102,27 @@ object WorldPbrTextures {
             })
             val pLimeF = pool.submit(Callable {
                 val d = drawPalaceLimestoneTile512()
-                d to deriveSobelBumpRough(d, baseRough = 0.62f, bumpScale = 2.8f)
+                d to deriveSobelBumpRough(d, baseRough = 0.78f, bumpScale = 3.2f)
             })
             val pFacF = pool.submit(Callable {
                 val d = drawPalaceFacadeTile512()
-                d to deriveSobelBumpRough(d, baseRough = 0.56f, bumpScale = 3.6f)
+                d to deriveSobelBumpRough(d, baseRough = 0.74f, bumpScale = 3.5f)
             })
             val pGoldF = pool.submit(Callable {
                 val d = drawPalaceGoldTile512()
-                d to deriveSobelBumpRough(d, baseRough = 0.24f, bumpScale = 2.4f)
+                d to deriveSobelBumpRough(d, baseRough = 0.30f, bumpScale = 2.4f)
             })
             val pMansF = pool.submit(Callable {
                 val d = drawPalaceMansardTile512()
-                d to deriveSobelBumpRough(d, baseRough = 0.46f, bumpScale = 3.5f)
+                d to deriveSobelBumpRough(d, baseRough = 0.66f, bumpScale = 3.6f)
+            })
+            val pigMudF = pool.submit(Callable {
+                val d = drawPigMudGroundTile512()
+                d to deriveSobelBumpRough(d, baseRough = 0.44f, bumpScale = 4.4f)
+            })
+            val pigSkinF = pool.submit(Callable {
+                val d = drawPigSkinTile512()
+                d to deriveSobelBumpRough(d, baseRough = 0.60f, bumpScale = 2.2f)
             })
             val (grassDiff, grassBr) = grassF.get()
             val (rockDiff, rockBr) = rockF.get()
@@ -116,6 +133,8 @@ object WorldPbrTextures {
             val (pFacDiff, pFacBr) = pFacF.get()
             val (pGoldDiff, pGoldBr) = pGoldF.get()
             val (pMansDiff, pMansBr) = pMansF.get()
+            val (pigMudDiff, pigMudBr) = pigMudF.get()
+            val (pigSkinDiff, pigSkinBr) = pigSkinF.get()
             WorldPbrBitmaps(
                 grassDiff = grassDiff,
                 grassBr = grassBr,
@@ -134,7 +153,11 @@ object WorldPbrTextures {
                 palaceGoldDiff = pGoldDiff,
                 palaceGoldBr = pGoldBr,
                 palaceMansardDiff = pMansDiff,
-                palaceMansardBr = pMansBr
+                palaceMansardBr = pMansBr,
+                pigMudGroundDiff = pigMudDiff,
+                pigMudGroundBr = pigMudBr,
+                pigSkinDiff = pigSkinDiff,
+                pigSkinBr = pigSkinBr
             )
         } finally {
             pool.shutdownNow()
@@ -193,6 +216,22 @@ object WorldPbrTextures {
                 bumpStrength = 0.46f,
                 metalness = 0.14f,
                 translucency = 0f
+            ),
+            pigMudGroundMat = MaterialGl(
+                diffuseTex = uploadSeamlessTexture(bmps.pigMudGroundDiff, maxAniso),
+                bumpRoughTex = uploadSeamlessTexture(bmps.pigMudGroundBr, maxAniso),
+                roughnessBase = 0.42f,
+                bumpStrength = 0.56f,
+                metalness = 0.04f,
+                translucency = 0f
+            ),
+            pigSkinMat = MaterialGl(
+                diffuseTex = uploadSeamlessTexture(bmps.pigSkinDiff, maxAniso),
+                bumpRoughTex = uploadSeamlessTexture(bmps.pigSkinBr, maxAniso),
+                roughnessBase = 0.58f,
+                bumpStrength = 0.24f,
+                metalness = 0.01f,
+                translucency = 0.12f
             )
         )
         bmps.grassDiff.recycle()
@@ -213,6 +252,10 @@ object WorldPbrTextures {
         bmps.palaceGoldBr.recycle()
         bmps.palaceMansardDiff.recycle()
         bmps.palaceMansardBr.recycle()
+        bmps.pigMudGroundDiff.recycle()
+        bmps.pigMudGroundBr.recycle()
+        bmps.pigSkinDiff.recycle()
+        bmps.pigSkinBr.recycle()
         return gl
     }
 
@@ -1122,18 +1165,19 @@ object WorldPbrTextures {
     }
 
     // =========================================================================
-    // ROYAL PALACE ULTRA-PRECISION 512x512 BAROQUE PBR TEXTURES
+    // ANNO 1800 OLD WORLD IMPERIAL PALACE 512x512 ULTRA-PRECISION PBR TEXTURES
+    // Calibrated 1:1 to the locked Anno 1800 village palette (STONE_LIGHT, WALL_CREAM, ROOF_SLATE, ROOF_COPPER)
     // =========================================================================
 
-    /** Warm honey-ivory French Baroque ashlar limestone with subtle travertine veining & bevels. */
+    /** Weathered Northern European dressed ashlar limestone matching the locked Anno 1800 village stonework. */
     private fun drawPalaceLimestoneTile512(): Bitmap {
         val sz = 512
         val bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        canvas.drawColor(Color.rgb(228, 218, 196))
+        canvas.drawColor(Color.rgb(176, 168, 152))
 
-        val rng = FastRng(71019)
+        val rng = FastRng(18043)
         val rows = 8
         val cols = 4
         val rowH = sz.toFloat() / rows
@@ -1144,34 +1188,35 @@ object WorldPbrTextures {
             val xShift = if (r % 2 == 1) colW * 0.5f else 0f
             for (c in -1..cols) {
                 val x0 = c * colW + xShift
-                val tone = (rng.nextFloat() - 0.5f) * 16f
-                val warm = (rng.nextFloat() - 0.5f) * 8f
-                val cr = (229 + tone + warm).toInt().coerceIn(202, 246)
-                val cg = (219 + tone + warm * 0.5f).toInt().coerceIn(192, 238)
-                val cb = (195 + tone - warm * 0.3f).toInt().coerceIn(168, 218)
+                val tone = (rng.nextFloat() - 0.5f) * 26f
+                val warm = (rng.nextFloat() - 0.5f) * 10f
+                val cr = (182 + tone + warm * 0.4f).toInt().coerceIn(142, 212)
+                val cg = (174 + tone).toInt().coerceIn(136, 204)
+                val cb = (158 + tone - warm * 0.4f).toInt().coerceIn(122, 188)
 
                 paint.style = Paint.Style.FILL
                 paint.color = Color.rgb(cr, cg, cb)
                 canvas.drawRect(x0 + 2f, y0 + 2f, x0 + colW - 2f, y0 + rowH - 2f, paint)
 
-                // Subtle horizontal travertine sedimentary mineral striations inside each ashlar block
-                paint.strokeWidth = 1.6f
-                for (s in 0 until 3) {
-                    val sy = y0 + 8f + rng.nextFloat() * (rowH - 16f)
-                    paint.color = Color.argb(24, 174, 158, 130)
-                    canvas.drawLine(x0 + 4f, sy, x0 + colW - 4f, sy + (rng.nextFloat() - 0.5f) * 3f, paint)
+                // Aged limestone mineral mottling & subtle Northern European rain patina
+                for (m in 0 until 6) {
+                    val mx = x0 + 8f + rng.nextFloat() * (colW - 16f)
+                    val my = y0 + 8f + rng.nextFloat() * (rowH - 16f)
+                    val rad = 5f + rng.nextFloat() * 14f
+                    paint.color = if (m % 2 == 0) Color.argb(26, 118, 112, 98) else Color.argb(28, 224, 218, 204)
+                    canvas.drawCircle(mx, my, rad, paint)
                 }
 
-                // Crisp top/left chiselled sunlit bevel highlight
+                // Subtle chisel-dressed top/left bevel highlight
                 paint.style = Paint.Style.STROKE
-                paint.strokeWidth = 2.0f
-                paint.color = Color.argb(120, 248, 242, 228)
+                paint.strokeWidth = 1.8f
+                paint.color = Color.argb(72, 232, 226, 212)
                 canvas.drawLine(x0 + 2.5f, y0 + 2.5f, x0 + colW - 2.5f, y0 + 2.5f, paint)
                 canvas.drawLine(x0 + 2.5f, y0 + 2.5f, x0 + 2.5f, y0 + rowH - 2.5f, paint)
 
-                // Soft recessed mortar joint shadow
+                // Crisp weathered mortar joints matching AnnoVillageTextures STONE_LIGHT
                 paint.strokeWidth = 2.4f
-                paint.color = Color.rgb(168, 156, 135)
+                paint.color = Color.rgb(104, 98, 88)
                 canvas.drawLine(x0, y0 + rowH - 1f, x0 + colW, y0 + rowH - 1f, paint)
                 canvas.drawLine(x0 + colW - 1f, y0, x0 + colW - 1f, y0 + rowH, paint)
             }
@@ -1180,188 +1225,248 @@ object WorldPbrTextures {
     }
 
     /**
-     * Baroque Palace Elevation Facade (2 tall arched French windows per 512x512 tile):
-     * ivory limestone piers, carved entablature frieze, sculpted archivolts & keystones,
-     * dark-iron mullioned glass with warm palace chandelier glow & gilded balustrade aprons.
+     * Authentic Anno 1800 Old World Imperial Palace Facade:
+     * - Matches locked village WALL_CREAM weathered lime-stucco & dressed ashlar corner quoins/plinth
+     * - Molded stone cornice, mid-story stringcourse & vertical fluted pilasters
+     * - Tall 19th-century arched & pedimented Victorian multi-pane sash windows (matching village glass
+     *   & cream muntin bars, elevated with stone keystones, dark iron Juliet balconies & subtle chandelier warmth)
      */
     private fun drawPalaceFacadeTile512(): Bitmap {
         val sz = 512
         val bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        canvas.drawColor(Color.rgb(232, 222, 198))
+        val rng = FastRng(18077)
 
-        // Fine rusticated ashlar horizontal stone courses across the piers
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 2f
-        for (i in 1 until 10) {
-            val y = i * (sz / 10f)
-            paint.color = Color.argb(72, 174, 162, 140)
-            canvas.drawLine(0f, y, sz.toFloat(), y, paint)
-            paint.color = Color.argb(65, 250, 244, 232)
-            canvas.drawLine(0f, y + 2f, sz.toFloat(), y + 2f, paint)
+        // Exact warm weathered cream plaster base matching AnnoVillageTextures WALL_CREAM rgb(186, 176, 158)
+        canvas.drawColor(Color.rgb(190, 180, 162))
+
+        // Aged lime-stucco mottling & soft rain patina (identical painterly feel to locked village walls)
+        for (i in 0 until 480) {
+            val d = ((rng.nextFloat() - 0.5f) * 26f).toInt()
+            paint.color = Color.argb(42, (190 + d).coerceIn(0, 255), (180 + d).coerceIn(0, 255), (162 + d).coerceIn(0, 255))
+            canvas.drawCircle(rng.nextFloat() * sz, rng.nextFloat() * sz, 5f + rng.nextFloat() * 22f, paint)
         }
 
-        // Top classical entablature cornice & carved gilded frieze band
+        // 1. DRESSED ASHLAR STONE FOUNDATION DADO (bottom 19%, matching village plinths)
         paint.style = Paint.Style.FILL
-        paint.color = Color.rgb(242, 234, 214)
-        canvas.drawRect(0f, 0f, sz.toFloat(), 32f, paint)
-        paint.color = Color.rgb(186, 172, 146)
-        canvas.drawRect(0f, 32f, sz.toFloat(), 44f, paint)
-        paint.color = Color.rgb(218, 182, 86)
-        canvas.drawRect(0f, 44f, sz.toFloat(), 54f, paint)
-        paint.color = Color.rgb(164, 150, 126)
-        canvas.drawRect(0f, 54f, sz.toFloat(), 60f, paint)
+        paint.color = Color.rgb(102, 96, 86)
+        canvas.drawRect(0f, 416f, sz.toFloat(), 512f, paint)
+        for (row in 0 until 4) {
+            val y = 418f + row * 23.5f
+            val off = (row % 2) * 34f
+            for (col in -1 until 9) {
+                val x = col * 68f + off
+                val v = 132 + rng.nextInt(26)
+                paint.color = Color.rgb(v, (v * 0.96f).toInt(), (v * 0.89f).toInt())
+                canvas.drawRect(x + 2f, y + 2f, x + 66f, y + 21.5f, paint)
+                paint.color = Color.argb(38, 236, 230, 218)
+                canvas.drawRect(x + 2f, y + 2f, x + 66f, y + 4.5f, paint)
+            }
+        }
+        // Dressed stone plinth cap & drop shadow
+        paint.color = Color.rgb(164, 156, 142)
+        canvas.drawRect(0f, 408f, sz.toFloat(), 418f, paint)
+        paint.color = Color.argb(80, 24, 20, 16)
+        canvas.drawRect(0f, 418f, sz.toFloat(), 425f, paint)
 
-        // Bottom classical string-course & rusticated plinth band
-        paint.color = Color.rgb(206, 194, 170)
-        canvas.drawRect(0f, 466f, sz.toFloat(), 512f, paint)
-        paint.color = Color.rgb(244, 236, 218)
-        canvas.drawRect(0f, 456f, sz.toFloat(), 468f, paint)
-        paint.color = Color.rgb(162, 148, 125)
-        canvas.drawRect(0f, 468f, sz.toFloat(), 474f, paint)
+        // 2. TOP DRESSED-STONE CORNICE WITH DENTIL BLOCKS & MID-STORY STRINGCOURSE
+        paint.color = Color.rgb(156, 148, 134)
+        canvas.drawRect(0f, 0f, sz.toFloat(), 24f, paint)
+        paint.color = Color.rgb(206, 198, 182)
+        canvas.drawRect(0f, 2f, sz.toFloat(), 10f, paint)
+        // Carved stone dentil molding blocks under upper cornice
+        for (dx in 6 until sz step 22) {
+            paint.color = Color.rgb(198, 190, 174)
+            canvas.drawRect(dx.toFloat(), 24f, dx + 12f, 36f, paint)
+            paint.color = Color.argb(72, 28, 24, 18)
+            canvas.drawRect(dx.toFloat(), 36f, dx + 12f, 42f, paint)
+        }
+        paint.color = Color.argb(66, 22, 18, 14)
+        canvas.drawRect(0f, 24f, sz.toFloat(), 32f, paint)
 
-        // Vertical fluted pilaster strips separating the 2 bays
-        for (px in floatArrayOf(0f, 240f, 496f)) {
-            val pw = if (px == 240f) 32f else 16f
-            paint.style = Paint.Style.FILL
-            paint.color = Color.rgb(239, 230, 210)
-            canvas.drawRect(px, 60f, px + pw, 456f, paint)
-            paint.color = Color.rgb(184, 170, 146)
-            canvas.drawRect(px, 60f, px + 3f, 456f, paint)
-            canvas.drawRect(px + pw - 3f, 60f, px + pw, 456f, paint)
+        // Mid-story stone stringcourse belt (separating piano nobile & upper floor)
+        paint.color = Color.rgb(164, 156, 140)
+        canvas.drawRect(0f, 212f, sz.toFloat(), 226f, paint)
+        paint.color = Color.rgb(206, 198, 182)
+        canvas.drawRect(0f, 212f, sz.toFloat(), 216f, paint)
+        paint.color = Color.argb(72, 24, 20, 16)
+        canvas.drawRect(0f, 226f, sz.toFloat(), 234f, paint)
+
+        // 3. CLASSICAL DRESSED STONE PILASTERS / ALTERNATING CORNER QUOINS
+        val pilXs = floatArrayOf(0f, 170f, 342f, 512f)
+        for (px in pilXs) {
+            val isEdge = (px < 10f || px > 500f)
+            val pw = if (isEdge) 22f else 15f
+            paint.color = Color.rgb(168, 160, 145)
+            canvas.drawRect(px - pw, 36f, px + pw, 408f, paint)
+            paint.color = Color.rgb(202, 194, 178)
+            canvas.drawRect(px - pw * 0.6f, 42f, px + pw * 0.6f, 404f, paint)
+            // Subtle stone quoin bevels
+            paint.color = Color.argb(60, 86, 80, 70)
+            for (qy in 54 until 404 step 34) {
+                canvas.drawRect(px - pw, qy.toFloat(), px + pw, qy + 2f, paint)
+            }
         }
 
-        // Draw 2 grand arched Baroque French palace windows
-        for (bay in 0 until 2) {
-            val cx = if (bay == 0) 128f else 384f
-            val winW = 136f
-            val left = cx - winW * 0.5f
-            val right = cx + winW * 0.5f
-            val archTop = 86f
-            val springY = 154f
-            val sillY = 398f
+        // 4. 19TH-CENTURY ANNO 1800 GRAND PALACE SASH WINDOWS (3 bays x 2 stories)
+        // Top row: stately rectangular pedimented sash windows; Bottom piano-nobile row: tall arched French windows
+        val bayXs = floatArrayOf(85f, 256f, 427f)
+        for (bx in bayXs) {
+            // --- Upper-story pedimented sash window ---
+            val uW = 68f; val uH = 104f
+            val uX = bx - uW * 0.5f; val uY = 74f
+            // Dressed stone triangular pediment cap & projecting sill
+            val pedPath = Path().apply {
+                moveTo(uX - 14f, uY - 8f)
+                lineTo(bx, uY - 26f)
+                lineTo(uX + uW + 14f, uY - 8f)
+                close()
+            }
+            paint.color = Color.rgb(172, 164, 148)
+            canvas.drawPath(pedPath, paint)
+            paint.color = Color.rgb(212, 204, 188)
+            canvas.drawRect(uX - 12f, uY - 10f, uX + uW + 12f, uY - 3f, paint)
+            canvas.drawRect(uX - 10f, uY + uH + 2f, uX + uW + 10f, uY + uH + 12f, paint)
+            paint.color = Color.argb(85, 22, 18, 14)
+            canvas.drawRect(uX - 8f, uY + uH + 12f, uX + uW + 8f, uY + uH + 19f, paint)
 
-            // Outer sculpted limestone surround & arch molding
-            paint.style = Paint.Style.FILL
-            paint.color = Color.rgb(244, 237, 220)
-            canvas.drawRect(left - 14f, springY, right + 14f, sillY + 14f, paint)
-            canvas.drawOval(RectF(left - 14f, archTop - 14f, right + 14f, springY + (springY - archTop) + 14f), paint)
+            // Recessed dark oak casing + cream sash outer frame (exact village match!)
+            paint.color = Color.rgb(52, 42, 34)
+            canvas.drawRect(uX - 3f, uY - 3f, uX + uW + 3f, uY + uH + 3f, paint)
+            paint.color = Color.rgb(220, 214, 200)
+            canvas.drawRect(uX, uY, uX + uW, uY + uH, paint)
 
-            // Recessed shadow reveal around window frame
-            paint.color = Color.rgb(122, 112, 98)
-            canvas.drawRect(left - 5f, springY, right + 5f, sillY + 4f, paint)
-            canvas.drawOval(RectF(left - 5f, archTop - 5f, right + 5f, springY + (springY - archTop) + 5f), paint)
-
-            // Sunlit royal glass pane with deep slate-blue upper reflection & warm golden interior glow below
-            val glassGrad = android.graphics.LinearGradient(
-                cx, archTop, cx, sillY,
-                intArrayOf(
-                    Color.rgb(52, 74, 102),
-                    Color.rgb(74, 104, 134),
-                    Color.rgb(148, 128, 86),
-                    Color.rgb(198, 152, 76)
-                ),
-                floatArrayOf(0f, 0.42f, 0.76f, 1f),
-                android.graphics.Shader.TileMode.CLAMP
+            // Reflective Victorian cool-slate glass + gentle warm chandelier glow at base
+            paint.shader = LinearGradient(
+                uX, uY + 5f, uX, uY + uH - 5f,
+                intArrayOf(Color.rgb(52, 66, 78), Color.rgb(26, 32, 38), Color.rgb(74, 58, 36)),
+                floatArrayOf(0f, 0.64f, 1f),
+                Shader.TileMode.CLAMP
             )
-            paint.shader = glassGrad
-            canvas.drawRect(left + 4f, springY, right - 4f, sillY - 4f, paint)
-            canvas.drawOval(RectF(left + 4f, archTop + 4f, right - 4f, springY + (springY - archTop) - 4f), paint)
+            canvas.drawRect(uX + 5f, uY + 5f, uX + uW - 5f, uY + uH - 5f, paint)
+            paint.shader = null
+            // Glass sky reflection gleam
+            paint.color = Color.argb(42, 202, 218, 228)
+            canvas.drawRect(uX + 7f, uY + 7f, uX + 26f, uY + 36f, paint)
+            // 6-pane cream sash muntin bars
+            paint.color = Color.rgb(216, 210, 196)
+            canvas.drawRect(bx - 2.2f, uY + 3f, bx + 2.2f, uY + uH - 3f, paint)
+            canvas.drawRect(uX + 3f, uY + uH * 0.34f - 2f, uX + uW - 3f, uY + uH * 0.34f + 2f, paint)
+            canvas.drawRect(uX + 3f, uY + uH * 0.67f - 2f, uX + uW - 3f, uY + uH * 0.67f + 2f, paint)
+
+            // --- Piano-nobile arched state window with keystone & wrought-iron Juliet balcony ---
+            val lW = 72f; val lHalf = lW * 0.5f
+            val archCy = 286f; val lBot = 386f
+            // Dressed stone semicircular arch frame & keystone
+            paint.color = Color.rgb(174, 166, 150)
+            canvas.drawCircle(bx, archCy, lHalf + 9f, paint)
+            canvas.drawRect(bx - lHalf - 9f, archCy, bx + lHalf + 9f, lBot + 10f, paint)
+            paint.color = Color.rgb(212, 204, 188)
+            canvas.drawRect(bx - 7f, archCy - lHalf - 13f, bx + 7f, archCy - lHalf + 2f, paint)
+
+            // Dark oak outer reveal + cream arched sash
+            paint.color = Color.rgb(50, 40, 32)
+            canvas.drawCircle(bx, archCy, lHalf + 3f, paint)
+            canvas.drawRect(bx - lHalf - 3f, archCy, bx + lHalf + 3f, lBot + 3f, paint)
+            paint.color = Color.rgb(220, 214, 200)
+            canvas.drawCircle(bx, archCy, lHalf, paint)
+            canvas.drawRect(bx - lHalf, archCy, bx + lHalf, lBot, paint)
+
+            // Reflective glass with warm golden ballroom chandelier hint
+            paint.shader = LinearGradient(
+                bx, archCy - lHalf, bx, lBot,
+                intArrayOf(Color.rgb(50, 64, 76), Color.rgb(30, 36, 42), Color.rgb(112, 84, 44)),
+                floatArrayOf(0f, 0.52f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(bx, archCy, lHalf - 4.5f, paint)
+            canvas.drawRect(bx - lHalf + 4.5f, archCy, bx + lHalf - 4.5f, lBot - 4.5f, paint)
             paint.shader = null
 
-            // Crisp ivory-cream & dark-iron French window mullions + fanlight radial bars
-            paint.style = Paint.Style.STROKE
-            paint.color = Color.rgb(232, 224, 206)
-            paint.strokeWidth = 5.5f
-            canvas.drawLine(cx, springY, cx, sillY - 4f, paint)
-            canvas.drawLine(left + 4f, springY, right - 4f, springY, paint)
-            paint.strokeWidth = 3.2f
-            for (hy in floatArrayOf(214f, 274f, 334f)) {
-                canvas.drawLine(left + 4f, hy, right - 4f, hy, paint)
-            }
-            for (vx in floatArrayOf(left + winW * 0.25f, right - winW * 0.25f)) {
-                canvas.drawLine(vx, springY, vx, sillY - 4f, paint)
-            }
-            // Fanlight sunburst bars in arched transom
-            for (k in 1..5) {
-                val ang = PI.toFloat() * (k / 6f)
-                val rx = cos(ang) * (winW * 0.47f)
-                val ry = sin(ang) * (springY - archTop - 4f)
-                canvas.drawLine(cx, springY, cx - rx, springY - ry, paint)
-            }
+            // Arched fanlight & French-window muntins
+            paint.color = Color.rgb(216, 210, 196)
+            canvas.drawRect(bx - 2.2f, archCy - lHalf + 4f, bx + 2.2f, lBot - 3f, paint)
+            canvas.drawRect(bx - lHalf + 3f, archCy - 2f, bx + lHalf - 3f, archCy + 2f, paint)
+            canvas.drawRect(bx - lHalf + 3f, archCy + 34f, bx + lHalf - 3f, archCy + 38f, paint)
+            canvas.drawRect(bx - lHalf + 3f, archCy + 68f, bx + lHalf - 3f, archCy + 72f, paint)
 
-            // Carved stone keystone with gilded royal crest accent at apex of arch
-            paint.style = Paint.Style.FILL
-            paint.color = Color.rgb(246, 240, 224)
-            canvas.drawRect(cx - 12f, archTop - 22f, cx + 12f, archTop + 8f, paint)
-            paint.color = Color.rgb(218, 180, 78)
-            canvas.drawCircle(cx, archTop - 7f, 6.5f, paint)
-
-            // Carved stone sill & ornate gilded apron medallion below window
-            paint.color = Color.rgb(246, 239, 222)
-            canvas.drawRect(left - 18f, sillY + 2f, right + 18f, sillY + 18f, paint)
-            paint.color = Color.rgb(174, 160, 136)
-            canvas.drawRect(left - 14f, sillY + 18f, right + 14f, sillY + 25f, paint)
-            paint.color = Color.rgb(214, 178, 82)
-            canvas.drawOval(RectF(cx - 26f, sillY + 29f, cx + 26f, sillY + 49f), paint)
-            paint.color = Color.rgb(240, 212, 126)
-            canvas.drawOval(RectF(cx - 14f, sillY + 34f, cx + 14f, sillY + 44f), paint)
+            // Dark wrought-iron Juliet balcony balustrade with antique brass rail across lower sill
+            paint.color = Color.rgb(42, 44, 48)
+            canvas.drawRect(bx - lHalf - 6f, lBot - 24f, bx + lHalf + 6f, lBot - 20f, paint)
+            for (rx in -3..3) {
+                val barX = bx + rx * 11f
+                canvas.drawRect(barX - 1.8f, lBot - 22f, barX + 1.8f, lBot + 2f, paint)
+            }
+            paint.color = Color.rgb(196, 162, 78)
+            canvas.drawRect(bx - lHalf - 6f, lBot - 26f, bx + lHalf + 6f, lBot - 23f, paint)
+            // Dressed stone balcony sill
+            paint.color = Color.rgb(186, 178, 162)
+            canvas.drawRect(bx - lHalf - 12f, lBot + 1f, bx + lHalf + 12f, lBot + 11f, paint)
         }
+
+        // Under-eave occlusion & bottom splash weathering (matches village walls!)
+        paint.shader = LinearGradient(0f, 0f, 0f, 46f, Color.argb(64, 22, 18, 14), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, sz.toFloat(), 46f, paint)
+        paint.shader = LinearGradient(0f, 362f, 0f, 412f, Color.TRANSPARENT, Color.argb(54, 48, 42, 34), Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 362f, sz.toFloat(), 412f, paint)
+        paint.shader = null
         return bmp
     }
 
-    /** Brushed 24k imperial gold leaf with delicate embossed Baroque filigree beading. */
+    /** Tasteful Aged Antique Imperial Brass / Gilded Bronze for clock trims, dome ribs & royal finials. */
     private fun drawPalaceGoldTile512(): Bitmap {
         val sz = 512
         val bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        canvas.drawColor(Color.rgb(228, 186, 74))
+        canvas.drawColor(Color.rgb(198, 162, 74))
 
-        // Warm metallic brushed sheen bands
-        val grad = android.graphics.LinearGradient(
+        val grad = LinearGradient(
             0f, 0f, sz.toFloat(), sz.toFloat(),
             intArrayOf(
-                Color.rgb(212, 168, 58),
-                Color.rgb(246, 216, 114),
-                Color.rgb(222, 178, 66),
-                Color.rgb(248, 220, 122),
-                Color.rgb(210, 166, 56)
+                Color.rgb(168, 134, 56),
+                Color.rgb(222, 188, 96),
+                Color.rgb(188, 152, 68),
+                Color.rgb(228, 196, 106),
+                Color.rgb(162, 128, 52)
             ),
             null,
-            android.graphics.Shader.TileMode.CLAMP
+            Shader.TileMode.CLAMP
         )
         paint.shader = grad
         canvas.drawRect(0f, 0f, sz.toFloat(), sz.toFloat(), paint)
         paint.shader = null
 
-        // Embossed gold leaf beading & fluted ornamental grooves
+        // Subtle brushed antique bronze ribs & classical beading
         for (y in 0 until sz step 64) {
             paint.style = Paint.Style.FILL
-            paint.color = Color.argb(65, 146, 104, 24)
+            paint.color = Color.argb(60, 92, 68, 24)
             canvas.drawRect(0f, y.toFloat(), sz.toFloat(), y + 4f, paint)
-            paint.color = Color.argb(85, 255, 240, 176)
+            paint.color = Color.argb(72, 246, 226, 154)
             canvas.drawRect(0f, y + 4f, sz.toFloat(), y + 8f, paint)
-            for (x in 16 until sz step 32) {
-                paint.color = Color.argb(70, 255, 238, 168)
-                canvas.drawCircle(x.toFloat(), y + 34f, 6.5f, paint)
-                paint.color = Color.argb(45, 152, 108, 26)
-                canvas.drawCircle(x.toFloat() + 1.5f, y + 35.5f, 5.5f, paint)
+            for (x in 24 until sz step 48) {
+                paint.color = Color.argb(54, 108, 78, 28)
+                canvas.drawCircle(x.toFloat(), y + 36f, 8f, paint)
+                paint.color = Color.argb(74, 246, 228, 160)
+                canvas.drawCircle(x.toFloat(), y + 36f, 5f, paint)
             }
         }
         return bmp
     }
 
-    /** Imperial French royal blue-slate fish-scale & chamfered mansard roof tiles with lead seams. */
+    /**
+     * Authentic Anno 1800 Weathered Dark Charcoal-Slate Scalloped Mansard Roof Shingles:
+     * Calibrated 1:1 to locked village ROOF_SLATE rgb(68, 72, 78) with standing lead seams & diamond/scalloped tiles!
+     */
     private fun drawPalaceMansardTile512(): Bitmap {
         val sz = 512
         val bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        canvas.drawColor(Color.rgb(46, 60, 78))
+        canvas.drawColor(Color.rgb(52, 56, 62))
 
-        val rng = FastRng(88421)
+        val rng = FastRng(18459)
         val rows = 16
         val cols = 12
         val rowH = sz.toFloat() / rows
@@ -1369,38 +1474,293 @@ object WorldPbrTextures {
 
         for (r in 0 until rows) {
             val y0 = r * rowH
-            val shift = if (r % 2 == 1) colW * 0.5f else 0f
+            val xShift = if (r % 2 == 1) colW * 0.5f else 0f
             for (c in -1..cols) {
-                val x0 = c * colW + shift
-                val v = (rng.nextFloat() - 0.5f) * 18f
-                val cr = (52 + v * 0.8f).toInt().coerceIn(34, 78)
-                val cg = (68 + v * 0.9f).toInt().coerceIn(48, 98)
-                val cb = (92 + v * 1.1f).toInt().coerceIn(66, 126)
+                val x0 = c * colW + xShift
+                val v = (rng.nextFloat() - 0.5f) * 22f
+                val blueShift = (rng.nextFloat() - 0.5f) * 8f
+                val sr = (66 + v).toInt().coerceIn(42, 94)
+                val sg = (71 + v).toInt().coerceIn(46, 98)
+                val sb = (79 + v + blueShift).toInt().coerceIn(52, 108)
 
                 paint.style = Paint.Style.FILL
-                paint.color = Color.rgb(cr, cg, cb)
-                canvas.drawRoundRect(RectF(x0 + 1.5f, y0 + 1f, x0 + colW - 1.5f, y0 + rowH + 3f), 5f, 5f, paint)
+                paint.color = Color.rgb(sr, sg, sb)
+                val rect = RectF(x0 + 1.5f, y0 + 1f, x0 + colW - 1.5f, y0 + rowH + 4f)
+                canvas.drawRoundRect(rect, 6f, 6f, paint)
 
-                // Sunlit mineral slate top-edge glint
+                // Sun-grazed slate top bevel edge
                 paint.style = Paint.Style.STROKE
-                paint.strokeWidth = 1.5f
-                paint.color = Color.argb(65, 142, 168, 198)
-                canvas.drawLine(x0 + 4f, y0 + 2.5f, x0 + colW - 4f, y0 + 2.5f, paint)
+                paint.strokeWidth = 1.4f
+                paint.color = Color.argb(56, 138, 146, 158)
+                canvas.drawLine(x0 + 3f, y0 + 2.5f, x0 + colW - 3f, y0 + 2.5f, paint)
 
-                // Crisp overlapping tile bottom shadow
+                // Deep slate shingle overlap shadow
                 paint.strokeWidth = 2.0f
-                paint.color = Color.rgb(26, 34, 46)
-                canvas.drawLine(x0 + 1f, y0 + rowH - 1f, x0 + colW - 1f, y0 + rowH - 1f, paint)
+                paint.color = Color.rgb(28, 31, 36)
+                canvas.drawLine(x0 + 1f, y0 + rowH, x0 + colW - 1f, y0 + rowH, paint)
+                canvas.drawLine(x0 + colW - 1f, y0, x0 + colW - 1f, y0 + rowH, paint)
             }
         }
-        // Subtle vertical lead standing-seam ribs every 128px
+
+        // Subtle vertical standing-seam zinc/lead ribs every 128px (classic European palace mansard craft)
         paint.style = Paint.Style.FILL
-        for (rx in 0 until sz step 128) {
-            paint.color = Color.argb(120, 92, 108, 128)
-            canvas.drawRect(rx.toFloat(), 0f, rx + 5f, sz.toFloat(), paint)
-            paint.color = Color.argb(110, 24, 30, 42)
-            canvas.drawRect(rx + 5f, 0f, rx + 8f, sz.toFloat(), paint)
+        for (sx in 0 until sz step 128) {
+            paint.color = Color.argb(90, 26, 29, 34)
+            canvas.drawRect(sx.toFloat(), 0f, sx + 5f, sz.toFloat(), paint)
+            paint.color = Color.argb(66, 118, 126, 136)
+            canvas.drawRect(sx + 5f, 0f, sx + 8f, sz.toFloat(), paint)
         }
         return bmp
     }
+
+    /**
+     * Seamless 512x512 Wet Pigpen Mud Ground Texture:
+     * Rich damp chocolate-umber clay & churned mud clods, dark wet silt depressions,
+     * pressed paired cloven pig hoof tracks, glossy moisture glints & trampled golden straw wisps!
+     */
+    private fun drawPigMudGroundTile512(): Bitmap {
+        val sz = 512
+        val bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rng = FastRng(88421)
+
+        // Rich damp chocolate-umber pigpen mud base
+        canvas.drawColor(Color.rgb(78, 56, 40))
+
+        fun drawWrapped(drawOp: (Float, Float) -> Unit) {
+            for (ox in -1..1) {
+                for (oy in -1..1) {
+                    drawOp(ox * sz.toFloat(), oy * sz.toFloat())
+                }
+            }
+        }
+
+        // 1. Broad churned wet-mud swells and dark silt hollows
+        for (i in 0 until 88) {
+            val cx = rng.nextFloat() * sz
+            val cy = rng.nextFloat() * sz
+            val rx = 24f + rng.nextFloat() * 54f
+            val ry = 18f + rng.nextFloat() * 44f
+            val ang = rng.nextFloat() * 180f
+            val dark = rng.nextFloat() < 0.54f
+            val col = if (dark) {
+                Color.argb(72, 42 + rng.nextInt(14), 30 + rng.nextInt(10), 21 + rng.nextInt(8))
+            } else {
+                Color.argb(64, 102 + rng.nextInt(18), 75 + rng.nextInt(14), 52 + rng.nextInt(10))
+            }
+            paint.style = Paint.Style.FILL
+            paint.color = col
+            drawWrapped { ox, oy ->
+                canvas.save()
+                canvas.translate(cx + ox, cy + oy)
+                canvas.rotate(ang)
+                canvas.drawOval(RectF(-rx, -ry, rx, ry), paint)
+                canvas.restore()
+            }
+        }
+
+        // 2. Glossy damp moisture sheen patches (low roughness wet mud slicks)
+        for (i in 0 until 34) {
+            val cx = rng.nextFloat() * sz
+            val cy = rng.nextFloat() * sz
+            val rx = 16f + rng.nextFloat() * 34f
+            val ry = 12f + rng.nextFloat() * 24f
+            val ang = rng.nextFloat() * 180f
+            drawWrapped { ox, oy ->
+                canvas.save()
+                canvas.translate(cx + ox, cy + oy)
+                canvas.rotate(ang)
+                paint.style = Paint.Style.FILL
+                paint.color = Color.argb(88, 46, 34, 25)
+                canvas.drawOval(RectF(-rx, -ry, rx, ry), paint)
+                paint.color = Color.argb(38, 146, 132, 118)
+                canvas.drawOval(RectF(-rx * 0.65f, -ry * 0.58f, rx * 0.35f, ry * 0.25f), paint)
+                canvas.restore()
+            }
+        }
+
+        // 3. Sculpted 3D-feeling mud clods & churned hoof-ridge mounds (drives crisp Sobel bump!)
+        for (i in 0 until 210) {
+            val cx = rng.nextFloat() * sz
+            val cy = rng.nextFloat() * sz
+            val rx = 4.5f + rng.nextFloat() * 11.5f
+            val ry = 3.5f + rng.nextFloat() * 9.0f
+            val ang = rng.nextFloat() * 180f
+            val shade = rng.nextInt(26)
+            drawWrapped { ox, oy ->
+                canvas.save()
+                canvas.translate(cx + ox, cy + oy)
+                canvas.rotate(ang)
+                paint.style = Paint.Style.FILL
+                // Contact shadow beneath mud clod
+                paint.color = Color.argb(86, 30, 21, 14)
+                canvas.drawOval(RectF(-rx + 1.8f, -ry + 2.0f, rx + 2.0f, ry + 2.2f), paint)
+                // Clod body
+                paint.color = Color.argb(170, 82 + shade, 59 + (shade * 0.78f).toInt(), 41 + (shade * 0.6f).toInt())
+                canvas.drawOval(RectF(-rx, -ry, rx, ry), paint)
+                // Wet specular highlight on upper crest
+                paint.color = Color.argb(66, 136 + shade / 2, 106 + shade / 2, 82 + shade / 3)
+                canvas.drawOval(RectF(-rx * 0.62f, -ry * 0.65f, rx * 0.28f, ry * 0.10f), paint)
+                canvas.restore()
+            }
+        }
+
+        // 4. Authentic pressed paired cloven pig hoof tracks in soft mud
+        for (i in 0 until 46) {
+            val cx = rng.nextFloat() * sz
+            val cy = rng.nextFloat() * sz
+            val ang = rng.nextFloat() * 360f
+            val s = 0.85f + rng.nextFloat() * 0.45f
+            drawWrapped { ox, oy ->
+                canvas.save()
+                canvas.translate(cx + ox, cy + oy)
+                canvas.rotate(ang)
+                // Raised squished mud rim
+                paint.style = Paint.Style.FILL
+                paint.color = Color.argb(84, 108, 79, 55)
+                canvas.drawOval(RectF(-9.5f * s, -10.5f * s, 9.5f * s, 10.5f * s), paint)
+                // Left & right cloven toe impressions
+                paint.color = Color.argb(156, 32, 22, 15)
+                canvas.drawOval(RectF(-6.2f * s, -7.2f * s, -0.8f * s, 6.2f * s), paint)
+                canvas.drawOval(RectF(0.8f * s, -7.2f * s, 6.2f * s, 6.2f * s), paint)
+                // Tiny rear dewclaw dimples
+                paint.color = Color.argb(110, 36, 25, 17)
+                canvas.drawCircle(-4.2f * s, 7.8f * s, 1.8f * s, paint)
+                canvas.drawCircle(4.2f * s, 7.8f * s, 1.8f * s, paint)
+                canvas.restore()
+            }
+        }
+
+        // 5. Scattered trampled golden farm straw wisps & tiny mud-coated pebbles
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        for (i in 0 until 135) {
+            val cx = rng.nextFloat() * sz
+            val cy = rng.nextFloat() * sz
+            val len = 8f + rng.nextFloat() * 19f
+            val ang = rng.nextFloat() * TWO_PI_F
+            val dx = cos(ang) * len
+            val dy = sin(ang) * len
+            val bright = rng.nextFloat() < 0.45f
+            paint.strokeWidth = 1.3f + rng.nextFloat() * 1.4f
+            drawWrapped { ox, oy ->
+                paint.color = Color.argb(82, 34, 24, 16)
+                canvas.drawLine(cx + ox + 1f, cy + oy + 1.2f, cx + ox + dx + 1f, cy + oy + dy + 1.2f, paint)
+                paint.color = if (bright) Color.argb(175, 184, 148, 72) else Color.argb(148, 146, 114, 54)
+                canvas.drawLine(cx + ox, cy + oy, cx + ox + dx, cy + oy + dy, paint)
+            }
+        }
+        paint.style = Paint.Style.FILL
+        for (i in 0 until 75) {
+            val cx = rng.nextFloat() * sz
+            val cy = rng.nextFloat() * sz
+            val r = 1.4f + rng.nextFloat() * 2.8f
+            val g = 74 + rng.nextInt(38)
+            paint.color = Color.argb(150, g + 8, g + 2, g - 8)
+            drawWrapped { ox, oy -> canvas.drawCircle(cx + ox, cy + oy, r, paint) }
+        }
+        return bmp
+    }
+
+    /**
+     * Seamless 512x512 Ultra-Detailed Pigskin & Fine Bristle PBR Texture:
+     * Neutral warm ivory-peach dermal base so per-vertex Yorkshire pink, Saddleback charcoal,
+     * Berkshire spots & mud splashes multiply naturally with realistic dermal pores, subtle
+     * skin folds, warm vascular mottling & directional fine pale pig bristles!
+     */
+    private fun drawPigSkinTile512(): Bitmap {
+        val sz = 512
+        val bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rng = FastRng(77153)
+
+        // Clean warm peach-ivory neutral skin base
+        canvas.drawColor(Color.rgb(238, 227, 221))
+
+        fun drawWrapped(drawOp: (Float, Float) -> Unit) {
+            for (ox in -1..1) {
+                for (oy in -1..1) {
+                    drawOp(ox * sz.toFloat(), oy * sz.toFloat())
+                }
+            }
+        }
+
+        // 1. Soft organic vascular dermal mottling (warm rosy & creamy skin tone variation)
+        for (i in 0 until 95) {
+            val cx = rng.nextFloat() * sz
+            val cy = rng.nextFloat() * sz
+            val rx = 20f + rng.nextFloat() * 52f
+            val ry = 16f + rng.nextFloat() * 42f
+            val ang = rng.nextFloat() * 180f
+            paint.style = Paint.Style.FILL
+            paint.color = if (rng.nextFloat() < 0.55f) {
+                Color.argb(24, 218, 178, 172)
+            } else {
+                Color.argb(26, 250, 242, 234)
+            }
+            drawWrapped { ox, oy ->
+                canvas.save()
+                canvas.translate(cx + ox, cy + oy)
+                canvas.rotate(ang)
+                canvas.drawOval(RectF(-rx, -ry, rx, ry), paint)
+                canvas.restore()
+            }
+        }
+
+        // 2. Subtle organic dermal crease lines (soft shoulder/flank skin texture)
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        for (i in 0 until 54) {
+            val x0 = rng.nextFloat() * sz
+            val y0 = rng.nextFloat() * sz
+            val len = 26f + rng.nextFloat() * 68f
+            val tilt = (rng.nextFloat() - 0.5f) * 0.45f
+            val dx = sin(tilt) * len
+            val dy = cos(tilt) * len
+            paint.strokeWidth = 2.0f + rng.nextFloat() * 2.2f
+            drawWrapped { ox, oy ->
+                paint.color = Color.argb(18, 172, 140, 134)
+                canvas.drawLine(x0 + ox, y0 + oy, x0 + ox + dx, y0 + oy + dy, paint)
+                paint.color = Color.argb(16, 252, 246, 242)
+                canvas.drawLine(x0 + ox + 1.5f, y0 + oy, x0 + ox + dx + 1.5f, y0 + oy + dy, paint)
+            }
+        }
+
+        // 3. Micro dermal pores & follicle dimples
+        paint.style = Paint.Style.FILL
+        for (i in 0 until 620) {
+            val cx = rng.nextFloat() * sz
+            val cy = rng.nextFloat() * sz
+            val r = 1.0f + rng.nextFloat() * 1.5f
+            paint.color = Color.argb(26 + rng.nextInt(18), 184, 152, 144)
+            drawWrapped { ox, oy -> canvas.drawCircle(cx + ox, cy + oy, r, paint) }
+        }
+
+        // 4. Fine directional pig bristles flowing smoothly along the body coat
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        for (i in 0 until 920) {
+            val cx = rng.nextFloat() * sz
+            val cy = rng.nextFloat() * sz
+            val len = 5.5f + rng.nextFloat() * 9.5f
+            val jitter = (rng.nextFloat() - 0.5f) * 0.28f
+            val dx = cos(jitter) * len
+            val dy = sin(jitter) * len
+            paint.strokeWidth = 0.9f + rng.nextFloat() * 0.8f
+            val pale = rng.nextFloat() < 0.62f
+            paint.color = if (pale) {
+                Color.argb(44, 254, 248, 242)
+            } else {
+                Color.argb(28, 174, 148, 138)
+            }
+            drawWrapped { ox, oy ->
+                canvas.drawLine(cx + ox, cy + oy, cx + ox + dx, cy + oy + dy, paint)
+            }
+        }
+        return bmp
+    }
+
+    private const val TWO_PI_F = (PI * 2.0).toFloat()
 }

@@ -134,6 +134,8 @@ class WorldExpansionRenderer {
     var worldAtlasBitmap: Bitmap? = null
         private set
 
+    fun getPigSkinMat(): MaterialGl? = pbrGl?.pigSkinMat
+
     fun onSurfaceCreated() {
         terrainProgram = linkProgram(TERRAIN_VS, TERRAIN_FS)
         shadowBlobProgram = linkProgram(SHADOW_BLOB_VS, SHADOW_BLOB_FS)
@@ -265,6 +267,8 @@ class WorldExpansionRenderer {
                 CustomWorldMat.PALACE_FACADE -> 1002
                 CustomWorldMat.PALACE_GOLD -> 1003
                 CustomWorldMat.PALACE_MANSARD -> 1004
+                CustomWorldMat.PIG_MUD_GROUND -> 1005
+                CustomWorldMat.PIG_SKIN -> 1006
             }
         }
         for (chunk in sortedSettlements) {
@@ -502,6 +506,8 @@ class WorldExpansionRenderer {
                 CustomWorldMat.PALACE_FACADE -> -4
                 CustomWorldMat.PALACE_GOLD -> -5
                 CustomWorldMat.PALACE_MANSARD -> -6
+                CustomWorldMat.PIG_MUD_GROUND -> -7
+                CustomWorldMat.PIG_SKIN -> -8
             }
             if (key != lastKey) {
                 val isDirtRoad = chunk.customMat == CustomWorldMat.DIRT_ROAD
@@ -514,6 +520,8 @@ class WorldExpansionRenderer {
                     CustomWorldMat.PALACE_FACADE -> pbrGl?.palaceFacadeMat
                     CustomWorldMat.PALACE_GOLD -> pbrGl?.palaceGoldMat
                     CustomWorldMat.PALACE_MANSARD -> pbrGl?.palaceMansardMat
+                    CustomWorldMat.PIG_MUD_GROUND -> pbrGl?.pigMudGroundMat
+                    CustomWorldMat.PIG_SKIN -> pbrGl?.pigSkinMat
                     CustomWorldMat.NONE -> materials[chunk.mat]
                 } ?: continue
                 if (isDirtRoad && !blendActive) {
@@ -1064,24 +1072,33 @@ class WorldExpansionRenderer {
                         minZ = -600f, maxZ = 600f,
                         cols = 144, rows = 144,
                         cutoutHalfW = 58f, cutoutHalfD = 48f,
-                        stitchOuterMultiple = 6
+                        stitchOuterMultiple = 3
                     )
                 })
                 val tier1F = pool.submit(Callable {
                     buildIndexedGridMesh(
-                        minX = -2400f, maxX = 2400f,
-                        minZ = -2400f, maxZ = 2400f,
-                        cols = 96, rows = 96,
+                        minX = -1800f, maxX = 1800f,
+                        minZ = -1800f, maxZ = 1800f,
+                        cols = 144, rows = 144,
                         cutoutHalfW = 600f, cutoutHalfD = 600f,
-                        stitchOuterMultiple = 2
+                        stitchOuterMultiple = 3
                     )
                 })
                 val tier2F = pool.submit(Callable {
                     buildIndexedGridMesh(
+                        minX = -6600f, maxX = 6600f,
+                        minZ = -5400f, maxZ = 5400f,
+                        cols = 176, rows = 144,
+                        cutoutHalfW = 1800f, cutoutHalfD = 1800f,
+                        stitchOuterMultiple = 2
+                    )
+                })
+                val tier3F = pool.submit(Callable {
+                    buildIndexedGridMesh(
                         minX = -WorldGeography.HALF_W, maxX = WorldGeography.HALF_W,
                         minZ = -WorldGeography.HALF_D, maxZ = WorldGeography.HALF_D,
-                        cols = 144, rows = 124,
-                        cutoutHalfW = 2400f, cutoutHalfD = 2400f,
+                        cols = 192, rows = 168,
+                        cutoutHalfW = 6600f, cutoutHalfD = 5400f,
                         stitchOuterMultiple = 1
                     )
                 })
@@ -1095,6 +1112,7 @@ class WorldExpansionRenderer {
                 val tier0Chunk = tier0F.get()
                 val tier1Chunk = tier1F.get()
                 val tier2Chunk = tier2F.get()
+                val tier3Chunk = tier3F.get()
                 val (propsChunks, forestChunks, propShadows) = propsF.get()
                 val settlementData = settlementsF.get()
                 val terrainZonesData = terrainZonesF.get()
@@ -1117,7 +1135,7 @@ class WorldExpansionRenderer {
                 System.arraycopy(terrainZonesData.inlandWaterVerts, 0, combinedWaterVerts, baseOceanVerts.size, terrainZonesData.inlandWaterVerts.size)
 
                 WorldExpansionData(
-                    indexedChunks = listOf(tier0Chunk, tier1Chunk, tier2Chunk),
+                    indexedChunks = listOf(tier0Chunk, tier1Chunk, tier2Chunk, tier3Chunk),
                     propsChunks = propsChunks,
                     settlementChunks = allSettlementAndForestChunks,
                     shadowVerts = allShadows,
@@ -1327,6 +1345,7 @@ class WorldExpansionRenderer {
                 if ((abs(z - 11f) < 6f && abs(x) < 230f) || (abs(x - 12f) < 6f && z < -62f && z > -210f) ||
                     (abs(x - 24f) < 6f && z > 62f && z < 205f)
                 ) continue
+                if (WorldGeography.isInsideSpecializedTerrainZone(x, z)) continue
                 val s = WorldGeography.sampleTerrain(x, z)
                 if (s.waterDepth > 0f || s.biome == WorldBiome.RIVER_LAKE) continue
 
@@ -1442,7 +1461,7 @@ class WorldExpansionRenderer {
             // =========================================================================
             // C. GUARANTEED SAHARANIA OASIS PALM GROVES
             // =========================================================================
-            val oasisCenters = arrayOf(floatArrayOf(-4420f, 2550f), floatArrayOf(-3380f, 3450f))
+            val oasisCenters = arrayOf(floatArrayOf(-9850f, 6850f), floatArrayOf(-8450f, 7950f))
             for (oc in oasisCenters) {
                 for (p in 0 until 14) {
                     val ang = (p.toFloat() / 14f) * TWO_PI + rng.nextFloat() * 0.35f
@@ -1451,47 +1470,86 @@ class WorldExpansionRenderer {
                     val pz = oc[1] + sin(ang) * rad
                     val s = WorldGeography.sampleTerrain(px, pz)
                     if (s.waterDepth > 0f) continue
-                    addOasisPalm(px, s.height - 1f, pz, 8.5f + rng.nextFloat() * 5.5f, rng.nextFloat() * TWO_PI)
+                    val gy = WorldGeography.renderedTerrainY(px, pz)
+                    addOasisPalm(px, gy - 1f, pz, 8.5f + rng.nextFloat() * 5.5f, rng.nextFloat() * TWO_PI)
+                }
+            }
+
+            // =========================================================================
+            // C2. 10x+ EXPANDED AURELIA MAINLAND PHOTOREALISTIC GROVES & WOODLANDS
+            // Maintains exact locked botanical oak & conifer quality across the expanded continent!
+            // =========================================================================
+            for (i in 0 until 1850) {
+                val x = (rng.nextFloat() - 0.5f) * 11600f
+                val z = (rng.nextFloat() - 0.5f) * 9000f
+                if (abs(x) < 540f && abs(z) < 540f) continue
+                if (WorldGeography.isInsideSpecializedTerrainZone(x, z)) continue
+                val s = WorldGeography.sampleTerrain(x, z)
+                if (s.waterDepth > 0f || s.height < 6f) continue
+                val gy = WorldGeography.renderedTerrainY(x, z)
+                val rot = rng.nextFloat() * TWO_PI
+                val distC = hypot(x, z)
+                val localScale = (3.4f + rng.nextFloat() * 3.8f) * (1f + ((distC - 540f) / 4800f).coerceIn(0f, 0.85f))
+                when (s.biome) {
+                    WorldBiome.TEMPERATE_FOREST -> {
+                        if (rng.nextFloat() < 0.66f) {
+                            addMacroAnnoOak(x, gy - 1.0f, z, localScale * 1.15f, rot, VILLAGE_OAK_PAL[rng.nextInt(VILLAGE_OAK_PAL.size)])
+                        } else {
+                            addAnnoConifer(x, gy - 1.0f, z, localScale * 1.22f, rot, VILLAGE_CONIFER_PAL[rng.nextInt(VILLAGE_CONIFER_PAL.size)], detailed = false)
+                        }
+                    }
+                    WorldBiome.ROLLING_HILLS, WorldBiome.TEMPERATE_PLAINS -> {
+                        if (rng.nextFloat() < 0.34f) {
+                            if (rng.nextFloat() < 0.72f) {
+                                addMacroAnnoOak(x, gy - 0.8f, z, localScale * 0.92f, rot, VILLAGE_OAK_PAL[rng.nextInt(VILLAGE_OAK_PAL.size)])
+                            } else {
+                                addAnnoConifer(x, gy - 0.8f, z, localScale, rot, VILLAGE_CONIFER_PAL[rng.nextInt(VILLAGE_CONIFER_PAL.size)], detailed = false)
+                            }
+                        }
+                    }
+                    else -> Unit
                 }
             }
 
             // =========================================================================
             // D. CONTINENTAL FORESTS, TAIGA, JUNGLES, ACACIAS, RED MESAS & CRAGS
             // =========================================================================
-            for (i in 0 until 1950) {
-                val x = (rng.nextFloat() - 0.5f) * (WorldGeography.WORLD_WIDTH - 800f)
-                val z = (rng.nextFloat() - 0.5f) * (WorldGeography.WORLD_DEPTH - 800f)
-                if (abs(x) < 520f && abs(z) < 520f) continue
+            for (i in 0 until 2150) {
+                val x = (rng.nextFloat() - 0.5f) * (WorldGeography.WORLD_WIDTH - 1200f)
+                val z = (rng.nextFloat() - 0.5f) * (WorldGeography.WORLD_DEPTH - 1200f)
+                if (abs(x) < 5800f && abs(z) < 4600f) continue
+                if (WorldGeography.isInsideSpecializedTerrainZone(x, z)) continue
 
                 val s = WorldGeography.sampleTerrain(x, z)
                 if (s.waterDepth > 0f || s.height < 5f) continue
+                val gy = WorldGeography.renderedTerrainY(x, z)
                 val rot = rng.nextFloat() * TWO_PI
                 val distFromCenter = hypot(x, z)
-                val macroScale = (1f + ((distFromCenter - 520f) / 3800f).coerceIn(0f, 1.35f))
+                val macroScale = (1.15f + ((distFromCenter - 4800f) / 6800f).coerceIn(0f, 1.35f))
 
                 when (s.biome) {
                     WorldBiome.TEMPERATE_FOREST -> {
                         val sc = (7.2f + rng.nextFloat() * 5.8f) * macroScale
                         if (rng.nextFloat() < 0.72f) {
-                            addMacroAnnoOak(x, s.height - 1.5f, z, sc, rot, VILLAGE_OAK_PAL[rng.nextInt(VILLAGE_OAK_PAL.size)])
+                            addMacroAnnoOak(x, gy - 1.5f, z, sc, rot, VILLAGE_OAK_PAL[rng.nextInt(VILLAGE_OAK_PAL.size)])
                         } else {
-                            addAnnoConifer(x, s.height - 1.5f, z, sc * 1.05f, rot, VILLAGE_CONIFER_PAL[rng.nextInt(VILLAGE_CONIFER_PAL.size)])
+                            addAnnoConifer(x, gy - 1.5f, z, sc * 1.05f, rot, VILLAGE_CONIFER_PAL[rng.nextInt(VILLAGE_CONIFER_PAL.size)], detailed = false)
                         }
                     }
                     WorldBiome.ROLLING_HILLS -> {
                         if (rng.nextFloat() < 0.36f) {
                             val sc = (6.2f + rng.nextFloat() * 4.5f) * macroScale
-                            addMacroAnnoOak(x, s.height - 1.2f, z, sc, rot, VILLAGE_OAK_PAL[rng.nextInt(VILLAGE_OAK_PAL.size)])
+                            addMacroAnnoOak(x, gy - 1.2f, z, sc, rot, VILLAGE_OAK_PAL[rng.nextInt(VILLAGE_OAK_PAL.size)])
                         }
                     }
                     WorldBiome.BOREAL_TAIGA -> {
                         val sc = (7.5f + rng.nextFloat() * 6.5f) * macroScale
-                        addAnnoConifer(x, s.height - 1.8f, z, sc, rot, VILLAGE_CONIFER_PAL[rng.nextInt(VILLAGE_CONIFER_PAL.size)], detailed = false)
+                        addAnnoConifer(x, gy - 1.8f, z, sc, rot, VILLAGE_CONIFER_PAL[rng.nextInt(VILLAGE_CONIFER_PAL.size)], detailed = false)
                     }
                     WorldBiome.TROPICAL_RAINFOREST -> {
                         val sc = (8.0f + rng.nextFloat() * 6.5f) * macroScale
                         addJungleTree(
-                            x, s.height - 1.8f, z, sc, rot,
+                            x, gy - 1.8f, z, sc, rot,
                             0.78f + rng.nextFloat() * 0.14f,
                             1.02f + rng.nextFloat() * 0.12f,
                             0.74f + rng.nextFloat() * 0.10f
@@ -1500,34 +1558,34 @@ class WorldExpansionRenderer {
                     WorldBiome.WETLAND_MARSH -> {
                         if (rng.nextFloat() < 0.55f) {
                             val sc = (6.2f + rng.nextFloat() * 4.8f) * macroScale
-                            addJungleTree(x, s.height - 1.2f, z, sc, rot, 0.84f, 0.98f, 0.76f)
+                            addJungleTree(x, gy - 1.2f, z, sc, rot, 0.84f, 0.98f, 0.76f)
                         }
                     }
                     WorldBiome.SAVANNA -> {
                         if (rng.nextFloat() < 0.48f) {
                             val sc = (6.8f + rng.nextFloat() * 5.2f) * macroScale
-                            addSavannaAcacia(x, s.height - 1.2f, z, sc, rot)
+                            addSavannaAcacia(x, gy - 1.2f, z, sc, rot)
                         }
                     }
                     WorldBiome.DESERT_OASIS -> {
                         val sc = (7.0f + rng.nextFloat() * 4.8f) * macroScale
-                        addOasisPalm(x, s.height - 1.0f, z, sc, rot)
+                        addOasisPalm(x, gy - 1.0f, z, sc, rot)
                     }
                     WorldBiome.CANYON_MESA -> {
                         if (rng.nextFloat() < 0.34f) {
-                            val rad = 26f + rng.nextFloat() * 34f
-                            val h = 38f + rng.nextFloat() * 52f
-                            addRedMesaButte(x, s.height, z, rad, h, rot)
+                            val rad = 32f + rng.nextFloat() * 40f
+                            val h = 44f + rng.nextFloat() * 58f
+                            addRedMesaButte(x, gy, z, rad, h, rot)
                         }
                     }
                     WorldBiome.HIGH_PLATEAU -> {
                         if (rng.nextFloat() < 0.22f) {
-                            addBoulder(x, s.height - 1.5f, z, 14f + rng.nextFloat() * 14f, 0.52f, 0.41f, 0.30f)
+                            addBoulder(x, gy - 1.5f, z, 16f + rng.nextFloat() * 16f, 0.52f, 0.41f, 0.30f)
                         }
                     }
                     WorldBiome.VOLCANO_CALDERA -> {
                         if (s.lavaGlow < 0.05f && rng.nextFloat() < 0.25f) {
-                            addBoulder(x, s.height - 2f, z, 14f + rng.nextFloat() * 16f, 0.22f, 0.20f, 0.19f)
+                            addBoulder(x, gy - 2f, z, 16f + rng.nextFloat() * 18f, 0.22f, 0.20f, 0.19f)
                         }
                     }
                     else -> Unit
@@ -1538,12 +1596,12 @@ class WorldExpansionRenderer {
         }
 
         private fun buildOceanMesh(): FloatArray {
-            val cols = 64
-            val rows = 56
-            val minX = -WorldGeography.HALF_W - 1800f
-            val maxX = WorldGeography.HALF_W + 1800f
-            val minZ = -WorldGeography.HALF_D - 1800f
-            val maxZ = WorldGeography.HALF_D + 1800f
+            val cols = 96
+            val rows = 84
+            val minX = -WorldGeography.HALF_W - 2800f
+            val maxX = WorldGeography.HALF_W + 2800f
+            val minZ = -WorldGeography.HALF_D - 2800f
+            val maxZ = WorldGeography.HALF_D + 2800f
             val dx = (maxX - minX) / cols
             val dz = (maxZ - minZ) / rows
             val waterY = -0.85f

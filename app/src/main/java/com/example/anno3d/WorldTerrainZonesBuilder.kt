@@ -4,6 +4,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -50,7 +51,9 @@ object WorldTerrainZonesBuilder {
 
     private fun lin(c: Float): Float = c.coerceIn(0f, 1f).pow(2.2f)
 
-    private fun terrainY(x: Float, z: Float): Float = WorldGeography.sampleTerrain(x, z).height
+    private fun terrainY(x: Float, z: Float): Float =
+        if (abs(x) < 600f && abs(z) < 600f) WorldGeography.sampleTerrain(x, z).height
+        else WorldGeography.renderedTerrainY(x, z)
 
     // =========================================================================
     // LIGHTWEIGHT INDEXED MESH & SHADOW BUILDERS (SHORT-INDEX SAFE)
@@ -900,11 +903,13 @@ object WorldTerrainZonesBuilder {
             val y1 = terrainY(x1, z1) + 0.08f
             val y2 = terrainY(x2, z2) + 0.08f
             val y3 = terrainY(x3, z3) + 0.08f
-            // Avoid casting dark ground shadow underwater in Emerald Lake or Aurelia River
+            // Avoid casting dark ground shadow underwater in Emerald Lake, Aurelia River, or Expanded Lakes/Rivers
             val nearWater = WorldGeography.emeraldLakeNormDist(x, z) < 1.15f ||
                 (x in (WorldGeography.RIVER_MIN_X - 10f)..(WorldGeography.RIVER_MAX_X + 10f) &&
                     abs(z - WorldGeography.valleyRiverCenterZ(x)) < WorldGeography.RIVER_HALF_WIDTH + 8f)
             if (nearWater && min(min(y0, y1), min(y2, y3)) < WorldGeography.inlandWaterYAt(x, z) + 0.15f) return
+            val expWy = WorldGeography.expandedWaterSurfaceYOrNull(x, z)
+            if (expWy != null && min(min(y0, y1), min(y2, y3)) < expWy + 0.25f) return
             ensure(30)
             fun emit(vx: Float, vy: Float, vz: Float, u: Float, v: Float) {
                 data[size++] = vx; data[size++] = vy; data[size++] = vz
@@ -943,22 +948,101 @@ object WorldTerrainZonesBuilder {
         buildGraniteQuarryZone(mesh, forest, shadows)
         mesh.flushZone()
 
-        val royalPalace = WorldRoyalPalaceBuilder.buildRoyalPalace()
+        // 75 Strategically Balanced Expanded Aurelia Main Continent Zones (25 Forests, 25 Iron Mines, 25 Quarries)
+        // Spatially grouped into regional sectors (2200 x 1800u) before flushing so all 75 zones render with
+        // the EXACT locked Anno 1800 PBR graphics craft while keeping GL VBO count & draw calls ultra-low!
+        val sectorGroups = LinkedHashMap<Long, MutableList<ExpandedZoneSpec>>(32)
+        for (ez in WorldGeography.expandedAureliaZones) {
+            val sx = floor(ez.x / 2200f).toInt()
+            val sz = floor(ez.z / 1800f).toInt()
+            val sKey = (sx.toLong() shl 32) xor (sz.toLong() and 0xFFFFFFFFL)
+            sectorGroups.getOrPut(sKey) { ArrayList(6) }.add(ez)
+        }
+        for (group in sectorGroups.values) {
+            for (ez in group) {
+                when (ez.kind) {
+                    ExpandedZoneKind.FOREST -> {
+                        buildForestZone(
+                            mesh = mesh,
+                            forest = forest,
+                            shadows = shadows,
+                            cx = ez.x,
+                            cz = ez.z,
+                            zoneR = ez.radius,
+                            rngSeed = ez.rngSeed,
+                            seedStart = ez.baseSeed,
+                            coreTreeTarget = 64,
+                            totalTreeTarget = 88,
+                            undergrowthCount = 34,
+                            treeScaleMul = 1.62f
+                        )
+                    }
+                    ExpandedZoneKind.IRON_MINE -> {
+                        buildIronMineZone(
+                            mesh = mesh,
+                            forest = forest,
+                            shadows = shadows,
+                            cx = ez.x,
+                            cz = ez.z,
+                            mRotOverride = ez.rot,
+                            rngSeed = ez.rngSeed,
+                            seedStart = ez.baseSeed
+                        )
+                    }
+                    ExpandedZoneKind.GRANITE_QUARRY -> {
+                        buildGraniteQuarryZone(
+                            mesh = mesh,
+                            forest = forest,
+                            shadows = shadows,
+                            cx = ez.x,
+                            cz = ez.z,
+                            qRotOverride = ez.rot,
+                            rngSeed = ez.rngSeed,
+                            seedStart = ez.baseSeed
+                        )
+                    }
+                }
+            }
+            mesh.flushZone()
+        }
 
-        val allChunks = ArrayList<WorldMatChunk>(112)
+        // 4 Grand Winding Cardinal Rivers flowing from the Central Mountain to the North/East/South/West Oceans
+        for (river in WorldGeography.expandedRivers) {
+            buildExpandedRiverZone(mesh, forest, shadows, river)
+            mesh.flushZone()
+        }
+
+        // 6 Scenic Expanded Emerald Lakes across Aurelia (fishing piers, boathouses, rowboats, reeds & trees)
+        for (lake in WorldGeography.expandedLakes) {
+            buildExpandedLakeZone(mesh, forest, shadows, lake)
+            mesh.flushZone()
+        }
+
+        val cattleRanch = WorldCattleRanchBuilder.buildCattleRanch()
+        val townHall = WorldTownHallBuilder.buildTownHall()
+        val pigFarm = WorldPigFarmBuilder.buildPigFarm()
+
+        val allChunks = ArrayList<WorldMatChunk>(960)
         allChunks.addAll(mesh.build())
         allChunks.addAll(forest.build())
-        allChunks.addAll(royalPalace.matChunks)
+        allChunks.addAll(cattleRanch.matChunks)
+        allChunks.addAll(townHall.matChunks)
+        allChunks.addAll(pigFarm.matChunks)
 
         val zoneShadows = shadows.toArray()
-        val combinedShadows = FloatArray(zoneShadows.size + royalPalace.shadowVerts.size)
-        System.arraycopy(zoneShadows, 0, combinedShadows, 0, zoneShadows.size)
-        System.arraycopy(royalPalace.shadowVerts, 0, combinedShadows, zoneShadows.size, royalPalace.shadowVerts.size)
+        val combinedShadows = FloatArray(zoneShadows.size + cattleRanch.shadowVerts.size + townHall.shadowVerts.size + pigFarm.shadowVerts.size)
+        var sOff = 0
+        System.arraycopy(zoneShadows, 0, combinedShadows, sOff, zoneShadows.size); sOff += zoneShadows.size
+        System.arraycopy(cattleRanch.shadowVerts, 0, combinedShadows, sOff, cattleRanch.shadowVerts.size); sOff += cattleRanch.shadowVerts.size
+        System.arraycopy(townHall.shadowVerts, 0, combinedShadows, sOff, townHall.shadowVerts.size); sOff += townHall.shadowVerts.size
+        System.arraycopy(pigFarm.shadowVerts, 0, combinedShadows, sOff, pigFarm.shadowVerts.size)
 
         val baseWater = buildInlandFreshwaterMesh()
-        val combinedWater = FloatArray(baseWater.size + royalPalace.waterVerts.size)
-        System.arraycopy(baseWater, 0, combinedWater, 0, baseWater.size)
-        System.arraycopy(royalPalace.waterVerts, 0, combinedWater, baseWater.size, royalPalace.waterVerts.size)
+        val combinedWater = FloatArray(baseWater.size + cattleRanch.waterVerts.size + pigFarm.waterVerts.size)
+        var wOff = 0
+        System.arraycopy(baseWater, 0, combinedWater, wOff, baseWater.size); wOff += baseWater.size
+        System.arraycopy(cattleRanch.waterVerts, 0, combinedWater, wOff, cattleRanch.waterVerts.size); wOff += cattleRanch.waterVerts.size
+        System.arraycopy(pigFarm.waterVerts, 0, combinedWater, wOff, pigFarm.waterVerts.size)
 
         return WorldTerrainZonesData(allChunks, combinedShadows, combinedWater)
     }
@@ -966,11 +1050,24 @@ object WorldTerrainZonesBuilder {
     // =========================================================================
     // ZONE 1: 깊은 숲 (ANCIENT OAK & CONIFER WOODLAND + WOODCUTTER'S CLEARING)
     // =========================================================================
-    private fun buildForestZone(mesh: ZoneMeshBuilder, forest: WorldForestBuilder, shadows: ZoneShadowBuilder) {
-        val cx = WorldGeography.FOREST_X
-        val cz = WorldGeography.FOREST_Z
-        val rng = FastRng(11047)
-        var seed = 5001
+    private fun buildForestZone(
+        mesh: ZoneMeshBuilder,
+        forest: WorldForestBuilder,
+        shadows: ZoneShadowBuilder,
+        cx: Float = WorldGeography.FOREST_X,
+        cz: Float = WorldGeography.FOREST_Z,
+        zoneR: Float = WorldGeography.FOREST_R,
+        rngSeed: Int = 11047,
+        seedStart: Int = 5001,
+        coreTreeTarget: Int = 165,
+        totalTreeTarget: Int = 215,
+        undergrowthCount: Int = 105,
+        treeScaleMul: Float = 1.0f
+    ) {
+        val rng = FastRng(rngSeed)
+        var seed = seedStart
+        val radiusRatio = zoneR / WorldGeography.FOREST_R
+        val gapMul = if (radiusRatio > 1.25f) 1.55f else 1.0f
 
         // 1A. Woodcutter's rustic timber cabin nestled snugly inside a small sunlit woodland glade
         val cabX = cx + 8f
@@ -1020,7 +1117,7 @@ object WorldTerrainZonesBuilder {
         // Chopping stumps & fallen ancient mossy timber scattered beneath the deep forest canopy
         for (i in 0 until 20) {
             val a = rng.nextFloat() * TWO_PI
-            val rad = if (i < 6) 11f + rng.nextFloat() * 14f else 18f + rng.nextFloat() * 68f
+            val rad = if (i < 6) 11f + rng.nextFloat() * 14f else 18f + rng.nextFloat() * (68f * radiusRatio)
             val sx = cx + cos(a) * rad
             val sz = cz + sin(a) * rad
             if (hypot(sx - cabX, sz - cabZ) < 10.5f) continue
@@ -1050,21 +1147,21 @@ object WorldTerrainZonesBuilder {
         // 1C. Unmistakable Dense Multi-Tier Primeval Forest Core + Organically Feathered Outer Woodland
         // Dense interlocking canopy of towering ancient oaks & Norway spruces in the core (minGap 5.2..6.5u, scale 1.7..2.9x)
         // smoothly thinning outward with multi-lobe organic edge jitter so there is ZERO circular boundary!
-        val placed = ArrayList<FloatArray>(230)
+        val placed = ArrayList<FloatArray>(totalTreeTarget + 16)
         // First pass: dense primeval woodland interior (interlocking canopy right up to the cozy woodcutter's clearing!)
         for (attempt in 0 until 1500) {
-            if (placed.size >= 165) break
+            if (placed.size >= coreTreeTarget) break
             val ang = rng.nextFloat() * TWO_PI
             val edgeJitter = 1f + 0.22f * sin(ang * 3f + 0.5f) + 0.14f * cos(ang * 5f - 1.2f) + 0.08f * sin(ang * 7f + 2.1f)
-            val rad = sqrt(rng.nextFloat()) * (WorldGeography.FOREST_R * 0.86f) * edgeJitter
+            val rad = sqrt(rng.nextFloat()) * (zoneR * 0.86f) * edgeJitter
             val tx = cx + cos(ang) * rad
             val tz = cz + sin(ang) * rad
             // Keep ONLY a snug rustic clearing around the cabin & immediately adjacent log stacks
             if (hypot(tx - cabX, tz - cabZ) < 13.5f) continue
             // Keep a narrow winding mossy forest entrance path on the SE side of the cabin
             if (tx > cabX - 4f && tx < cabX + 36f && abs((tz - cabZ) - (tx - cabX) * 0.55f) < 4.2f) continue
-            val coreT = (rad / (WorldGeography.FOREST_R * 0.86f)).coerceIn(0f, 1f)
-            val minGap = 5.4f + coreT * 2.4f
+            val coreT = (rad / (zoneR * 0.86f)).coerceIn(0f, 1f)
+            val minGap = (5.4f + coreT * 2.4f) * gapMul
             var tooClose = false
             for (p in placed) {
                 val dx = p[0] - tx; val dz = p[1] - tz
@@ -1074,9 +1171,9 @@ object WorldTerrainZonesBuilder {
             placed.add(floatArrayOf(tx, tz))
             val ty = terrainY(tx, tz)
             // Towering ancient woodland canopy (1.75 .. 2.85x scale!) so the forest immediately towers above open plains
-            val sc = (1.75f + rng.nextFloat() * 1.12f) * (1.06f - coreT * 0.16f)
+            val sc = (1.75f + rng.nextFloat() * 1.12f) * (1.06f - coreT * 0.16f) * treeScaleMul
             val rot = rng.nextFloat() * TWO_PI
-            val isHero = (placed.size % 3 == 0) || rad < 38f
+            val isHero = if (radiusRatio > 1.25f) (placed.size % 5 == 0) else ((placed.size % 3 == 0) || rad < 38f)
             if (rng.nextFloat() < 0.52f) {
                 val pal = deepConiferPal[rng.nextInt(deepConiferPal.size)]
                 forest.addConiferTree(tx, ty - 0.28f, tz, sc * 1.12f, rot, seed++, pal[0], pal[1], pal[2], detailed = isHero)
@@ -1090,14 +1187,14 @@ object WorldTerrainZonesBuilder {
 
         // Second pass: organically feathered outer woodland groves dissolving smoothly into surrounding Aurelia trees
         for (attempt in 0 until 520) {
-            if (placed.size >= 215) break
+            if (placed.size >= totalTreeTarget) break
             val ang = rng.nextFloat() * TWO_PI
             val edgeJitter = 1f + 0.24f * sin(ang * 3f + 0.5f) + 0.15f * cos(ang * 5f - 1.2f)
             val fringeT = rng.nextFloat()
-            val rad = (WorldGeography.FOREST_R * 0.72f + fringeT * 52f) * edgeJitter
+            val rad = (zoneR * 0.72f + fringeT * (52f * radiusRatio)) * edgeJitter
             val tx = cx + cos(ang) * rad
             val tz = cz + sin(ang) * rad
-            val minGap = 7.8f + fringeT * 10.5f
+            val minGap = (7.8f + fringeT * 10.5f) * gapMul
             var tooClose = false
             for (p in placed) {
                 val dx = p[0] - tx; val dz = p[1] - tz
@@ -1107,7 +1204,7 @@ object WorldTerrainZonesBuilder {
             placed.add(floatArrayOf(tx, tz))
             val ty = terrainY(tx, tz)
             // Transition scale smoothly down toward normal countryside tree scale at the outer fringe
-            val sc = (1.25f + rng.nextFloat() * 0.95f) * (1.12f - fringeT * 0.24f)
+            val sc = (1.25f + rng.nextFloat() * 0.95f) * (1.12f - fringeT * 0.24f) * treeScaleMul
             val rot = rng.nextFloat() * TWO_PI
             if (rng.nextFloat() < 0.44f) {
                 val pal = CONIFER_PAL[rng.nextInt(CONIFER_PAL.size)]
@@ -1121,22 +1218,24 @@ object WorldTerrainZonesBuilder {
         }
 
         // 1D. Thick Multi-Tier Woodland Undergrowth (dense shrubs, forest ferns & mossy forest boulders)
-        for (i in 0 until 105) {
+        val shrubCutoff = (undergrowthCount * 58) / 105
+        val fernCutoff = (undergrowthCount * 88) / 105
+        for (i in 0 until undergrowthCount) {
             val ang = rng.nextFloat() * TWO_PI
             val edgeJitter = 1f + 0.20f * sin(ang * 3f + 0.5f) + 0.12f * cos(ang * 5f - 1.2f)
-            val rad = sqrt(rng.nextFloat()) * (WorldGeography.FOREST_R * 0.95f) * edgeJitter
+            val rad = sqrt(rng.nextFloat()) * (zoneR * 0.95f) * edgeJitter
             val ux = cx + cos(ang) * rad
             val uz = cz + sin(ang) * rad
             if (hypot(ux - cabX, uz - cabZ) < 11.5f) continue
             val uy = terrainY(ux, uz)
             when {
-                i < 58 -> {
+                i < shrubCutoff -> {
                     val pal = deepOakPal[rng.nextInt(deepOakPal.size)]
-                    val sc = 0.85f + rng.nextFloat() * 0.95f
+                    val sc = (0.85f + rng.nextFloat() * 0.95f) * treeScaleMul.coerceAtMost(1.25f)
                     forest.addShrub(ux, uy - 0.06f, uz, sc, seed++, pal[0] * 0.88f, pal[1] * 0.94f, pal[2] * 0.82f)
                     shadows.addShadow(ux, uz, 1.25f * sc, 1.28f)
                 }
-                i < 88 -> {
+                i < fernCutoff -> {
                     // Lush forest floor fern tufts under the canopy
                     val w = 1.25f + rng.nextFloat() * 0.95f
                     val h = 0.85f + rng.nextFloat() * 0.72f
@@ -1159,17 +1258,25 @@ object WorldTerrainZonesBuilder {
     // spoked-wheel shaft headframe & steam winding house, blast furnace smelter
     // foundry with glowing molten hearth, cast-iron pig-iron ingot stacks & pines!
     // =========================================================================
-    private fun buildIronMineZone(mesh: ZoneMeshBuilder, forest: WorldForestBuilder, shadows: ZoneShadowBuilder) {
-        val cx = WorldGeography.IRON_MINE_X
-        val cz = WorldGeography.IRON_MINE_Z
-        val rng = FastRng(22913)
-        var seed = 6001
+    private fun buildIronMineZone(
+        mesh: ZoneMeshBuilder,
+        forest: WorldForestBuilder,
+        shadows: ZoneShadowBuilder,
+        cx: Float = WorldGeography.IRON_MINE_X,
+        cz: Float = WorldGeography.IRON_MINE_Z,
+        mRotOverride: Float? = null,
+        rngSeed: Int = 22913,
+        seedStart: Int = 6001
+    ) {
+        val rng = FastRng(rngSeed)
+        var seed = seedStart
 
-        // Mine local coordinate frame: +U climbs SW into the iron-ore massif; +V runs NW along the curved cliff face
+        // Mine local coordinate frame: +U climbs into the iron-ore massif; +V runs along the curved cliff face
         // (rx = -fz, rz = fx guarantees exact outward CCW winding on every stepped bench!)
-        val fx = -0.70710677f; val fz = 0.70710677f
+        val fx = if (mRotOverride != null) cos(mRotOverride) else -0.70710677f
+        val fz = if (mRotOverride != null) sin(mRotOverride) else 0.70710677f
         val rx = -fz; val rz = fx
-        val mRot = atan2(fz, fx) // +3*PI/4
+        val mRot = mRotOverride ?: atan2(fz, fx) // +3*PI/4 for default locked inner zone
         fun mwx(u: Float, v: Float) = cx + u * fx + v * rx
         fun mwz(u: Float, v: Float) = cz + u * fz + v * rz
 
@@ -2195,16 +2302,25 @@ object WorldTerrainZonesBuilder {
     // granite mountain massif peaks, wooden cliff scaffolding, dual derrick cranes,
     // stone-hauling rail & trolley, angular talus scree aprons & ashlar block yard!
     // =========================================================================
-    private fun buildGraniteQuarryZone(mesh: ZoneMeshBuilder, forest: WorldForestBuilder, shadows: ZoneShadowBuilder) {
-        val cx = WorldGeography.QUARRY_X
-        val cz = WorldGeography.QUARRY_Z
-        val rng = FastRng(66239)
-        var seed = 10001
+    private fun buildGraniteQuarryZone(
+        mesh: ZoneMeshBuilder,
+        forest: WorldForestBuilder,
+        shadows: ZoneShadowBuilder,
+        cx: Float = WorldGeography.QUARRY_X,
+        cz: Float = WorldGeography.QUARRY_Z,
+        qRotOverride: Float? = null,
+        rngSeed: Int = 66239,
+        seedStart: Int = 10001
+    ) {
+        val rng = FastRng(rngSeed)
+        var seed = seedStart
 
-        // Quarry local coordinate frame: +U climbs ENE into the granite massif; +V runs SSE along the curved quarry face
-        val fx = 0.82f; val fz = -0.57f
-        val rx = 0.57f; val rz = 0.82f
-        val qRot = atan2(fz, fx)
+        // Quarry local coordinate frame: +U climbs into the granite massif; +V runs along the curved quarry face
+        val fx = if (qRotOverride != null) cos(qRotOverride) else 0.82f
+        val fz = if (qRotOverride != null) sin(qRotOverride) else -0.57f
+        val rx = if (qRotOverride != null) -fz else 0.57f
+        val rz = if (qRotOverride != null) fx else 0.82f
+        val qRot = qRotOverride ?: atan2(fz, fx)
         fun qwx(u: Float, v: Float) = cx + u * fx + v * rx
         fun qwz(u: Float, v: Float) = cz + u * fz + v * rz
 
@@ -2477,9 +2593,438 @@ object WorldTerrainZonesBuilder {
     }
 
     // =========================================================================
-    // HIGH-PRECISION TERRAIN-CONFORMING INLAND FRESHWATER MESH (LAKE & RIVER)
-    // Every vertex evaluates WorldGeography.inlandWaterYAt(x, z) so the river flows
-    // naturally downhill along the existing terrain and joins the level Emerald Lake!
+    // 4 GRAND WINDING CARDINAL RIVERS (CENTRAL MOUNTAIN -> NORTH/EAST/SOUTH/WEST OCEANS)
+    // Reuses exact locked Aurelia River craft: multiple 5-arch European stone bridges
+    // with cutwater piers & parapets, riverbank stone & half-timbered watermills
+    // with 12-spoke wooden wheels dipping into water, moored rowboats, reeds & oaks!
+    // =========================================================================
+    private fun buildExpandedRiverZone(
+        mesh: ZoneMeshBuilder,
+        forest: WorldForestBuilder,
+        shadows: ZoneShadowBuilder,
+        river: ExpandedRiverSpec
+    ) {
+        val rng = FastRng(river.rngSeed)
+        var seed = river.baseSeed
+
+        val bridgeCenters = ArrayList<FloatArray>(river.bridgeTs.size)
+        val millCenters = ArrayList<FloatArray>(river.millTs.size)
+
+        // 0. Natural Alpine Mountain Spring Headwater Crags & Cascading Brook Boulders (t = 0.006..0.24)
+        run {
+            val spX = river.pointXAt(0.008f)
+            val spZ = river.pointZAt(0.008f)
+            val spAng = river.tangentAngleAt(0.010f)
+            val fCos = cos(spAng); val fSin = sin(spAng)
+            val nx = -fSin; val nz = fCos
+            val spWy = max(river.waterYAtT(0.010f), terrainY(spX, spZ))
+            // Mossy rocky spring grotto cradling the emerging hairline mountain brook
+            val springRocks = arrayOf(
+                floatArrayOf(-5.5f, 0f, 4.6f, 3.3f),
+                floatArrayOf(-3.2f, -5.6f, 3.8f, 2.7f),
+                floatArrayOf(-3.0f, 5.8f, 4.0f, 2.8f),
+                floatArrayOf(4.2f, -6.4f, 2.8f, 1.9f),
+                floatArrayOf(5.4f, 6.6f, 3.0f, 2.0f)
+            )
+            for (sr in springRocks) {
+                val rx = spX + fCos * sr[0] + nx * sr[1]
+                val rz = spZ + fSin * sr[0] + nz * sr[1]
+                val ry = max(spWy - 0.5f, terrainY(rx, rz))
+                mesh.addSculptedCrag(rx, ry - 0.7f, rz, sr[2], sr[3], sr[2] * 0.88f, rng.nextFloat() * TWO_PI, seed++, 0.54f, 0.56f, 0.53f)
+            }
+            // Cascading mossy granite boulders & alpine conifers tightly hugging the slender mountain headwater
+            val brookSteps = 18
+            for (k in 1..brookSteps) {
+                val t = 0.010f + (k.toFloat() / brookSteps) * 0.13f
+                val bx = river.pointXAt(t)
+                val bz = river.pointZAt(t)
+                val bAng = river.tangentAngleAt(t)
+                val bnx = -sin(bAng); val bnz = cos(bAng)
+                val w = river.effectiveHalfWidthAt(t)
+                for (side in floatArrayOf(-1f, 1f)) {
+                    if (rng.nextFloat() < 0.78f) {
+                        val rockOff = w * (0.95f + rng.nextFloat() * 0.45f) + 1.2f
+                        val rx = bx + bnx * side * rockOff + (rng.nextFloat() - 0.5f) * 3.5f
+                        val rz = bz + bnz * side * rockOff + (rng.nextFloat() - 0.5f) * 3.5f
+                        val ry = terrainY(rx, rz)
+                        val bs = (0.75f + 0.55f * (k.toFloat() / brookSteps)) * (1.1f + rng.nextFloat() * 1.15f)
+                        mesh.addSculptedCrag(rx, ry - 0.45f, rz, bs * 1.32f, bs * 0.68f, bs * 1.05f, rng.nextFloat() * TWO_PI, seed++, 0.50f, 0.53f, 0.50f)
+                    }
+                    if (k % 2 == 0 && rng.nextFloat() < 0.52f) {
+                        val treeOff = w + 10f + rng.nextFloat() * 14f
+                        val tx = bx + bnx * side * treeOff + (rng.nextFloat() - 0.5f) * 6f
+                        val tz = bz + bnz * side * treeOff + (rng.nextFloat() - 0.5f) * 6f
+                        val ty = terrainY(tx, tz)
+                        if (ty > river.waterYAtT(t) + 0.6f && ty < 178f) {
+                            val sc = 1.05f + rng.nextFloat() * 0.72f
+                            val pal = CONIFER_PAL[rng.nextInt(CONIFER_PAL.size)]
+                            forest.addConiferTree(tx, ty - 0.22f, tz, sc, rng.nextFloat() * TWO_PI, seed++, pal[0], pal[1], pal[2], detailed = (k % 6 == 0))
+                            shadows.addShadow(tx, tz, 1.72f * sc, 1.45f)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 1. Grand 5-Arch European Stone Bridges spanning seamlessly from natural bank to bank
+        for (bt in river.bridgeTs) {
+            val brX = river.pointXAt(bt)
+            val brZ = river.pointZAt(bt)
+            if (WorldGeography.continentMask(brX, brZ) < 0.08f) continue
+            bridgeCenters.add(floatArrayOf(brX, brZ))
+            val wyBridge = river.waterYAtT(bt)
+            val riverAngle = river.tangentAngleAt(bt)
+            val brRot = riverAngle + (PI * 0.5).toFloat()
+            val bCos = cos(brRot)
+            val bSin = sin(brRot)
+            fun bwx(u: Float, v: Float) = brX + u * bCos - v * bSin
+            fun bwz(u: Float, v: Float) = brZ + u * bSin + v * bCos
+
+            val effW = river.effectiveHalfWidthAt(bt)
+            fun findBankDist(sign: Float): Float {
+                var d = effW * 0.85f
+                while (d <= effW * 1.58f) {
+                    val tx = bwx(sign * d, 0f)
+                    val tz = bwz(sign * d, 0f)
+                    if (terrainY(tx, tz) >= wyBridge + 0.75f) return d + 5.5f
+                    d += 4.5f
+                }
+                return effW * 1.26f
+            }
+            val uNeg = -findBankDist(-1f)
+            val uPos = findBankDist(1f)
+            val spanLen = uPos - uNeg
+            val uMidBridge = (uNeg + uPos) * 0.5f
+            val spanHalf = spanLen * 0.5f
+            val bridgeW = 8.4f
+
+            val endBankA = max(wyBridge + 1.0f, terrainY(bwx(uNeg, 0f), bwz(uNeg, 0f)))
+            val endBankB = max(wyBridge + 1.0f, terrainY(bwx(uPos, 0f), bwz(uPos, 0f)))
+            val bankAvg = (endBankA + endBankB) * 0.5f
+            val crownY = max(bankAvg + 4.4f, wyBridge + 7.4f)
+
+            val archCount = 5
+            val bayStep = spanLen / archCount
+            for (p in 0..archCount) {
+                val pu = uNeg + p * bayStep
+                val pierBot = wyBridge - 9.0f
+                val localFrac = ((pu - uMidBridge) / spanHalf).coerceIn(-1f, 1f)
+                val archProf = (1f - localFrac * localFrac).coerceIn(0f, 1f)
+                val endT = (pu - uNeg) / spanLen
+                val linY = endBankA + (endBankB - endBankA) * endT
+                val deckHere = linY + (crownY - bankAvg) * archProf
+                val pierW = if (p == 0 || p == archCount) 4.6f else 3.0f
+                mesh.addRotBox(MatId.STONE_LIGHT, bwx(pu, 0f), pierBot, bwz(pu, 0f), pierW, (deckHere - 0.5f) - pierBot, bridgeW + 1.2f, brRot, 0.84f, 0.82f, 0.78f)
+                if (p in 1 until archCount) {
+                    for (endS in floatArrayOf(-1f, 1f)) {
+                        mesh.addCylinder(
+                            MatId.STONE_LIGHT,
+                            bwx(pu, endS * (bridgeW * 0.5f + 0.65f)), pierBot, bwz(pu, endS * (bridgeW * 0.5f + 0.65f)),
+                            1.55f, 1.15f, (wyBridge + 3.2f) - pierBot, 6, 0.80f, 0.78f, 0.74f
+                        )
+                    }
+                }
+            }
+            for (endU in floatArrayOf(uNeg - 2.4f, uPos + 2.4f)) {
+                val eY = if (endU < uMidBridge) endBankA else endBankB
+                mesh.addRotBox(MatId.STONE_LIGHT, bwx(endU, 0f), eY - 6.8f, bwz(endU, 0f), 5.6f, 7.0f, bridgeW + 0.8f, brRot, 0.84f, 0.82f, 0.78f)
+            }
+
+            val deckSegs = 40
+            val archHalfR = bayStep * 0.43f
+            for (i in 0 until deckSegs) {
+                val u0 = uNeg + (i.toFloat() / deckSegs) * spanLen
+                val u1 = uNeg + ((i + 1).toFloat() / deckSegs) * spanLen
+                val uMid = (u0 + u1) * 0.5f
+                val segLen = u1 - u0
+                val normPos = ((uMid - uMidBridge) / spanHalf).coerceIn(-1f, 1f)
+                val archProfile = (1f - normPos * normPos).coerceIn(0f, 1f)
+                val endT = (uMid - uNeg) / spanLen
+                val linearEndY = endBankA + (endBankB - endBankA) * endT
+                val yDeck = linearEndY + (crownY - bankAvg) * archProfile
+
+                var yUnderside = yDeck - 1.35f
+                for (bay in 0 until archCount) {
+                    val bayCenter = uNeg + (bay + 0.5f) * bayStep
+                    val du = abs(uMid - bayCenter)
+                    if (du < archHalfR) {
+                        val normArch = du / archHalfR
+                        val archRise = sqrt(max(0f, 1f - normArch * normArch)) * 3.8f
+                        yUnderside = min(yUnderside, wyBridge + 1.15f + archRise)
+                    }
+                }
+                val spandrelH = max(0.95f, yDeck - yUnderside)
+                mesh.addRotBox(MatId.STONE_LIGHT, bwx(uMid, 0f), yUnderside, bwz(uMid, 0f), segLen + 0.16f, spandrelH, bridgeW, brRot, 0.90f, 0.88f, 0.84f)
+                mesh.addRotBox(MatId.DIRT_ROAD, bwx(uMid, 0f), yDeck, bwz(uMid, 0f), segLen + 0.12f, 0.16f, bridgeW - 1.35f, brRot, 0.84f, 0.80f, 0.74f, custom = CustomWorldMat.DIRT_ROAD)
+                for (side in floatArrayOf(-(bridgeW * 0.5f - 0.36f), bridgeW * 0.5f - 0.36f)) {
+                    mesh.addRotBox(MatId.STONE_LIGHT, bwx(uMid, side), yDeck, bwz(uMid, side), segLen + 0.12f, 1.25f, 0.72f, brRot, 0.92f, 0.90f, 0.86f)
+                    mesh.addRotBox(MatId.STONE_LIGHT, bwx(uMid, side), yDeck + 1.22f, bwz(uMid, side), segLen + 0.14f, 0.24f, 0.88f, brRot, 0.96f, 0.94f, 0.90f)
+                }
+            }
+            for (endU in floatArrayOf(uNeg, uPos)) {
+                val eY = if (endU < uMidBridge) endBankA else endBankB
+                for (side in floatArrayOf(-(bridgeW * 0.5f - 0.36f), bridgeW * 0.5f - 0.36f)) {
+                    mesh.addRotBox(MatId.STONE_LIGHT, bwx(endU, side), eY - 3.0f, bwz(endU, side), 1.35f, 5.1f, 1.35f, brRot, 0.94f, 0.92f, 0.88f)
+                }
+            }
+        }
+
+        // 2. Riverbank Stone & Half-Timbered Watermills + 12-Spoke Wooden Waterwheels + Moored Rowboats
+        for (mt in river.millTs) {
+            val millRiverX = river.pointXAt(mt)
+            val millRiverZ = river.pointZAt(mt)
+            if (WorldGeography.continentMask(millRiverX, millRiverZ) < 0.08f) continue
+            val wyMill = river.waterYAtT(mt)
+            val millRot = river.tangentAngleAt(mt)
+            val mCos = cos(millRot)
+            val mSin = sin(millRot)
+            val millEffW = river.effectiveHalfWidthAt(mt)
+            var edgeDist = millEffW * 1.05f
+            var md = millEffW * 0.72f
+            while (md <= millEffW * 1.48f) {
+                val tx = millRiverX - mSin * md
+                val tz = millRiverZ + mCos * md
+                if (terrainY(tx, tz) >= wyMill + 0.30f) {
+                    edgeDist = md
+                    break
+                }
+                md += 4.0f
+            }
+            val millCenterX = millRiverX - mSin * (edgeDist + 4.8f)
+            val millCenterZ = millRiverZ + mCos * (edgeDist + 4.8f)
+            millCenters.add(floatArrayOf(millCenterX, millCenterZ))
+            val millY = max(terrainY(millCenterX, millCenterZ), wyMill + 1.1f)
+            mesh.addRotBox(MatId.STONE_LIGHT, millCenterX, millY - 7.5f, millCenterZ, 11.4f, 10.8f, 8.8f, millRot, 0.88f, 0.86f, 0.82f)
+            mesh.addRotBox(MatId.WALL_WARM, millCenterX, millY + 3.3f, millCenterZ, 11.6f, 3.8f, 9.0f, millRot, 0.96f, 0.93f, 0.86f)
+            mesh.addPitchedRoof(MatId.ROOF_TERRACOTTA, MatId.WALL_WARM, millCenterX, millY + 7.05f, millCenterZ, 12.0f, 9.2f, 3.8f, millRot, 0.96f, 0.88f, 0.80f)
+            shadows.addShadow(millCenterX, millCenterZ, 9.2f, 1.38f)
+
+            val wheelOffsetZ = -5.4f
+            val whX = millCenterX - mSin * wheelOffsetZ
+            val whZ = millCenterZ + mCos * wheelOffsetZ
+            val whY = wyMill + 2.0f
+            val whRad = 2.85f
+            mesh.addBeam(
+                MatId.TIMBER_DARK,
+                millCenterX - mSin * (-3.6f), whY, millCenterZ + mCos * (-3.6f),
+                millCenterX - mSin * (-6.7f), whY, millCenterZ + mCos * (-6.7f),
+                0.48f, 0.78f, 0.68f, 0.56f
+            )
+            val spokes = 12
+            for (k in 0 until spokes) {
+                val a0 = (k.toFloat() / spokes) * TWO_PI
+                val a1 = ((k + 1).toFloat() / spokes) * TWO_PI
+                val c0 = cos(a0); val s0 = sin(a0)
+                val c1 = cos(a1); val s1 = sin(a1)
+                val rx0 = whX + mCos * (c0 * whRad); val ry0 = whY + s0 * whRad; val rz0 = whZ + mSin * (c0 * whRad)
+                val rx1 = whX + mCos * (c1 * whRad); val ry1 = whY + s1 * whRad; val rz1 = whZ + mSin * (c1 * whRad)
+                mesh.addBeam(MatId.TIMBER_DARK, rx0, ry0, rz0, rx1, ry1, rz1, 0.25f, 0.78f, 0.66f, 0.52f)
+                mesh.addBeam(MatId.TIMBER_DARK, whX, whY, whZ, rx0, ry0, rz0, 0.17f, 0.80f, 0.68f, 0.54f)
+                val pInX = rx0 - mSin * (-0.80f); val pInZ = rz0 + mCos * (-0.80f)
+                val pOutX = rx0 - mSin * 0.80f; val pOutZ = rz0 + mCos * 0.80f
+                mesh.addBeam(MatId.TIMBER_BARN, pInX, ry0, pInZ, pOutX, ry0, pOutZ, 0.36f, 0.86f, 0.74f, 0.58f)
+            }
+            val boatX = millRiverX - mSin * (millEffW * 0.42f) + mCos * 15f
+            val boatZ = millRiverZ + mCos * (millEffW * 0.42f) + mSin * 15f
+            addWoodenRowboat(mesh, boatX, wyMill, boatZ, millRot + 0.18f)
+        }
+
+        // 3. Riverbank Cattail Reeds, Smooth River Boulders & Framing Streamside Oaks along the full winding river
+        val bankSamples = 68
+        for (i in 2 until bankSamples) {
+            val t = i.toFloat() / bankSamples
+            val rcx = river.pointXAt(t)
+            val rcz = river.pointZAt(t)
+            if (WorldGeography.continentMask(rcx, rcz) < 0.05f) continue
+            val rAng = river.tangentAngleAt(t)
+            val nx = -sin(rAng)
+            val nz = cos(rAng)
+            val localW = river.effectiveHalfWidthAt(t)
+            val localWy = river.waterYAtT(t)
+
+            for (side in floatArrayOf(-1f, 1f)) {
+                val reedDist = localW * (1.02f + rng.nextFloat() * 0.22f)
+                val px = rcx + nx * side * reedDist + (rng.nextFloat() - 0.5f) * 16f
+                val pz = rcz + nz * side * reedDist + (rng.nextFloat() - 0.5f) * 16f
+                var blocked = false
+                for (bc in bridgeCenters) if (hypot(px - bc[0], pz - bc[1]) < 32f) { blocked = true; break }
+                if (!blocked) for (mc in millCenters) if (hypot(px - mc[0], pz - mc[1]) < 20f) { blocked = true; break }
+                if (blocked) continue
+
+                val py = terrainY(px, pz)
+                if (localWy < 105f && py in (localWy - 0.85f)..(localWy + 2.4f)) {
+                    mesh.addGrassOrReedTuft(px, py, pz, 1.70f + rng.nextFloat() * 0.85f, 1.65f + rng.nextFloat() * 1.15f, rng.nextFloat() * TWO_PI, 0.76f, 0.92f, 0.62f)
+                }
+                if (rng.nextFloat() < 0.36f && py > localWy - 0.5f) {
+                    val bs = (0.85f + 0.45f * (localW / river.baseHalfWidth).coerceIn(0.2f, 1.1f)) * (1.15f + rng.nextFloat() * 1.55f)
+                    mesh.addSculptedCrag(px + nx * side * 2.0f, py - 0.45f, pz + nz * side * 2.0f, bs * 1.34f, bs * 0.70f, bs * 1.06f, rng.nextFloat() * TWO_PI, seed++, 0.54f, 0.56f, 0.52f)
+                }
+                if (rng.nextFloat() < 0.46f) {
+                    val treeDist = localW * 1.38f + 18f + rng.nextFloat() * 32f
+                    val tx = rcx + nx * side * treeDist + (rng.nextFloat() - 0.5f) * 18f
+                    val tz = rcz + nz * side * treeDist + (rng.nextFloat() - 0.5f) * 18f
+                    if (WorldGeography.continentMask(tx, tz) < 0.08f) continue
+                    var tBlocked = false
+                    for (bc in bridgeCenters) if (hypot(tx - bc[0], tz - bc[1]) < 38f) { tBlocked = true; break }
+                    if (!tBlocked) for (mc in millCenters) if (hypot(tx - mc[0], tz - mc[1]) < 24f) { tBlocked = true; break }
+                    if (tBlocked) continue
+                    val ty = terrainY(tx, tz)
+                    if (ty > localWy + 0.95f && ty < 145f) {
+                        val sc = 1.35f + rng.nextFloat() * 0.95f
+                        val isHero = (i % 5 == 0)
+                        if (rng.nextFloat() < 0.28f) {
+                            val pal = CONIFER_PAL[rng.nextInt(CONIFER_PAL.size)]
+                            forest.addConiferTree(tx, ty - 0.22f, tz, sc, rng.nextFloat() * TWO_PI, seed++, pal[0], pal[1], pal[2], detailed = isHero)
+                            shadows.addShadow(tx, tz, 1.85f * sc, 1.45f)
+                        } else {
+                            val pal = OAK_PAL[rng.nextInt(OAK_PAL.size)]
+                            forest.addOakTree(tx, ty - 0.22f, tz, sc, rng.nextFloat() * TWO_PI, seed++, pal[0], pal[1], pal[2], detailed = isHero)
+                            shadows.addShadow(tx, tz, 2.25f * sc, 1.38f)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // 6 SCENIC EXPANDED EMERALD LAKES ACROSS AURELIA
+    // Reuses exact locked Emerald Lake craft: weathered oak fishing pier with
+    // T-head & lantern post, stone-plinth lakeside boathouse, floating wooden
+    // rowboats, shoreline cattail reeds, smooth boulders & framing oaks/pines!
+    // =========================================================================
+    private fun buildExpandedLakeZone(
+        mesh: ZoneMeshBuilder,
+        forest: WorldForestBuilder,
+        shadows: ZoneShadowBuilder,
+        lake: ExpandedLakeSpec
+    ) {
+        val wy = lake.waterY
+        val rng = FastRng(lake.rngSeed)
+        var seed = lake.baseSeed
+
+        // 1. Weathered Oak Fishing Pier / Jetty projecting inward from shore at lake.pierAngle
+        var shoreScale = 1.04f
+        var s = 0.86f
+        while (s <= 1.24f) {
+            val tx = lake.shorePointX(lake.pierAngle, s)
+            val tz = lake.shorePointZ(lake.pierAngle, s)
+            if (terrainY(tx, tz) >= wy + 0.35f) {
+                shoreScale = s
+                break
+            }
+            s += 0.03f
+        }
+        val pierStartX = lake.shorePointX(lake.pierAngle, shoreScale)
+        val pierStartZ = lake.shorePointZ(lake.pierAngle, shoreScale)
+        val pierRot = atan2(lake.z - pierStartZ, lake.x - pierStartX)
+        val pCos = cos(pierRot)
+        val pSin = sin(pierRot)
+        fun jwx(u: Float, v: Float) = pierStartX + u * pCos - v * pSin
+        fun jwz(u: Float, v: Float) = pierStartZ + u * pSin + v * pCos
+
+        val deckY = max(wy + 1.05f, terrainY(pierStartX, pierStartZ) + 0.30f)
+        val pierLen = 30f
+        val pierW = 5.0f
+
+        for (i in 0..7) {
+            val along = i * (pierLen / 7f)
+            for (side in floatArrayOf(-pierW * 0.44f, pierW * 0.44f)) {
+                val px = jwx(along, side); val pz = jwz(along, side)
+                val bedY = min(terrainY(px, pz) - 1.0f, wy - 4.5f)
+                mesh.addCylinder(MatId.TIMBER_DARK, px, bedY, pz, 0.30f, 0.25f, (deckY + 1.0f) - bedY, 7, 0.74f, 0.66f, 0.56f)
+            }
+        }
+        for (side in floatArrayOf(-pierW * 0.36f, 0f, pierW * 0.36f)) {
+            mesh.addBeam(MatId.TIMBER_DARK, jwx(0f, side), deckY - 0.18f, jwz(0f, side), jwx(pierLen, side), deckY - 0.18f, jwz(pierLen, side), 0.30f, 0.76f, 0.68f, 0.58f)
+        }
+        val numPlanks = 36
+        for (p in 0 until numPlanks) {
+            val along = (p + 0.5f) * (pierLen / numPlanks)
+            val tint = 0.86f + (p % 3) * 0.05f
+            mesh.addRotBox(MatId.TIMBER_BARN, jwx(along, 0f), deckY, jwz(along, 0f), (pierLen / numPlanks) * 0.86f, 0.18f, pierW, pierRot, tint, tint * 0.94f, tint * 0.84f)
+        }
+        // T-head end platform + lantern post + cargo crates & barrel
+        mesh.addRotBox(MatId.TIMBER_BARN, jwx(pierLen + 1.8f, 0f), deckY, jwz(pierLen + 1.8f, 0f), 4.0f, 0.20f, 10.2f, pierRot, 0.90f, 0.84f, 0.74f)
+        for (side in floatArrayOf(-4.5f, 4.5f)) {
+            val px = jwx(pierLen + 3.0f, side); val pz = jwz(pierLen + 3.0f, side)
+            mesh.addCylinder(MatId.TIMBER_DARK, px, wy - 5.2f, pz, 0.32f, 0.28f, (deckY + 1.15f) - (wy - 5.2f), 7, 0.72f, 0.64f, 0.54f)
+        }
+        val lpX = jwx(pierLen + 2.8f, -4.0f); val lpZ = jwz(pierLen + 2.8f, -4.0f)
+        mesh.addCylinder(MatId.TIMBER_DARK, lpX, deckY, lpZ, 0.15f, 0.13f, 3.8f, 6, 0.72f, 0.66f, 0.58f)
+        mesh.addRotBox(MatId.CANVAS_COLOR, lpX, deckY + 3.6f, lpZ, 0.45f, 0.60f, 0.45f, pierRot, 1.0f, 0.82f, 0.34f)
+        mesh.addRotBox(MatId.TIMBER_BARN, jwx(pierLen + 1.4f, 2.6f), deckY + 0.20f, jwz(pierLen + 1.4f, 2.6f), 1.4f, 1.05f, 1.4f, pierRot + 0.2f, 0.88f, 0.78f, 0.64f)
+        mesh.addCylinder(MatId.TIMBER_DARK, jwx(pierLen - 2.4f, -1.6f), deckY + 0.20f, jwz(pierLen - 2.4f, -1.6f), 0.48f, 0.46f, 1.2f, 8, 0.80f, 0.68f, 0.54f)
+
+        // 2. Lakeside Timber Boathouse seated firmly on deep stone shoreline plinth
+        val bhX = jwx(-7.8f, -6.4f); val bhZ = jwz(-7.8f, -6.4f)
+        val bhY = max(terrainY(bhX, bhZ), wy + 0.85f)
+        mesh.addRotBox(MatId.STONE_LIGHT, bhX, bhY - 6.5f, bhZ, 10.2f, 7.1f, 7.8f, pierRot, 0.82f, 0.82f, 0.78f)
+        mesh.addRotBox(MatId.TIMBER_BARN, bhX, bhY + 0.6f, bhZ, 9.6f, 3.9f, 7.2f, pierRot, 0.86f, 0.78f, 0.68f)
+        mesh.addPitchedRoof(MatId.ROOF_SLATE, MatId.TIMBER_BARN, bhX, bhY + 4.45f, bhZ, 10.0f, 7.5f, 3.2f, pierRot, 0.76f, 0.80f, 0.86f)
+        shadows.addShadow(bhX, bhZ, 7.8f, 1.34f)
+
+        // 3. 3 Sculpted Wooden Rowboats floating gracefully at lake.waterY
+        addWoodenRowboat(mesh, jwx(pierLen + 2.6f, 8.6f), wy, jwz(pierLen + 2.6f, 8.6f), pierRot + 0.45f)
+        addWoodenRowboat(mesh, lake.shorePointX(lake.pierAngle + 1.45f, 0.42f), wy, lake.shorePointZ(lake.pierAngle + 1.45f, 0.42f), pierRot - 1.1f)
+        addWoodenRowboat(mesh, lake.shorePointX(lake.pierAngle - 2.15f, 0.52f), wy, lake.shorePointZ(lake.pierAngle - 2.15f, 0.52f), pierRot + 2.0f)
+
+        // 4. Lush Lakeside Cattail Reeds, Smooth Shoreline Boulders & Framing Oaks/Conifers
+        val reedCount = 96
+        for (i in 0 until reedCount) {
+            val ang = (i.toFloat() / reedCount) * TWO_PI + (rng.nextFloat() - 0.5f) * 0.06f
+            val rimScale = 0.96f + rng.nextFloat() * 0.14f
+            val rx = lake.shorePointX(ang, rimScale)
+            val rz = lake.shorePointZ(ang, rimScale)
+            if (hypot(rx - pierStartX, rz - pierStartZ) < 22f || hypot(rx - bhX, rz - bhZ) < 16f) continue
+            val ry = terrainY(rx, rz)
+            if (ry in (wy - 0.85f)..(wy + 2.2f)) {
+                val h = 1.65f + rng.nextFloat() * 1.25f
+                mesh.addGrassOrReedTuft(rx, ry, rz, 1.65f + rng.nextFloat() * 0.85f, h, rng.nextFloat() * TWO_PI, 0.76f, 0.92f, 0.62f)
+                if (i % 3 == 0) {
+                    mesh.addCylinder(MatId.TIMBER_DARK, rx, ry + h * 0.72f, rz, 0.10f, 0.10f, 0.48f, 6, 0.44f, 0.28f, 0.18f)
+                }
+            }
+        }
+        val boulderCount = 28
+        for (i in 0 until boulderCount) {
+            val ang = (i.toFloat() / boulderCount) * TWO_PI + rng.nextFloat() * 0.16f
+            val rx = lake.shorePointX(ang, 1.04f + rng.nextFloat() * 0.09f)
+            val rz = lake.shorePointZ(ang, 1.04f + rng.nextFloat() * 0.09f)
+            if (hypot(rx - pierStartX, rz - pierStartZ) < 24f || hypot(rx - bhX, rz - bhZ) < 18f) continue
+            val ry = terrainY(rx, rz)
+            if (ry > wy - 0.6f) {
+                val bs = 1.45f + rng.nextFloat() * 1.85f
+                mesh.addSculptedCrag(rx, ry - 0.5f, rz, bs * 1.36f, bs * 0.70f, bs * 1.08f, rng.nextFloat() * TWO_PI, seed++, 0.56f, 0.58f, 0.54f)
+            }
+        }
+        val treeCount = 34
+        for (i in 0 until treeCount) {
+            val ang = (i.toFloat() / treeCount) * TWO_PI + rng.nextFloat() * 0.14f
+            val tx = lake.shorePointX(ang, 1.15f + rng.nextFloat() * 0.18f)
+            val tz = lake.shorePointZ(ang, 1.15f + rng.nextFloat() * 0.18f)
+            if (hypot(tx - pierStartX, tz - pierStartZ) < 28f || hypot(tx - bhX, tz - bhZ) < 22f) continue
+            val ty = terrainY(tx, tz)
+            if (ty < wy + 0.8f || ty > 145f) continue
+            val sc = 1.35f + rng.nextFloat() * 0.95f
+            val isHero = (i % 4 == 0)
+            if (i % 3 == 0) {
+                val pal = CONIFER_PAL[rng.nextInt(CONIFER_PAL.size)]
+                forest.addConiferTree(tx, ty - 0.22f, tz, sc, rng.nextFloat() * TWO_PI, seed++, pal[0], pal[1], pal[2], detailed = isHero)
+                shadows.addShadow(tx, tz, 1.85f * sc, 1.45f)
+            } else {
+                val pal = OAK_PAL[rng.nextInt(OAK_PAL.size)]
+                forest.addOakTree(tx, ty - 0.22f, tz, sc, rng.nextFloat() * TWO_PI, seed++, pal[0], pal[1], pal[2], detailed = isHero)
+                shadows.addShadow(tx, tz, 2.25f * sc, 1.38f)
+            }
+        }
+    }
+
+    // =========================================================================
+    // HIGH-PRECISION TERRAIN-CONFORMING INLAND FRESHWATER MESH
+    // 1. Locked inner Emerald Lake & Aurelia Valley River (100% preserved)
+    // 2. 4 Grand Winding Cardinal Rivers flowing from Central Mountain into the Ocean
+    // 3. 6 Scenic Expanded Emerald Lakes across Aurelia!
     // =========================================================================
     private fun buildInlandFreshwaterMesh(): FloatArray {
         val minX = WorldGeography.RIVER_MIN_X - 18f
@@ -2490,7 +3035,7 @@ object WorldTerrainZonesBuilder {
         val cols = ((maxX - minX) / step).toInt()
         val rows = ((maxZ - minZ) / step).toInt()
 
-        var out = FloatArray(16384 * 5)
+        var out = FloatArray(32768 * 5)
         var pos = 0
         fun ensure(add: Int) {
             if (pos + add > out.size) {
@@ -2515,6 +3060,7 @@ object WorldTerrainZonesBuilder {
             out[pos++] = u; out[pos++] = v
         }
 
+        // 1. LOCKED INNER EMERALD LAKE & AURELIA VALLEY RIVER (100% UNCHANGED)
         for (iz in 0 until rows) {
             val z0 = minZ + iz * step
             val z1 = z0 + step
@@ -2532,7 +3078,6 @@ object WorldTerrainZonesBuilder {
                 val v10 = vertexData(x1, z0)
                 val v01 = vertexData(x0, z1)
                 val v11 = vertexData(x1, z1)
-                // Only emit quad where at least one corner is submerged beneath its local natural water level
                 if (v00[1] > v00[0] + 0.22f && v10[1] > v10[0] + 0.22f &&
                     v01[1] > v01[0] + 0.22f && v11[1] > v11[0] + 0.22f
                 ) continue
@@ -2544,6 +3089,159 @@ object WorldTerrainZonesBuilder {
                 emitVert(x0, v00[0], z0, v00[2], v00[3])
                 emitVert(x1, v11[0], z1, v11[2], v11[3])
                 emitVert(x1, v10[0], z0, v10[2], v10[3])
+            }
+        }
+
+        // 2. 4 GRAND WINDING CARDINAL RIVERS (Hairline Alpine Brook -> Broad Winding River -> Ocean Estuary)
+        fun smooth01(x: Float): Float {
+            val t = x.coerceIn(0f, 1f)
+            return t * t * (3f - 2f * t)
+        }
+        val alongSteps = 220
+        val acrossSteps = 10
+        for (river in WorldGeography.expandedRivers) {
+            val stride = acrossSteps + 1
+            val totalPts = (alongSteps + 1) * stride
+            val gridX = FloatArray(totalPts)
+            val gridZ = FloatArray(totalPts)
+            val gridWy = FloatArray(totalPts)
+            val gridH = FloatArray(totalPts)
+            val gridU = FloatArray(totalPts)
+            val gridV = FloatArray(totalPts)
+            val gridMask = FloatArray(totalPts)
+
+            for (ia in 0..alongSteps) {
+                val t = ia.toFloat() / alongSteps
+                val cx = river.pointXAt(t)
+                val cz = river.pointZAt(t)
+                val ang = river.tangentAngleAt(t)
+                val nx = -sin(ang)
+                val nz = cos(ang)
+                val wyBase = river.waterYAtT(t)
+                val effW = river.effectiveHalfWidthAt(t)
+                // Full grand width across valley & plains; tightly fitted on slender mountain headwater
+                val halfSpan = effW * 1.28f
+                val hCenter = terrainY(cx, cz)
+                // On slender mountain brooks (effW < 28u), gently hug the rendered terrain ravine floor so the
+                // narrow stream never disappears beneath 25u terrain triangles AND never floats off tilted slopes!
+                val hugW = 1f - smooth01((effW - 14f) / 14f)
+                val wyCenter = wyBase + (max(wyBase, hCenter + 0.36f) - wyBase) * hugW
+                val tipFade = smooth01(t / 0.045f)
+                // Lively whitewater sparkle in upper alpine cascade, calmer silky current in broad lowlands
+                val flowVal = 1.0f - 0.12f * smooth01((t - 0.25f) / 0.55f)
+                val rowOff = ia * stride
+                for (ib in 0..acrossSteps) {
+                    val s = (ib.toFloat() / acrossSteps) * 2f - 1f
+                    val absS = abs(s)
+                    val s2 = s * s
+                    val px = cx + nx * (s * halfSpan)
+                    val pz = cz + nz * (s * halfSpan)
+                    val h = terrainY(px, pz)
+                    // Cross-section vertex elevation: center glides cleanly above ravine bottom, outer rim tucks smoothly
+                    // below hillside terrain on mountain slopes so water NEVER floats in midair!
+                    val brookRimY = h + 0.30f * (1f - s2) - 0.16f * s2
+                    val rawWy = wyBase + (min(wyCenter, brookRimY) - wyBase) * hugW
+                    // Lift slightly (+0.04f) near ocean convergence so river ribbon never Z-fights with ocean y=0 plane
+                    val finalWy = if (rawWy < 0.06f && wyBase < 0.08f) 0.04f else rawWy
+                    val realDepth = max(0f, finalWy - h)
+                    // Feather ONLY the outer 20% bank edge so the full grand river width shines boldly with zero hard edges!
+                    val edgeFade = 1f - smooth01((absS - 0.80f) / 0.20f)
+                    val synthBrookDepth = (1f - s2) * 1.85f * hugW
+                    val visualDepth = max(realDepth, synthBrookDepth)
+                    val depthNorm = ((visualDepth / 4.4f).coerceIn(0f, 1f)) * edgeFade * tipFade
+                    val idx = rowOff + ib
+                    gridX[idx] = px
+                    gridZ[idx] = pz
+                    gridWy[idx] = finalWy
+                    gridH[idx] = h
+                    // Negative vUv.x triggers isInlandFresh in OCEAN_FS; -0.0002f yields alpha = 0.0 seamlessly!
+                    gridU[idx] = -max(0.0002f, depthNorm)
+                    gridV[idx] = flowVal
+                    gridMask[idx] = WorldGeography.continentMask(px, pz)
+                }
+            }
+
+            for (ia in 0 until alongSteps) {
+                for (ib in 0 until acrossSteps) {
+                    val i00 = ia * stride + ib
+                    val i10 = (ia + 1) * stride + ib
+                    val i01 = ia * stride + (ib + 1)
+                    val i11 = (ia + 1) * stride + (ib + 1)
+                    // Once completely out in open ocean (mask < -0.04f), let the main ocean plane render seamlessly
+                    if (gridMask[i00] < -0.04f && gridMask[i10] < -0.04f &&
+                        gridMask[i01] < -0.04f && gridMask[i11] < -0.04f
+                    ) continue
+                    // Skip fully invisible edge quads
+                    if (gridU[i00] > -0.002f && gridU[i10] > -0.002f &&
+                        gridU[i01] > -0.002f && gridU[i11] > -0.002f
+                    ) continue
+                    if (gridH[i00] > gridWy[i00] + 0.50f &&
+                        gridH[i10] > gridWy[i10] + 0.50f &&
+                        gridH[i01] > gridWy[i01] + 0.50f &&
+                        gridH[i11] > gridWy[i11] + 0.50f
+                    ) continue
+
+                    ensure(30)
+                    emitVert(gridX[i00], gridWy[i00], gridZ[i00], gridU[i00], gridV[i00])
+                    emitVert(gridX[i01], gridWy[i01], gridZ[i01], gridU[i01], gridV[i01])
+                    emitVert(gridX[i11], gridWy[i11], gridZ[i11], gridU[i11], gridV[i11])
+                    emitVert(gridX[i00], gridWy[i00], gridZ[i00], gridU[i00], gridV[i00])
+                    emitVert(gridX[i11], gridWy[i11], gridZ[i11], gridU[i11], gridV[i11])
+                    emitVert(gridX[i10], gridWy[i10], gridZ[i10], gridU[i10], gridV[i10])
+                }
+            }
+        }
+
+        // 3. 6 SCENIC EXPANDED EMERALD LAKES (Calm turquoise-emerald freshwater basins, v = 0.0f)
+        val lakeStep = 14f
+        for (lake in WorldGeography.expandedLakes) {
+            val wy = lake.waterY
+            val pad = max(lake.rx, lake.rz) * 1.32f
+            val lMinX = lake.x - pad
+            val lMaxX = lake.x + pad
+            val lMinZ = lake.z - pad
+            val lMaxZ = lake.z + pad
+            val lCols = max(1, ((lMaxX - lMinX) / lakeStep).toInt())
+            val lRows = max(1, ((lMaxZ - lMinZ) / lakeStep).toInt())
+            val stride = lCols + 1
+            val hGrid = FloatArray((lRows + 1) * stride)
+            val uGrid = FloatArray((lRows + 1) * stride)
+            for (iz in 0..lRows) {
+                val pz = lMinZ + iz * lakeStep
+                val rOff = iz * stride
+                for (ix in 0..lCols) {
+                    val px = lMinX + ix * lakeStep
+                    val h = terrainY(px, pz)
+                    val depth = max(0f, wy - h)
+                    hGrid[rOff + ix] = h
+                    uGrid[rOff + ix] = -((depth / 5.5f).coerceIn(0.008f, 1.0f))
+                }
+            }
+            for (iz in 0 until lRows) {
+                val z0 = lMinZ + iz * lakeStep
+                val z1 = z0 + lakeStep
+                val zMid = (z0 + z1) * 0.5f
+                for (ix in 0 until lCols) {
+                    val x0 = lMinX + ix * lakeStep
+                    val x1 = x0 + lakeStep
+                    val xMid = (x0 + x1) * 0.5f
+                    if (lake.normDist(xMid, zMid) > 1.15f) continue
+                    val i00 = iz * stride + ix
+                    val i10 = i00 + 1
+                    val i01 = (iz + 1) * stride + ix
+                    val i11 = i01 + 1
+                    if (hGrid[i00] > wy + 0.45f && hGrid[i10] > wy + 0.45f &&
+                        hGrid[i01] > wy + 0.45f && hGrid[i11] > wy + 0.45f
+                    ) continue
+
+                    ensure(30)
+                    emitVert(x0, wy, z0, uGrid[i00], 0f)
+                    emitVert(x0, wy, z1, uGrid[i01], 0f)
+                    emitVert(x1, wy, z1, uGrid[i11], 0f)
+                    emitVert(x0, wy, z0, uGrid[i00], 0f)
+                    emitVert(x1, wy, z1, uGrid[i11], 0f)
+                    emitVert(x1, wy, z0, uGrid[i10], 0f)
+                }
             }
         }
         return out.copyOf(pos)

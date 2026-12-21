@@ -183,11 +183,20 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private var carriageShadowVbo = 0
     private var horseShadowVbo = 0
 
+    // Living animated 3D pigs inside the Anno 1800 Muddy Pig Farm (5 breed unit VBO pairs + gliding shadow)
+    private var pigSkinVbos = IntArray(0)
+    private var pigSkinVertCounts = IntArray(0)
+    private var pigDetailVbos = IntArray(0)
+    private var pigDetailVertCounts = IntArray(0)
+    private var pigShadowVbo = 0
+    private var pigMeshesUploaded = false
+
     // Dynamic living village actors & zero-allocation organic locomotion simulators
     private var sheepActors: List<SheepActor> = emptyList()
     private var villagerActors: List<VillagerActor> = emptyList()
     private val creatureSim = LivingCreatureSim()
     private val carriageSim = CarriageSim()
+    private val pigSim = LivingPigSim()
     private val smokePuffs = ArrayList<SmokePuff>()
 
     // Reused callback for worldExpansion.drawSettlements (eliminates per-frame lambda allocation)
@@ -268,12 +277,12 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         val speed = desiredDistance * 0.00155f
         val c = cos(desiredYaw)
         val s = sin(desiredYaw)
-        desiredTargetX = (desiredTargetX - (dxPx * c + dyPx * s) * speed).coerceIn(-6900f, 6900f)
-        desiredTargetZ = (desiredTargetZ - (-dxPx * s + dyPx * c) * speed).coerceIn(-5900f, 5900f)
+        desiredTargetX = (desiredTargetX - (dxPx * c + dyPx * s) * speed).coerceIn(-13800f, 13800f)
+        desiredTargetZ = (desiredTargetZ - (-dxPx * s + dyPx * c) * speed).coerceIn(-12000f, 12000f)
     }
 
     fun zoomBy(factor: Float) {
-        desiredDistance = (desiredDistance * factor).coerceIn(20f, 13800f)
+        desiredDistance = (desiredDistance * factor).coerceIn(20f, 26800f)
     }
 
     fun rotateBy(deltaRad: Float) {
@@ -281,9 +290,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     }
 
     fun flyTo(x: Float, z: Float, dist: Float) {
-        desiredTargetX = x.coerceIn(-6900f, 6900f)
-        desiredTargetZ = z.coerceIn(-5900f, 5900f)
-        desiredDistance = dist.coerceIn(20f, 13800f)
+        desiredTargetX = x.coerceIn(-13800f, 13800f)
+        desiredTargetZ = z.coerceIn(-12000f, 12000f)
+        desiredDistance = dist.coerceIn(20f, 26800f)
     }
 
     fun resetView() {
@@ -357,6 +366,12 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         horseTackVbo = 0; horseTackVertCount = 0
         carriageShadowVbo = 0
         horseShadowVbo = 0
+        pigSkinVbos = IntArray(0)
+        pigSkinVertCounts = IntArray(0)
+        pigDetailVbos = IntArray(0)
+        pigDetailVertCounts = IntArray(0)
+        pigShadowVbo = 0
+        pigMeshesUploaded = false
         firstFramePresented = false
         villageShadersReady = false
         expansionShadersReady = false
@@ -699,6 +714,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             if (readyWorld != null) {
                 pendingWorld = null
                 worldExpansion.upload(readyWorld)
+                uploadLivingPigMeshes()
                 expansionUploaded = true
             }
         }
@@ -1004,11 +1020,121 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         }
 
         renderMovingCarriages(dt, canvasMat)
+        if (expansionUploaded && pigMeshesUploaded) {
+            renderLivingPigs(dt, canvasMat)
+        }
 
         GLES20.glUniform1f(uIsGround, 0f)
         GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
         GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
         GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+    }
+
+    private fun uploadLivingPigMeshes() {
+        val unitMeshes = WorldPigFarmBuilder.buildLivingPigUnitMeshes()
+        val n = unitMeshes.size
+        pigSkinVbos = IntArray(n)
+        pigSkinVertCounts = IntArray(n)
+        pigDetailVbos = IntArray(n)
+        pigDetailVertCounts = IntArray(n)
+        for (i in 0 until n) {
+            val um = unitMeshes[i]
+            if (um.skinVerts.isNotEmpty()) {
+                pigSkinVbos[i] = uploadFloatBuffer(um.skinVerts)
+                pigSkinVertCounts[i] = um.skinVerts.size / 11
+            }
+            if (um.detailVerts.isNotEmpty()) {
+                pigDetailVbos[i] = uploadFloatBuffer(um.detailVerts)
+                pigDetailVertCounts[i] = um.detailVerts.size / 11
+            }
+        }
+        val psx = 0.56f; val psz = 0.72f; val psy = 0.032f
+        pigShadowVbo = uploadFloatBuffer(
+            floatArrayOf(
+                -psx, psy, -psz, 0f, 1f, 0f, 0f, 0f, 1f, 1f, 1f,
+                -psx, psy,  psz, 0f, 1f, 0f, 0f, 1f, 1f, 1f, 1f,
+                 psx, psy,  psz, 0f, 1f, 0f, 1f, 1f, 1f, 1f, 1f,
+                -psx, psy, -psz, 0f, 1f, 0f, 0f, 0f, 1f, 1f, 1f,
+                 psx, psy,  psz, 0f, 1f, 0f, 1f, 1f, 1f, 1f, 1f,
+                 psx, psy, -psz, 0f, 1f, 0f, 1f, 0f, 1f, 1f, 1f
+            )
+        )
+        pigMeshesUploaded = true
+    }
+
+    private fun renderLivingPigs(dt: Float, canvasMat: MaterialGl) {
+        val pigSkinMat = worldExpansion.getPigSkinMat() ?: canvasMat
+        pigSim.stepAndCull(dt, worldExpansion)
+        val count = pigSim.visCount
+        if (count <= 0) return
+
+        val breeds = pigSim.visBreedOrd
+        val pX = pigSim.visX; val pY = pigSim.visY; val pZ = pigSim.visZ
+        val pCos = pigSim.visCos; val pSin = pigSim.visSin
+        val pSc = pigSim.visScale
+        val pGait = pigSim.visGait; val pWalk = pigSim.visWalk; val pRoot = pigSim.visRoot
+        val pYaw = pigSim.visHeadYaw; val pWal = pigSim.visWallow
+        val pBreath = pigSim.visBreath; val pWag = pigSim.visEarTail
+        val tR = pigSim.visTintR; val tG = pigSim.visTintG; val tB = pigSim.visTintB
+
+        // Pass 0: Soft gliding ground contact shadows beneath every moving pig on the mud floor
+        if (pigShadowVbo != 0 && distance < 260f) {
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            GLES20.glDepthMask(false)
+            GLES20.glUniform1f(uIsGround, -6f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+            GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+            bindMainVboPointers(pigShadowVbo)
+            for (k in 0 until count) {
+                val sc = pSc[k]
+                GLES20.glUniform3f(uActorPos, pX[k] + 0.08f * sc, pY[k], pZ[k] + 0.06f * sc)
+                GLES20.glUniform2f(uActorRot, pCos[k] * sc, pSin[k] * sc)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
+            }
+            GLES20.glDepthMask(true)
+            GLES20.glDisable(GLES20.GL_BLEND)
+        }
+
+        // Pass 1: Ultra-precision pig bodies, wedge heads, rhinarium snouts, floppy ears & curly tails (PIG_SKIN PBR!)
+        GLES20.glUniform1f(uIsGround, 0f)
+        bindMaterial(pigSkinMat)
+        var lastSkinBreed = -1
+        for (k in 0 until count) {
+            val bIdx = breeds[k]
+            val vCount = pigSkinVertCounts[bIdx]
+            if (vCount <= 0) continue
+            if (bIdx != lastSkinBreed) {
+                bindMainVboPointers(pigSkinVbos[bIdx])
+                lastSkinBreed = bIdx
+            }
+            GLES20.glUniform3f(uActorTint, tR[k], tG[k], tB[k])
+            GLES20.glUniform3f(uActorPos, pX[k], pY[k], pZ[k])
+            GLES20.glUniform2f(uActorRot, pCos[k], pSin[k])
+            GLES20.glUniform4f(uActorAnim, pGait[k], pWalk[k], pRoot[k], 7.0f + pSc[k])
+            GLES20.glUniform4f(uActorLook, pYaw[k], pWal[k], pBreath[k], pWag[k])
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vCount)
+        }
+
+        // Pass 2: Split cloven hooves, dewclaws, glossy dark eyes + catchlights, recessed nostrils & boar ivory tusks!
+        bindMaterial(canvasMat)
+        var lastDetBreed = -1
+        for (k in 0 until count) {
+            val bIdx = breeds[k]
+            val vCount = pigDetailVertCounts[bIdx]
+            if (vCount <= 0) continue
+            if (bIdx != lastDetBreed) {
+                bindMainVboPointers(pigDetailVbos[bIdx])
+                lastDetBreed = bIdx
+            }
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            GLES20.glUniform3f(uActorPos, pX[k], pY[k], pZ[k])
+            GLES20.glUniform2f(uActorRot, pCos[k], pSin[k])
+            GLES20.glUniform4f(uActorAnim, pGait[k], pWalk[k], pRoot[k], 7.0f + pSc[k])
+            GLES20.glUniform4f(uActorLook, pYaw[k], pWal[k], pBreath[k], pWag[k])
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vCount)
+        }
     }
 
     private fun renderMovingCarriages(dt: Float, canvasMat: MaterialGl) {
@@ -1843,7 +1969,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                         sRel = rotZ(sRel, roll * springMask); ln = rotZ(ln, roll * springMask);
                         sRel = rotX(sRel, pitch * springMask); ln = rotX(ln, pitch * springMask);
                         lp = spPiv + sRel + vec3(0.0, heave * springMask, 0.0);
-                    } else {
+                    } else if (uActorAnim.w < 6.5) {
                         // Articulated anatomical European carriage horse & curved wooden shafts (6.0): diagonal trot, knee/hock bend, head nod & tail swish
                         float phi = uActorAnim.x;
                         float trot = uActorAnim.y;
@@ -1914,6 +2040,104 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                             lp = torsoPiv + rotZ(lp - torsoPiv, bodyRoll) + vec3(0.0, bodyBounce + breathW * 0.005 * ribMask, 0.0);
                             ln = rotZ(ln, bodyRoll);
                         }
+                    } else {
+                        // Ultra-precision living 3D Pigs (7.0 + pigScale): exact UV bone-band skeletal articulation
+                        // Band 0 (0..8): Torso; 1..4 (10..48): 4 Jointed Legs + Split Cloven Hooves;
+                        // 5 (50..58): Wedge Head + Snout + Eyes + Tusks; 6 (60..68): Floppy Leaf Ears; 7 (70..78): Curly Tail!
+                        float pigScale = clamp(uActorAnim.w - 7.0, 0.35, 1.80);
+                        float phi = uActorAnim.x;
+                        float walk = uActorAnim.y;
+                        float rootP = uActorAnim.z;
+                        float hYaw = uActorLook.x;
+                        float wallow = uActorLook.y;
+                        float breathPh = uActorLook.z;
+                        float earTail = uActorLook.w;
+
+                        float bone = floor(aUv.y * 0.1 + 0.05);
+                        float breathW = sin(breathPh);
+                        float bodyBounce = (0.5 - 0.5 * cos(phi * 2.0)) * 0.024 * walk;
+                        float bodySwayX = sin(phi) * 0.015 * walk;
+                        float bodyRoll = sin(phi) * 0.060 * walk + sin(breathPh * 1.45) * 0.32 * wallow;
+                        float wallowDrop = -0.22 * wallow;
+                        vec3 bodyPiv = vec3(0.0, 0.46, 0.0);
+
+                        if (bone > 0.5 && bone < 4.5) {
+                            float legSide = (bone < 1.5 || (bone > 2.5 && bone < 3.5)) ? -1.0 : 1.0;
+                            float legFront = (bone < 2.5) ? 1.0 : -1.0;
+                            vec3 hipPiv = vec3(legSide * 0.155, 0.42, (legFront > 0.0) ? 0.29 : -0.31);
+                            float diagOff = ((legSide * legFront) > 0.0) ? 0.0 : 3.14159265;
+                            float rearLag = (legFront < 0.0) ? 0.30 : 0.0;
+                            float legPhi = phi + diagOff + rearLag;
+
+                            float legPitch = -sin(legPhi) * 0.48 * walk;
+                            float liftPhase = max(0.0, cos(legPhi));
+                            float kneeW = smoothstep(0.26, 0.20, lp.y);
+                            if (kneeW > 0.001 && walk > 0.01) {
+                                vec3 kneePiv = vec3(legSide * 0.155, 0.23, (legFront > 0.0) ? 0.31 : -0.36);
+                                float kneeFlex = liftPhase * liftPhase * 0.62 * walk * kneeW;
+                                lp = kneePiv + rotX(lp - kneePiv, kneeFlex);
+                                ln = rotX(ln, kneeFlex);
+                            }
+                            float tTop = clamp(lp.y / 0.42, 0.0, 1.0);
+                            float hoofLift = liftPhase * liftPhase * 0.048 * walk * (1.0 - tTop);
+                            vec3 rel = rotX(lp - hipPiv, legPitch);
+                            ln = rotX(ln, legPitch);
+                            if (wallow > 0.005) {
+                                float tuckX = legFront * 0.95 * wallow;
+                                float tuckZ = -legSide * 0.42 * wallow;
+                                rel = rotX(rel, tuckX); ln = rotX(ln, tuckX);
+                                rel = rotZ(rel, tuckZ); ln = rotZ(ln, tuckZ);
+                            }
+                            lp = hipPiv + rel + vec3(bodySwayX * tTop, bodyBounce * tTop + hoofLift + wallowDrop, 0.0);
+                            if (wallow > 0.005) {
+                                vec3 wPiv = bodyPiv + vec3(0.0, wallowDrop, 0.0);
+                                lp = wPiv + rotZ(lp - wPiv, bodyRoll * wallow);
+                                ln = rotZ(ln, bodyRoll * wallow);
+                            }
+                            lp.y = max(lp.y, -0.02);
+                        } else if (bone > 4.5 && bone < 6.5) {
+                            if (bone > 5.5) {
+                                float earSide = (lp.x >= 0.0) ? 1.0 : -1.0;
+                                vec3 earPiv = vec3(earSide * 0.118, 0.658, 0.505);
+                                float earFlop = earSide * (cos(phi * 2.0) * 0.15 * walk + earTail * 0.14 - rootP * 0.10);
+                                float earNod = sin(phi * 2.0) * 0.12 * walk;
+                                vec3 eRel = lp - earPiv;
+                                eRel = rotZ(eRel, earFlop); ln = rotZ(ln, earFlop);
+                                eRel = rotX(eRel, earNod); ln = rotX(ln, earNod);
+                                lp = earPiv + eRel;
+                            }
+                            vec3 neckPiv = vec3(0.0, 0.50, 0.43);
+                            float snuffleBob = sin(breathPh * 3.4) * 0.075 * rootP;
+                            float headPitch = rootP * 0.62 + snuffleBob + sin(phi * 2.0 + 0.5) * 0.055 * walk + wallow * 0.10;
+                            vec3 hRel = lp - neckPiv;
+                            hRel = rotX(hRel, headPitch); ln = rotX(ln, headPitch);
+                            hRel = rotY(hRel, hYaw); ln = rotY(ln, hYaw);
+                            lp = neckPiv + hRel;
+                            lp = bodyPiv + rotZ(lp - bodyPiv, bodyRoll) + vec3(bodySwayX, bodyBounce + wallowDrop, 0.0);
+                            ln = rotZ(ln, bodyRoll);
+                            lp.y = max(lp.y, 0.02);
+                        } else if (bone > 6.5) {
+                            vec3 tailPiv = vec3(0.0, 0.585, -0.545);
+                            float wagY = earTail * (0.28 + 0.24 * walk);
+                            float wagZ = earTail * (0.18 + 0.16 * walk);
+                            vec3 tRel = lp - tailPiv;
+                            tRel = rotY(tRel, wagY); ln = rotY(ln, wagY);
+                            tRel = rotZ(tRel, wagZ); ln = rotZ(ln, wagZ);
+                            lp = tailPiv + tRel;
+                            lp = bodyPiv + rotZ(lp - bodyPiv, bodyRoll) + vec3(bodySwayX, bodyBounce + wallowDrop, 0.0);
+                            ln = rotZ(ln, bodyRoll);
+                        } else {
+                            float frontMask = clamp((lp.z + 0.15) / 0.60, 0.0, 1.0);
+                            lp.y -= 0.042 * rootP * frontMask;
+                            lp.x += sin(phi + lp.z * 3.4) * 0.014 * walk;
+                            float ribZ = lp.z / 0.28;
+                            float ribMask = exp(-ribZ * ribZ);
+                            lp.x *= (1.0 + breathW * 0.022 * ribMask);
+                            lp.y += breathW * 0.006 * ribMask;
+                            lp = bodyPiv + rotZ(lp - bodyPiv, bodyRoll) + vec3(bodySwayX, bodyBounce + wallowDrop, 0.0);
+                            ln = rotZ(ln, bodyRoll);
+                        }
+                        lp *= pigScale;
                     }
                 }
 
@@ -1958,7 +2182,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
 
                 vWorldPos = wp;
                 vNormal = wn;
-                vUv = aUv;
+                vUv = (uActorAnim.w >= 6.5) ? vec2(aUv.x, mod(aUv.y, 10.0)) : aUv;
                 vColor = aColor * uActorTint;
                 vLightPos = uLightVP * vec4(wp, 1.0);
                 gl_Position = uVP * vec4(wp, 1.0);
