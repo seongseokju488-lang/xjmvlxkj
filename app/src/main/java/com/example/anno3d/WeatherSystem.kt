@@ -48,6 +48,11 @@ class WeatherState {
     var boltAzimuth: Float = 0.4f
     var boltSeed: Float = 0f
 
+    // Live world wind direction (unit vector pointing in the direction the wind blows TOWARD)
+    var windAngle: Float = 0.50f
+    var windDirX: Float = cos(0.50f)
+    var windDirZ: Float = sin(0.50f)
+
     val isCompletelyClear: Boolean
         get() = overcast < 0.0005f &&
             wetness < 0.0005f &&
@@ -76,6 +81,7 @@ class WeatherSimulation {
     private var cycleTimer = 0f
     private var cycleIndex = 0
     private var gustClock = 0f
+    private var windDirClock = 0f
 
     // Multi-pulse thunderstorm lightning state
     private var nextLightningIn = 3.2f
@@ -177,6 +183,19 @@ class WeatherSimulation {
         val desiredWind = (tWindBase + gustWave).coerceAtLeast(0.55f)
         state.windMult += (desiredWind - state.windMult) * fastBlend
 
+        // Live organic world wind direction (smooth synoptic shifts + gust veering)
+        windDirClock += dt
+        val extraWind = (state.windMult - 1.0f).coerceAtLeast(0f)
+        val shiftAmp = 0.44f + extraWind * 0.24f
+        val slowShift = sin(windDirClock * 0.13f) * shiftAmp +
+            sin(windDirClock * 0.052f + 1.4f) * (shiftAmp * 0.52f)
+        val gustVeer = sin(windDirClock * 0.58f + 0.7f) * (0.07f + extraWind * 0.08f)
+        val targetAngle = 0.50f + slowShift + gustVeer
+        val dirBlend = 1f - exp(-0.90f * dt)
+        state.windAngle += (targetAngle - state.windAngle) * dirBlend
+        state.windDirX = cos(state.windAngle)
+        state.windDirZ = sin(state.windAngle)
+
         // Snap tiny tail values cleanly to exact 0 / 1 when returning to CLEAR
         if (target == WeatherType.CLEAR) {
             if (state.overcast < 0.001f) state.overcast = 0f
@@ -260,14 +279,14 @@ class WeatherPrecipitationRenderer {
 
     // Rain uniforms/attribs
     private var rUVp = -1; private var rUCamPos = -1; private var rUBoxCenter = -1
-    private var rUBoxSize = -1; private var rUTime = -1; private var rUWind = -1
+    private var rUBoxSize = -1; private var rUTime = -1; private var rUWind = -1; private var rUWindDir = -1
     private var rUIntensity = -1; private var rUFlash = -1
     private var rASeed = -1; private var rACorner = -1; private var rAExtra = -1
 
     // Snow uniforms/attribs
     private var sUVp = -1; private var sUCamRight = -1; private var sUCamUp = -1
     private var sUBoxCenter = -1; private var sUBoxSize = -1; private var sUTime = -1
-    private var sUWind = -1; private var sUIntensity = -1
+    private var sUWind = -1; private var sUWindDir = -1; private var sUIntensity = -1
     private var sASeed = -1; private var sACorner = -1; private var sAExtra = -1
 
     // Ground splash uniforms/attribs
@@ -299,6 +318,7 @@ class WeatherPrecipitationRenderer {
         rUBoxSize = GLES20.glGetUniformLocation(rainProgram, "uBoxSize")
         rUTime = GLES20.glGetUniformLocation(rainProgram, "uTime")
         rUWind = GLES20.glGetUniformLocation(rainProgram, "uWind")
+        rUWindDir = GLES20.glGetUniformLocation(rainProgram, "uWindDir")
         rUIntensity = GLES20.glGetUniformLocation(rainProgram, "uIntensity")
         rUFlash = GLES20.glGetUniformLocation(rainProgram, "uFlash")
         rASeed = GLES20.glGetAttribLocation(rainProgram, "aSeed")
@@ -313,6 +333,7 @@ class WeatherPrecipitationRenderer {
         sUBoxSize = GLES20.glGetUniformLocation(snowProgram, "uBoxSize")
         sUTime = GLES20.glGetUniformLocation(snowProgram, "uTime")
         sUWind = GLES20.glGetUniformLocation(snowProgram, "uWind")
+        sUWindDir = GLES20.glGetUniformLocation(snowProgram, "uWindDir")
         sUIntensity = GLES20.glGetUniformLocation(snowProgram, "uIntensity")
         sASeed = GLES20.glGetAttribLocation(snowProgram, "aSeed")
         sACorner = GLES20.glGetAttribLocation(snowProgram, "aCorner")
@@ -408,6 +429,7 @@ class WeatherPrecipitationRenderer {
             GLES20.glUniform3f(rUBoxSize, boxW, boxH, boxW)
             GLES20.glUniform1f(rUTime, elapsed)
             GLES20.glUniform1f(rUWind, weather.windMult)
+            GLES20.glUniform2f(rUWindDir, weather.windDirX, weather.windDirZ)
             GLES20.glUniform1f(rUIntensity, weather.rainIntensity * altFade)
             GLES20.glUniform1f(rUFlash, weather.lightningFlash)
 
@@ -470,6 +492,7 @@ class WeatherPrecipitationRenderer {
             GLES20.glUniform3f(sUBoxSize, boxW, boxH, boxW)
             GLES20.glUniform1f(sUTime, elapsed)
             GLES20.glUniform1f(sUWind, weather.windMult)
+            GLES20.glUniform2f(sUWindDir, weather.windDirX, weather.windDirZ)
             GLES20.glUniform1f(sUIntensity, weather.snowIntensity * altFade)
 
             val stride = 7 * 4
@@ -657,13 +680,14 @@ class WeatherPrecipitationRenderer {
             uniform vec3 uBoxSize;
             uniform float uTime;
             uniform float uWind;
+            uniform vec2 uWindDir;
             uniform float uIntensity;
             varying vec2 vCorner;
             varying float vAlpha;
 
             void main() {
                 float speed = (28.0 + uWind * 7.5) * aExtra.x;
-                vec3 drift = vec3(uWind * 4.4, -speed, uWind * 2.1);
+                vec3 drift = vec3(uWindDir.x * uWind * 4.9, -speed, uWindDir.y * uWind * 4.9);
                 vec3 normOrigin = uBoxCenter / uBoxSize;
                 vec3 normPos = fract(aSeed + (drift * uTime) / uBoxSize - normOrigin) - 0.5;
                 vec3 worldPos = uBoxCenter + normPos * uBoxSize;
@@ -717,6 +741,7 @@ class WeatherPrecipitationRenderer {
             uniform vec3 uBoxSize;
             uniform float uTime;
             uniform float uWind;
+            uniform vec2 uWindDir;
             uniform float uIntensity;
             varying vec2 vCorner;
             varying float vAlpha;
@@ -724,7 +749,7 @@ class WeatherPrecipitationRenderer {
 
             void main() {
                 float fallSpeed = (2.8 + uWind * 0.55) * aExtra.x;
-                vec3 drift = vec3(uWind * 1.45, -fallSpeed, uWind * 0.78);
+                vec3 drift = vec3(uWindDir.x * uWind * 1.65, -fallSpeed, uWindDir.y * uWind * 1.65);
                 vec3 normOrigin = uBoxCenter / uBoxSize;
                 vec3 normPos = fract(aSeed + (drift * uTime) / uBoxSize - normOrigin) - 0.5;
                 vec3 worldPos = uBoxCenter + normPos * uBoxSize;

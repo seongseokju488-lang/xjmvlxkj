@@ -62,6 +62,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +83,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.example.anno3d.AnnoGlRenderer
 import com.example.anno3d.AnnoGlView
 import com.example.anno3d.WeatherType
 import com.example.anno3d.WorldGeography
@@ -91,6 +93,8 @@ import kotlinx.coroutines.delay
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Kick off multi-core map, terrain & PBR texture generation immediately before Compose/EGL init
+        AnnoGlRenderer.prewarm(applicationContext)
         enableEdgeToEdge()
         setContent {
             WeightOfTheCrownTheme {
@@ -110,7 +114,6 @@ private fun AnnoDioramaScreen() {
     var atlasBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var camTargetX by remember { mutableFloatStateOf(2.5f) }
     var camTargetZ by remember { mutableFloatStateOf(8.5f) }
-    var camDistance by remember { mutableFloatStateOf(102f) }
     var regionTitle by remember { mutableStateOf("아노 1800 왕관 마을") }
     var biomeSubtitle by remember { mutableStateOf("아우렐리아 중앙 온대 평원") }
 
@@ -130,11 +133,15 @@ private fun AnnoDioramaScreen() {
         }
     }
 
-    // Poll lightweight camera coordinates & world atlas bitmap at ~5Hz, updating Compose state only when changed
+    val latestAtlasExpanded by rememberUpdatedState(atlasExpanded)
+    val atlasImageBitmap = remember(atlasBitmap) { atlasBitmap?.asImageBitmap() }
+
+    // Poll lightweight camera coordinates & world atlas bitmap at ~5Hz, updating Compose state only when needed
     LaunchedEffect(glViewRef) {
         var lastX = Float.NaN
         var lastZ = Float.NaN
         var lastDist = Float.NaN
+        var lastAtlasOpen = false
         while (true) {
             val r = glViewRef?.renderer
             if (r != null) {
@@ -144,21 +151,26 @@ private fun AnnoDioramaScreen() {
                 val nx = r.currentTargetX
                 val nz = r.currentTargetZ
                 val nd = r.currentDistance
-                if (lastX.isNaN() ||
-                    kotlin.math.abs(nx - lastX) > 1.5f ||
-                    kotlin.math.abs(nz - lastZ) > 1.5f ||
-                    kotlin.math.abs(nd - lastDist) > 1.5f
-                ) {
+                val atlasOpen = latestAtlasExpanded
+                val moved = lastX.isNaN() ||
+                    kotlin.math.abs(nx - lastX) > 2.5f ||
+                    kotlin.math.abs(nz - lastZ) > 2.5f ||
+                    kotlin.math.abs(nd - lastDist) > 2.5f
+                if (moved || (atlasOpen && !lastAtlasOpen)) {
                     lastX = nx
                     lastZ = nz
                     lastDist = nd
-                    camTargetX = nx
-                    camTargetZ = nz
-                    camDistance = nd
-                    val (reg, bio) = WorldGeography.describeLocation(nx, nz, nd)
-                    if (reg != regionTitle) regionTitle = reg
-                    if (bio != biomeSubtitle) biomeSubtitle = bio
+                    if (atlasOpen) {
+                        camTargetX = nx
+                        camTargetZ = nz
+                    }
+                    if (moved) {
+                        val (reg, bio) = WorldGeography.describeLocation(nx, nz, nd)
+                        if (reg != regionTitle) regionTitle = reg
+                        if (bio != biomeSubtitle) biomeSubtitle = bio
+                    }
                 }
+                lastAtlasOpen = atlasOpen
                 val rw = r.currentWeatherType
                 if (rw != currentWeather) currentWeather = rw
                 val ra = r.isAutoWeatherEnabled
@@ -301,7 +313,7 @@ private fun AnnoDioramaScreen() {
                         }
 
                         // Interactive tap-to-fly Topographical World Map
-                        val bmp = atlasBitmap
+                        val imgBmp = atlasImageBitmap
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -319,9 +331,9 @@ private fun AnnoDioramaScreen() {
                                 }
                                 .testTag("world_atlas_minimap")
                         ) {
-                            if (bmp != null) {
+                            if (imgBmp != null) {
                                 Image(
-                                    bitmap = bmp.asImageBitmap(),
+                                    bitmap = imgBmp,
                                     contentDescription = "다대륙 세계 지도",
                                     contentScale = ContentScale.FillBounds,
                                     modifier = Modifier.fillMaxSize()
@@ -502,8 +514,8 @@ private fun AnnoDioramaScreen() {
                             }
                         }
 
-                        val firstRow = listOf(WeatherType.CLEAR, WeatherType.FOG, WeatherType.RAIN)
-                        val secondRow = listOf(WeatherType.STORM, WeatherType.SNOW)
+                        val firstRow = remember { listOf(WeatherType.CLEAR, WeatherType.FOG, WeatherType.RAIN) }
+                        val secondRow = remember { listOf(WeatherType.STORM, WeatherType.SNOW) }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),

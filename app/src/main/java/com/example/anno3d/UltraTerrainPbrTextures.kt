@@ -5,10 +5,15 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -24,10 +29,102 @@ object UltraTerrainPbrTextures {
 
     private const val TWO_PI = (2.0 * PI).toFloat()
 
+    // Lightweight self-retiring worker pool for 1024x1024 procedural PBR row parallelism
+    private val rowPool: ThreadPoolExecutor by lazy {
+        val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+        ThreadPoolExecutor(
+            threads,
+            threads,
+            8L,
+            TimeUnit.SECONDS,
+            LinkedBlockingQueue()
+        ) { r ->
+            Thread(r, "UltraPbrRowWorker").apply {
+                isDaemon = true
+                priority = Thread.NORM_PRIORITY
+            }
+        }.apply {
+            allowCoreThreadTimeOut(true)
+        }
+    }
+
+    private inline fun parallelRows(totalRows: Int, crossinline block: (stripIdx: Int, yStart: Int, yEnd: Int) -> Unit): Int {
+        val strips = min(4, Runtime.getRuntime().availableProcessors().coerceAtLeast(1))
+        if (strips <= 1) {
+            block(0, 0, totalRows)
+            return 1
+        }
+        val rowsPerStrip = (totalRows + strips - 1) / strips
+        val latch = CountDownLatch(strips - 1)
+        var workerErr: Throwable? = null
+        for (i in 1 until strips) {
+            val y0 = i * rowsPerStrip
+            val y1 = min(totalRows, y0 + rowsPerStrip)
+            rowPool.execute {
+                try {
+                    if (y0 < y1) block(i, y0, y1)
+                } catch (t: Throwable) {
+                    workerErr = t
+                } finally {
+                    latch.countDown()
+                }
+            }
+        }
+        block(0, 0, min(totalRows, rowsPerStrip))
+        latch.await()
+        workerErr?.let { throw it }
+        return strips
+    }
+
+    // One-shot startup deduplication cache: both AnnoVillageTextures and WorldPbrTextures request
+    // the exact same deterministic 1024x1024 meadow PBR pair. Compute ONCE, hand out a fast native
+    // copy (~2ms) to the first caller, and hand out the original (clearing cache) to the second!
+    private val meadowCacheLock = Object()
+    private var cachedMeadowPair: Pair<Bitmap, Bitmap>? = null
+    private var meadowComputing = false
+
     // =========================================================================
     // 1. ULTRA-PRECISION 1024x1024 BOTANICAL EUROPEAN MEADOW & HUMUS TURF PBR
     // =========================================================================
     fun createUltraMeadowPbr1024(): Pair<Bitmap, Bitmap> {
+        var shouldCompute = false
+        synchronized(meadowCacheLock) {
+            while (meadowComputing) {
+                try {
+                    meadowCacheLock.wait()
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+            val existing = cachedMeadowPair
+            if (existing != null && !existing.first.isRecycled && !existing.second.isRecycled) {
+                cachedMeadowPair = null
+                return existing
+            }
+            meadowComputing = true
+            shouldCompute = true
+        }
+        if (!shouldCompute) return buildUltraMeadowPbr1024Impl()
+        return try {
+            val built = buildUltraMeadowPbr1024Impl()
+            val copyFirst = built.first.copy(Bitmap.Config.ARGB_8888, false)
+            val copySecond = built.second.copy(Bitmap.Config.ARGB_8888, false)
+            synchronized(meadowCacheLock) {
+                cachedMeadowPair = built
+                meadowComputing = false
+                meadowCacheLock.notifyAll()
+            }
+            copyFirst to copySecond
+        } catch (t: Throwable) {
+            synchronized(meadowCacheLock) {
+                meadowComputing = false
+                meadowCacheLock.notifyAll()
+            }
+            throw t
+        }
+    }
+
+    private fun buildUltraMeadowPbr1024Impl(): Pair<Bitmap, Bitmap> {
         val s = 1024
         val sf = s.toFloat()
         val nPix = s * s
@@ -35,60 +132,60 @@ object UltraTerrainPbrTextures {
         val heightB = ByteArray(nPix)
         val roughB = ByteArray(nPix)
 
-        // Pass 1: Continuous 5-octave periodic domain-warped humus, moss & lush turf base
-        for (y in 0 until s) {
-            val fy = y.toFloat() / sf
-            val rowOff = y * s
-            for (x in 0 until s) {
-                val fx = x.toFloat() / sf
+        // Pass 1: Continuous 5-octave periodic domain-warped humus, moss & lush turf base (row-parallel)
+        parallelRows(s) { _, y0, y1 ->
+            for (y in y0 until y1) {
+                val fy = y.toFloat() / sf
+                val rowOff = y * s
+                for (x in 0 until s) {
+                    val fx = x.toFloat() / sf
 
-                val wx = tileNoise(fx, fy, 4, 4, 11) - 0.5f
-                val wy = tileNoise(fx, fy, 4, 4, 29) - 0.5f
-                val uW = fract01(fx + wx * 0.14f)
-                val vW = fract01(fy + wy * 0.14f)
+                    val wx = tileNoise(fx, fy, 4, 4, 11) - 0.5f
+                    val wy = tileNoise(fx, fy, 4, 4, 29) - 0.5f
+                    val uW = fract01(fx + wx * 0.14f)
+                    val vW = fract01(fy + wy * 0.14f)
 
-                val nMacro = tileNoise(uW, vW, 4, 4, 101)
-                val nMid = tileNoise(uW, vW, 9, 9, 211)
-                val nClump = tileNoise(fx, fy, 18, 18, 307)
-                val nFine = tileNoise(fx, fy, 40, 40, 409)
-                val nGrain = tileNoise(fx, fy, 96, 96, 521)
+                    val nMacro = tileNoise(uW, vW, 4, 4, 101)
+                    val nMid = tileNoise(uW, vW, 9, 9, 211)
+                    val nClump = tileNoise(fx, fy, 18, 18, 307)
+                    val nFine = tileNoise(fx, fy, 40, 40, 409)
+                    val nGrain = tileNoise(fx, fy, 96, 96, 521)
 
-                val fbm = nMacro * 0.34f + nMid * 0.28f + nClump * 0.20f + nFine * 0.12f + nGrain * 0.06f
+                    val fbm = nMacro * 0.34f + nMid * 0.28f + nClump * 0.20f + nFine * 0.12f + nGrain * 0.06f
 
-                val soilMask = (1f - smoothstep(0.24f, 0.44f, fbm + (nClump - 0.5f) * 0.18f)) * 0.62f
-                val mossMask = smoothstep(0.46f, 0.72f, nMid * 0.65f + nClump * 0.35f) * (1f - soilMask)
-                val sunlitMask = smoothstep(0.54f, 0.86f, fbm)
+                    val soilMask = (1f - smoothstep(0.24f, 0.44f, fbm + (nClump - 0.5f) * 0.18f)) * 0.62f
+                    val mossMask = smoothstep(0.46f, 0.72f, nMid * 0.65f + nClump * 0.35f) * (1f - soilMask)
+                    val sunlitMask = smoothstep(0.54f, 0.86f, fbm)
 
-                var r = 68f + fbm * 42f + sunlitMask * 14f
-                var g = 86f + fbm * 46f + sunlitMask * 15f
-                var b = 36f + fbm * 24f + sunlitMask * 8f
+                    var r = 68f + fbm * 42f + sunlitMask * 14f
+                    var g = 86f + fbm * 46f + sunlitMask * 15f
+                    var b = 36f + fbm * 24f + sunlitMask * 8f
 
-                r = r * (1f - mossMask * 0.26f) + (62f + nFine * 18f) * (mossMask * 0.26f)
-                g = g * (1f - mossMask * 0.26f) + (96f + nFine * 22f) * (mossMask * 0.26f)
-                b = b * (1f - mossMask * 0.26f) + (34f + nFine * 12f) * (mossMask * 0.26f)
+                    r = r * (1f - mossMask * 0.26f) + (62f + nFine * 18f) * (mossMask * 0.26f)
+                    g = g * (1f - mossMask * 0.26f) + (96f + nFine * 22f) * (mossMask * 0.26f)
+                    b = b * (1f - mossMask * 0.26f) + (34f + nFine * 12f) * (mossMask * 0.26f)
 
-                val loamR = 72f + nGrain * 20f
-                val loamG = 61f + nGrain * 15f
-                val loamB = 37f + nGrain * 10f
-                r = r * (1f - soilMask) + loamR * soilMask
-                g = g * (1f - soilMask) + loamG * soilMask
-                b = b * (1f - soilMask) + loamB * soilMask
+                    val loamR = 72f + nGrain * 20f
+                    val loamG = 61f + nGrain * 15f
+                    val loamB = 37f + nGrain * 10f
+                    r = r * (1f - soilMask) + loamR * soilMask
+                    g = g * (1f - soilMask) + loamG * soilMask
+                    b = b * (1f - soilMask) + loamB * soilMask
 
-                val microBlade = (nFine - 0.5f) * 14f + (nGrain - 0.5f) * 11f
-                r += microBlade * 0.85f
-                g += microBlade * 1.05f
-                b += microBlade * 0.52f
+                    val microBlade = (nFine - 0.5f) * 14f + (nGrain - 0.5f) * 11f
+                    r += microBlade * 0.85f
+                    g += microBlade * 1.05f
+                    b += microBlade * 0.52f
 
-                pixels[rowOff + x] = Color.argb(
-                    255,
-                    r.toInt().coerceIn(28, 175),
-                    g.toInt().coerceIn(34, 195),
-                    b.toInt().coerceIn(16, 118)
-                )
-                val hVal = (0.34f + fbm * 0.28f - soilMask * 0.24f + nGrain * 0.08f).coerceIn(0.05f, 0.95f)
-                val rVal = (0.86f + soilMask * 0.10f - sunlitMask * 0.12f + (0.5f - nFine) * 0.06f).coerceIn(0.62f, 0.96f)
-                heightB[rowOff + x] = (hVal * 255f).toInt().toByte()
-                roughB[rowOff + x] = (rVal * 255f).toInt().toByte()
+                    val ri = r.toInt().coerceIn(28, 175)
+                    val gi = g.toInt().coerceIn(34, 195)
+                    val bi = b.toInt().coerceIn(16, 118)
+                    pixels[rowOff + x] = (0xFF shl 24) or (ri shl 16) or (gi shl 8) or bi
+                    val hVal = (0.34f + fbm * 0.28f - soilMask * 0.24f + nGrain * 0.08f).coerceIn(0.05f, 0.95f)
+                    val rVal = (0.86f + soilMask * 0.10f - sunlitMask * 0.12f + (0.5f - nFine) * 0.06f).coerceIn(0.62f, 0.96f)
+                    heightB[rowOff + x] = (hVal * 255f).toInt().toByte()
+                    roughB[rowOff + x] = (rVal * 255f).toInt().toByte()
+                }
             }
         }
 
@@ -278,69 +375,74 @@ object UltraTerrainPbrTextures {
         val pixels = IntArray(nPix)
         val heightB = ByteArray(nPix)
         val roughB = ByteArray(nPix)
-        val vMacro = FloatArray(4)
-        val vMicro = FloatArray(4)
+        val partialSums = DoubleArray(4)
 
-        var lumSum = 0.0
+        val strips = parallelRows(s) { stripIdx, y0, y1 ->
+            val vMacro = FloatArray(4)
+            val vMicro = FloatArray(4)
+            var localLum = 0.0
+            for (y in y0 until y1) {
+                val fy = y.toFloat() / sf
+                val rowOff = y * s
+                for (x in 0 until s) {
+                    val fx = x.toFloat() / sf
 
-        for (y in 0 until s) {
-            val fy = y.toFloat() / sf
-            val rowOff = y * s
-            for (x in 0 until s) {
-                val fx = x.toFloat() / sf
+                    val wx = tileNoise(fx, fy, 4, 4, 601) - 0.5f
+                    val wy = tileNoise(fx, fy, 4, 4, 617) - 0.5f
+                    val uW = fract01(fx + wx * 0.11f)
+                    val vW = fract01(fy + wy * 0.09f)
 
-                val wx = tileNoise(fx, fy, 4, 4, 601) - 0.5f
-                val wy = tileNoise(fx, fy, 4, 4, 617) - 0.5f
-                val uW = fract01(fx + wx * 0.11f)
-                val vW = fract01(fy + wy * 0.09f)
+                    val strataPhase = (vW * 6f + wx * 0.35f) * TWO_PI
+                    val strata = sin(strataPhase) * 0.50f + sin(strataPhase * 2f - 0.65f) * 0.28f +
+                        sin((vW * 16f - wx * 0.5f) * TWO_PI) * 0.16f
 
-                val strataPhase = (vW * 6f + wx * 0.35f) * TWO_PI
-                val strata = sin(strataPhase) * 0.50f + sin(strataPhase * 2f - 0.65f) * 0.28f +
-                    sin((vW * 16f - wx * 0.5f) * TWO_PI) * 0.16f
+                    evalTileVoronoi(uW, vW, 6, 5, 701, vMacro)
+                    evalTileVoronoi(uW, vW, 18, 16, 733, vMicro)
 
-                evalTileVoronoi(uW, vW, 6, 5, 701, vMacro)
-                evalTileVoronoi(uW, vW, 18, 16, 733, vMicro)
+                    val macroCrevice = 1f - smoothstep(0.012f, 0.115f, vMacro[0])
+                    val microCrevice = 1f - smoothstep(0.008f, 0.095f, vMicro[0])
+                    val macroBevel = smoothstep(0.015f, 0.24f, vMacro[0])
+                    val microBevel = smoothstep(0.015f, 0.22f, vMicro[0])
 
-                val macroCrevice = 1f - smoothstep(0.012f, 0.115f, vMacro[0])
-                val microCrevice = 1f - smoothstep(0.008f, 0.095f, vMicro[0])
-                val macroBevel = smoothstep(0.015f, 0.24f, vMacro[0])
-                val microBevel = smoothstep(0.015f, 0.22f, vMicro[0])
+                    val nMid = tileNoise(fx, fy, 24, 24, 811)
+                    val nFine = tileNoise(fx, fy, 64, 64, 853)
+                    val nCrystal = tileNoise(fx, fy, 128, 128, 907)
+                    val facetShade = (vMacro[1] - 0.5f) * 0.22f + (vMicro[1] - 0.5f) * 0.14f +
+                        (vMacro[2] * 0.45f - vMacro[3] * 0.55f) * 0.12f
 
-                val nMid = tileNoise(fx, fy, 24, 24, 811)
-                val nFine = tileNoise(fx, fy, 64, 64, 853)
-                val nCrystal = tileNoise(fx, fy, 128, 128, 907)
-                val facetShade = (vMacro[1] - 0.5f) * 0.22f + (vMicro[1] - 0.5f) * 0.14f +
-                    (vMacro[2] * 0.45f - vMacro[3] * 0.55f) * 0.12f
+                    val h = (0.56f +
+                        strata * 0.14f +
+                        macroBevel * 0.16f +
+                        microBevel * 0.09f -
+                        macroCrevice * 0.30f -
+                        microCrevice * 0.16f +
+                        (nMid - 0.5f) * 0.10f +
+                        (nFine - 0.5f) * 0.07f +
+                        (nCrystal - 0.5f) * 0.05f).coerceIn(0.02f, 1.0f)
 
-                val h = (0.56f +
-                    strata * 0.14f +
-                    macroBevel * 0.16f +
-                    microBevel * 0.09f -
-                    macroCrevice * 0.30f -
-                    microCrevice * 0.16f +
-                    (nMid - 0.5f) * 0.10f +
-                    (nFine - 0.5f) * 0.07f +
-                    (nCrystal - 0.5f) * 0.05f).coerceIn(0.02f, 1.0f)
+                    val creviceAO = 1f - macroCrevice * 0.44f - microCrevice * 0.24f
+                    val baseLum = (206f + strata * 20f + facetShade * 44f + (nMid - 0.5f) * 20f +
+                        (nFine - 0.5f) * 16f + (nCrystal - 0.5f) * 14f) * creviceAO
 
-                val creviceAO = 1f - macroCrevice * 0.44f - microCrevice * 0.24f
-                val baseLum = (206f + strata * 20f + facetShade * 44f + (nMid - 0.5f) * 20f +
-                    (nFine - 0.5f) * 16f + (nCrystal - 0.5f) * 14f) * creviceAO
+                    val ironTint = smoothstep(0.35f, 0.85f, macroCrevice + (0.5f - strata) * 0.35f) * 0.14f
+                    val crystalGlint = smoothstep(0.78f, 0.95f, nCrystal) * (1f - macroCrevice)
 
-                val ironTint = smoothstep(0.35f, 0.85f, macroCrevice + (0.5f - strata) * 0.35f) * 0.14f
-                val crystalGlint = smoothstep(0.78f, 0.95f, nCrystal) * (1f - macroCrevice)
+                    val r = (baseLum * (1.01f + ironTint * 0.26f) + crystalGlint * 14f).toInt().coerceIn(62, 250)
+                    val g = (baseLum * (0.995f + ironTint * 0.06f) + crystalGlint * 13f).toInt().coerceIn(58, 248)
+                    val b = (baseLum * (0.975f - ironTint * 0.18f) + crystalGlint * 11f).toInt().coerceIn(54, 245)
 
-                val r = (baseLum * (1.01f + ironTint * 0.26f) + crystalGlint * 14f).toInt().coerceIn(62, 250)
-                val g = (baseLum * (0.995f + ironTint * 0.06f) + crystalGlint * 13f).toInt().coerceIn(58, 248)
-                val b = (baseLum * (0.975f - ironTint * 0.18f) + crystalGlint * 11f).toInt().coerceIn(54, 245)
-
-                pixels[rowOff + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
-                lumSum += (r * 0.299 + g * 0.587 + b * 0.114)
-                heightB[rowOff + x] = (h * 255f).toInt().toByte()
-                val rVal = (0.80f + macroCrevice * 0.16f + microCrevice * 0.08f -
-                    crystalGlint * 0.28f - (facetShade * 0.18f)).coerceIn(0.42f, 0.97f)
-                roughB[rowOff + x] = (rVal * 255f).toInt().toByte()
+                    pixels[rowOff + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                    localLum += (r * 0.299 + g * 0.587 + b * 0.114)
+                    heightB[rowOff + x] = (h * 255f).toInt().toByte()
+                    val rVal = (0.80f + macroCrevice * 0.16f + microCrevice * 0.08f -
+                        crystalGlint * 0.28f - (facetShade * 0.18f)).coerceIn(0.42f, 0.97f)
+                    roughB[rowOff + x] = (rVal * 255f).toInt().toByte()
+                }
             }
+            partialSums[stripIdx] = localLum
         }
+        var lumSum = 0.0
+        for (i in 0 until strips) lumSum += partialSums[i]
 
         val scale = (212.0 / (lumSum / nPix).coerceAtLeast(1.0)).toFloat().coerceIn(0.85f, 1.20f)
         for (i in 0 until nPix) {
@@ -367,50 +469,55 @@ object UltraTerrainPbrTextures {
         val pixels = IntArray(nPix)
         val heightB = ByteArray(nPix)
         val roughB = ByteArray(nPix)
+        val partialSums = DoubleArray(4)
 
-        var lumSum = 0.0
+        val strips = parallelRows(s) { stripIdx, y0, y1 ->
+            var localLum = 0.0
+            for (y in y0 until y1) {
+                val fy = y.toFloat() / sf
+                val rowOff = y * s
+                for (x in 0 until s) {
+                    val fx = x.toFloat() / sf
 
-        for (y in 0 until s) {
-            val fy = y.toFloat() / sf
-            val rowOff = y * s
-            for (x in 0 until s) {
-                val fx = x.toFloat() / sf
+                    val wA = tileNoise(fx, fy, 4, 4, 1103) - 0.5f
+                    val wB = tileNoise(fx, fy, 8, 8, 1129) - 0.5f
+                    val warp = wA * 0.42f + wB * 0.22f
 
-                val wA = tileNoise(fx, fy, 4, 4, 1103) - 0.5f
-                val wB = tileNoise(fx, fy, 8, 8, 1129) - 0.5f
-                val warp = wA * 0.42f + wB * 0.22f
+                    val p1 = (fy * 10f + fx * 2f + warp) * TWO_PI
+                    val rip1 = sin(p1) * 0.62f + sin(p1 * 2f - 0.62f) * 0.24f + sin(p1 * 3f - 1.20f) * 0.08f
+                    val p2 = (fy * 22f - fx * 4f + warp * 1.35f) * TWO_PI
+                    val rip2 = (sin(p2) * 0.65f + sin(p2 * 2f - 0.55f) * 0.22f) * 0.24f
 
-                val p1 = (fy * 10f + fx * 2f + warp) * TWO_PI
-                val rip1 = sin(p1) * 0.62f + sin(p1 * 2f - 0.62f) * 0.24f + sin(p1 * 3f - 1.20f) * 0.08f
-                val p2 = (fy * 22f - fx * 4f + warp * 1.35f) * TWO_PI
-                val rip2 = (sin(p2) * 0.65f + sin(p2 * 2f - 0.55f) * 0.22f) * 0.24f
+                    val nSoft = tileNoise(fx, fy, 16, 16, 1201)
+                    val nFine = tileNoise(fx, fy, 64, 64, 1249)
+                    val nGrain = tileNoise(fx, fy, 128, 128, 1301)
 
-                val nSoft = tileNoise(fx, fy, 16, 16, 1201)
-                val nFine = tileNoise(fx, fy, 64, 64, 1249)
-                val nGrain = tileNoise(fx, fy, 128, 128, 1301)
+                    val rippleH = ((rip1 + rip2) * 0.5f + 0.5f).coerceIn(0f, 1f)
+                    val troughMask = 1f - smoothstep(0.18f, 0.56f, rippleH)
+                    val crestMask = smoothstep(0.62f, 0.94f, rippleH)
+                    val sparkle = smoothstep(0.80f, 0.97f, nGrain) * (0.35f + 0.65f * crestMask)
 
-                val rippleH = ((rip1 + rip2) * 0.5f + 0.5f).coerceIn(0f, 1f)
-                val troughMask = 1f - smoothstep(0.18f, 0.56f, rippleH)
-                val crestMask = smoothstep(0.62f, 0.94f, rippleH)
-                val sparkle = smoothstep(0.80f, 0.97f, nGrain) * (0.35f + 0.65f * crestMask)
+                    val h = (0.28f + rippleH * 0.46f + (nSoft - 0.5f) * 0.14f +
+                        (nFine - 0.5f) * 0.08f + (nGrain - 0.5f) * 0.06f).coerceIn(0.02f, 1.0f)
 
-                val h = (0.28f + rippleH * 0.46f + (nSoft - 0.5f) * 0.14f +
-                    (nFine - 0.5f) * 0.08f + (nGrain - 0.5f) * 0.06f).coerceIn(0.02f, 1.0f)
+                    val lum = 208f + (rippleH - 0.5f) * 34f + (nSoft - 0.5f) * 14f +
+                        (nFine - 0.5f) * 11f + (nGrain - 0.5f) * 10f - troughMask * 8f + sparkle * 16f
 
-                val lum = 208f + (rippleH - 0.5f) * 34f + (nSoft - 0.5f) * 14f +
-                    (nFine - 0.5f) * 11f + (nGrain - 0.5f) * 10f - troughMask * 8f + sparkle * 16f
+                    val r = (lum * 1.005f).toInt().coerceIn(148, 252)
+                    val g = (lum * 1.000f).toInt().coerceIn(146, 252)
+                    val b = (lum * (0.988f - troughMask * 0.012f)).toInt().coerceIn(140, 250)
 
-                val r = (lum * 1.005f).toInt().coerceIn(148, 252)
-                val g = (lum * 1.000f).toInt().coerceIn(146, 252)
-                val b = (lum * (0.988f - troughMask * 0.012f)).toInt().coerceIn(140, 250)
-
-                pixels[rowOff + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
-                lumSum += (r * 0.299 + g * 0.587 + b * 0.114)
-                heightB[rowOff + x] = (h * 255f).toInt().toByte()
-                val rVal = (0.76f + troughMask * 0.12f - crestMask * 0.14f - sparkle * 0.30f).coerceIn(0.36f, 0.92f)
-                roughB[rowOff + x] = (rVal * 255f).toInt().toByte()
+                    pixels[rowOff + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                    localLum += (r * 0.299 + g * 0.587 + b * 0.114)
+                    heightB[rowOff + x] = (h * 255f).toInt().toByte()
+                    val rVal = (0.76f + troughMask * 0.12f - crestMask * 0.14f - sparkle * 0.30f).coerceIn(0.36f, 0.92f)
+                    roughB[rowOff + x] = (rVal * 255f).toInt().toByte()
+                }
             }
+            partialSums[stripIdx] = localLum
         }
+        var lumSum = 0.0
+        for (i in 0 until strips) lumSum += partialSums[i]
 
         val scale = (214.0 / (lumSum / nPix).coerceAtLeast(1.0)).toFloat().coerceIn(0.88f, 1.15f)
         for (i in 0 until nPix) {
@@ -438,30 +545,34 @@ object UltraTerrainPbrTextures {
         bumpScale: Float
     ): Bitmap {
         val scale = (bumpScale * 0.30f) / 255f
-        for (y in 0 until s) {
-            val ym = (y - 1 + s) % s
-            val yp = (y + 1) % s
-            val row = y * s
-            val rowM = ym * s
-            val rowP = yp * s
-            for (x in 0 until s) {
-                val xm = (x - 1 + s) % s
-                val xp = (x + 1) % s
-                val hMp = hMap[rowM + xp].toInt() and 0xFF
-                val hCp = hMap[row + xp].toInt() and 0xFF
-                val hPp = hMap[rowP + xp].toInt() and 0xFF
-                val hMm = hMap[rowM + xm].toInt() and 0xFF
-                val hCm = hMap[row + xm].toInt() and 0xFF
-                val hPm = hMap[rowP + xm].toInt() and 0xFF
-                val hMc = hMap[rowM + x].toInt() and 0xFF
-                val hPc = hMap[rowP + x].toInt() and 0xFF
+        val mask = s - 1
+        val isPow2 = (s and mask) == 0
+        parallelRows(s) { _, y0, y1 ->
+            for (y in y0 until y1) {
+                val ym = if (isPow2) (y - 1) and mask else (y - 1 + s) % s
+                val yp = if (isPow2) (y + 1) and mask else (y + 1) % s
+                val row = y * s
+                val rowM = ym * s
+                val rowP = yp * s
+                for (x in 0 until s) {
+                    val xm = if (isPow2) (x - 1) and mask else (x - 1 + s) % s
+                    val xp = if (isPow2) (x + 1) and mask else (x + 1) % s
+                    val hMp = hMap[rowM + xp].toInt() and 0xFF
+                    val hCp = hMap[row + xp].toInt() and 0xFF
+                    val hPp = hMap[rowP + xp].toInt() and 0xFF
+                    val hMm = hMap[rowM + xm].toInt() and 0xFF
+                    val hCm = hMap[row + xm].toInt() and 0xFF
+                    val hPm = hMap[rowP + xm].toInt() and 0xFF
+                    val hMc = hMap[rowM + x].toInt() and 0xFF
+                    val hPc = hMap[rowP + x].toInt() and 0xFF
 
-                val dx = ((hMp + 2 * hCp + hPp) - (hMm + 2 * hCm + hPm)) * scale
-                val dy = ((hPm + 2 * hPc + hPp) - (hMm + 2 * hMc + hMp)) * scale
-                val nx = ((dx * 0.5f + 0.5f).coerceIn(0f, 1f) * 255f).toInt()
-                val ny = ((dy * 0.5f + 0.5f).coerceIn(0f, 1f) * 255f).toInt()
-                val rgh = rMap[row + x].toInt() and 0xFF
-                scratchOut[row + x] = (0xFF shl 24) or (nx shl 16) or (ny shl 8) or rgh
+                    val dx = ((hMp + 2 * hCp + hPp) - (hMm + 2 * hCm + hPm)) * scale
+                    val dy = ((hPm + 2 * hPc + hPp) - (hMm + 2 * hMc + hMp)) * scale
+                    val nx = ((dx * 0.5f + 0.5f).coerceIn(0f, 1f) * 255f).toInt()
+                    val ny = ((dy * 0.5f + 0.5f).coerceIn(0f, 1f) * 255f).toInt()
+                    val rgh = rMap[row + x].toInt() and 0xFF
+                    scratchOut[row + x] = (0xFF shl 24) or (nx shl 16) or (ny shl 8) or rgh
+                }
             }
         }
         val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
@@ -478,16 +589,18 @@ object UltraTerrainPbrTextures {
     private fun tileNoise(fx: Float, fy: Float, periodX: Int, periodY: Int, seed: Int): Float {
         val x = fx * periodX
         val y = fy * periodY
-        val ix0 = floor(x).toInt()
-        val iy0 = floor(y).toInt()
+        val ix0 = if (x >= 0f) x.toInt() else floor(x).toInt()
+        val iy0 = if (y >= 0f) y.toInt() else floor(y).toInt()
         val sx = x - ix0
         val sy = y - iy0
         val ux = sx * sx * sx * (sx * (sx * 6f - 15f) + 10f)
         val uy = sy * sy * sy * (sy * (sy * 6f - 15f) + 10f)
-        val x0 = ((ix0 % periodX) + periodX) % periodX
-        val x1 = (x0 + 1) % periodX
-        val y0 = ((iy0 % periodY) + periodY) % periodY
-        val y1 = (y0 + 1) % periodY
+        var x0 = if (ix0 in 0 until periodX) ix0 else ix0 % periodX
+        if (x0 < 0) x0 += periodX
+        val x1 = if (x0 + 1 == periodX) 0 else x0 + 1
+        var y0 = if (iy0 in 0 until periodY) iy0 else iy0 % periodY
+        if (y0 < 0) y0 += periodY
+        val y1 = if (y0 + 1 == periodY) 0 else y0 + 1
         val a = hash2(x0, y0, seed)
         val b = hash2(x1, y0, seed)
         val c = hash2(x0, y1, seed)
@@ -507,8 +620,8 @@ object UltraTerrainPbrTextures {
     ) {
         val gx = fx * gridX
         val gy = fy * gridY
-        val ix = floor(gx).toInt()
-        val iy = floor(gy).toInt()
+        val ix = if (gx >= 0f) gx.toInt() else floor(gx).toInt()
+        val iy = if (gy >= 0f) gy.toInt() else floor(gy).toInt()
         val rx = gx - ix
         val ry = gy - iy
 
@@ -519,9 +632,13 @@ object UltraTerrainPbrTextures {
         var bestDy = 0f
 
         for (oy in -1..1) {
-            val cy = (((iy + oy) % gridY) + gridY) % gridY
+            var cy = iy + oy
+            if (cy < 0) cy = ((cy % gridY) + gridY) % gridY
+            else if (cy >= gridY) cy %= gridY
             for (ox in -1..1) {
-                val cx = (((ix + ox) % gridX) + gridX) % gridX
+                var cx = ix + ox
+                if (cx < 0) cx = ((cx % gridX) + gridX) % gridX
+                else if (cx >= gridX) cx %= gridX
                 val h1 = hash2(cx, cy, seed)
                 val h2 = hash2(cx, cy, seed + 53)
                 val px = ox + 0.14f + h1 * 0.72f

@@ -15,6 +15,7 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
@@ -37,7 +38,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         val isTreeLeaves: Boolean
     )
     private data class SmokePuff(val origin: SmokeOrigin, var age: Float, val speed: Float)
-    private class PreparedVillage(
+    internal class PreparedVillage(
         val village: VillageMeshData,
         val bitmaps: List<MaterialBitmapData>
     )
@@ -75,13 +76,16 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         private set
 
     private var targetX = 2.5f
+    private var targetY = 0f
     private var targetZ = 8.5f
     private var distance = 102f
     private var yaw = 0f
     private val pitch = 0.84f
+    private val cosPitch = cos(pitch)
+    private val sinPitch = sin(pitch)
 
-    private var viewWidth = 1280
-    private var viewHeight = 720
+    @Volatile private var viewWidth = 1280
+    @Volatile private var viewHeight = 720
     private val shadowSize = 2048
 
     private var skyProgram = 0
@@ -191,12 +195,42 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private var pigShadowVbo = 0
     private var pigMeshesUploaded = false
 
+    // Hyper-detailed living animated 3D cattle inside the Anno 1800 Cattle Ranch (5 breed unit VBO pairs + shadow)
+    private var cowHideVbos = IntArray(0)
+    private var cowHideVertCounts = IntArray(0)
+    private var cowDetailVbos = IntArray(0)
+    private var cowDetailVertCounts = IntArray(0)
+    private var cowShadowVbo = 0
+    private var cowMeshesUploaded = false
+
+    // Wind-tracking & spinning Cattle Ranch Windpump (rotates into actual world wind + 18-blade rotor!)
+    private var windpumpMetalVbo = 0
+    private var windpumpMetalVertCount = 0
+    private var windpumpVaneVbo = 0
+    private var windpumpVaneVertCount = 0
+    private var windpumpPivot = floatArrayOf(0f, 0f, 0f)
+    private var windpumpUploaded = false
+    private var windpumpYaw = 0f
+    private var windpumpYawVel = 0f
+    private var windpumpRotorAngle = 0f
+    private var windpumpRotorSpeed = 2.0f
+
+    // Hyper-detailed living animated 3D poultry inside the Anno 1800 Poultry Farm (5 breed unit VBO pairs + shadow)
+    private var chickenFeatherVbos = IntArray(0)
+    private var chickenFeatherVertCounts = IntArray(0)
+    private var chickenDetailVbos = IntArray(0)
+    private var chickenDetailVertCounts = IntArray(0)
+    private var chickenShadowVbo = 0
+    private var chickenMeshesUploaded = false
+
     // Dynamic living village actors & zero-allocation organic locomotion simulators
     private var sheepActors: List<SheepActor> = emptyList()
     private var villagerActors: List<VillagerActor> = emptyList()
     private val creatureSim = LivingCreatureSim()
     private val carriageSim = CarriageSim()
     private val pigSim = LivingPigSim()
+    private val cowSim = LivingCowSim()
+    private val chickenSim = LivingChickenSim()
     private val smokePuffs = ArrayList<SmokePuff>()
 
     // Reused callback for worldExpansion.drawSettlements (eliminates per-frame lambda allocation)
@@ -216,59 +250,33 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private var smoothedDt = 1f / 60f
     private var simTime = 0f
 
+    init {
+        // Kick off or attach to the parallel village + world prewarm immediately upon renderer creation
+        prewarm(appContext)
+    }
+
     private fun startAsyncBuild() {
-        if (pendingVillage == null && stagingVillage == null && !villageUploaded && !isBuildingVillage) {
-            isBuildingVillage = true
-            Thread({
-                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
-                try {
-                    // Build village meshes concurrently with multi-threaded PBR texture generation!
-                    var builtVillage: VillageMeshData? = null
-                    var meshErr: Throwable? = null
-                    val meshThread = Thread({
-                        Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
-                        try {
-                            builtVillage = AnnoVillageBuilder().buildVillage()
-                        } catch (t: Throwable) {
-                            meshErr = t
-                        }
-                    }, "AnnoVillageMeshWorker").apply {
-                        isDaemon = true
-                        start()
-                    }
-                    val bitmaps = AnnoVillageTextures.generateAllBitmaps(appContext.resources)
-                    meshThread.join()
-                    val err = meshErr
-                    if (err != null) throw err
-                    val village = builtVillage ?: AnnoVillageBuilder().buildVillage()
-                    pendingVillage = PreparedVillage(village, bitmaps)
-                } catch (t: Throwable) {
-                    android.util.Log.e("AnnoGlRenderer", "Village build failed", t)
-                } finally {
-                    isBuildingVillage = false
-                }
-            }, "AnnoVillageBuilder").apply {
-                isDaemon = true
-                start()
+        if (pendingVillage == null && stagingVillage == null && !villageUploaded) {
+            val pre = claimPrewarmedVillage()
+            if (pre != null) {
+                pendingVillage = pre
+                return
+            }
+            if (!isBuildingVillage) {
+                prewarmVillage(appContext)
             }
         }
     }
 
     private fun startWorldExpansionBuild() {
-        if (pendingWorld == null && !expansionUploaded && !isBuildingWorld) {
-            isBuildingWorld = true
-            Thread({
-                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
-                try {
-                    pendingWorld = WorldExpansionRenderer.buildWorldData(appContext.resources)
-                } catch (t: Throwable) {
-                    android.util.Log.e("AnnoGlRenderer", "World expansion build failed", t)
-                } finally {
-                    isBuildingWorld = false
-                }
-            }, "WorldExpansionBuilder").apply {
-                isDaemon = true
-                start()
+        if (pendingWorld == null && !expansionUploaded) {
+            val pre = claimPrewarmedWorld()
+            if (pre != null) {
+                pendingWorld = pre
+                return
+            }
+            if (!isBuildingWorld) {
+                prewarmWorld(appContext)
             }
         }
     }
@@ -277,12 +285,140 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         val speed = desiredDistance * 0.00155f
         val c = cos(desiredYaw)
         val s = sin(desiredYaw)
-        desiredTargetX = (desiredTargetX - (dxPx * c + dyPx * s) * speed).coerceIn(-13800f, 13800f)
-        desiredTargetZ = (desiredTargetZ - (-dxPx * s + dyPx * c) * speed).coerceIn(-12000f, 12000f)
+        desiredTargetX = (desiredTargetX - (dxPx * c + dyPx * s) * speed).coerceIn(-21800f, 21800f)
+        desiredTargetZ = (desiredTargetZ - (-dxPx * s + dyPx * c) * speed).coerceIn(-17600f, 17600f)
+    }
+
+    private fun terrainSurfaceY(x: Float, z: Float): Float {
+        // Preserve the locked flat central village plateau at y = 0
+        if (abs(x) <= 72f && abs(z) <= 62f) return 0f
+        if (expansionUploaded) {
+            return max(0f, WorldGeography.renderedTerrainY(x, z))
+        }
+        val meshY = WorldGeography.renderedTerrainY(x, z)
+        val exactY = WorldGeography.sampleTerrain(x, z).height
+        return max(0f, max(meshY, exactY))
+    }
+
+    private fun nearClipForDistance(d: Float): Float = max(1.0f, d * 0.025f)
+
+    /**
+     * Returns > 0f if the camera eye, its near-clip plane corners, or the immediate
+     * sightline in front of the camera would penetrate or clip too close to terrain.
+     * Returns <= 0f when the camera has clean ground clearance.
+     */
+    private fun cameraTerrainDeficit(
+        tx: Float,
+        ty: Float,
+        tz: Float,
+        yawRad: Float,
+        d: Float
+    ): Float {
+        val camY = ty + sinPitch * d
+        // Strictly above every mountain peak on the entire world map: zero terrain queries needed
+        if (camY > 650f) return -1f
+        val sinY = sin(yawRad)
+        val cosY = cos(yawRad)
+        val horiz = cosPitch * d
+        val camX = tx + sinY * horiz
+        val camZ = tz + cosY * horiz
+
+        val nearClip = nearClipForDistance(d)
+        val aspect = (viewWidth.toFloat() / max(1, viewHeight).toFloat()).coerceIn(0.4f, 2.6f)
+        val nearHalfH = nearClip * TAN_HALF_FOV
+        val nearHalfW = nearHalfH * aspect
+        // Lowest Y of the near-clip frustum plane relative to camY
+        val nearBottomY = camY - nearClip * (sinPitch + cosPitch * TAN_HALF_FOV)
+
+        val inFlatVillage = abs(tx) <= 72f && abs(tz) <= 62f && abs(camX) <= 72f && abs(camZ) <= 62f
+        val clearance = if (inFlatVillage) 3.5f else max(8.5f, nearClip * 0.75f + 6.0f)
+
+        // Horizontal camera right & forward unit vectors
+        val rx = cosY
+        val rz = -sinY
+        val fx = -sinY
+        val fz = -cosY
+
+        val spreadSide = max(5.5f, nearHalfW + 4.0f)
+        val spreadFwd = nearClip * cosPitch + 4.0f
+        val spreadBack = max(4.5f, nearClip * 0.65f + 3.0f)
+
+        var maxGround = terrainSurfaceY(camX, camZ)
+        maxGround = max(maxGround, terrainSurfaceY(camX + fx * spreadFwd, camZ + fz * spreadFwd))
+        maxGround = max(maxGround, terrainSurfaceY(camX + fx * spreadFwd + rx * spreadSide, camZ + fz * spreadFwd + rz * spreadSide))
+        maxGround = max(maxGround, terrainSurfaceY(camX + fx * spreadFwd - rx * spreadSide, camZ + fz * spreadFwd - rz * spreadSide))
+        maxGround = max(maxGround, terrainSurfaceY(camX + rx * spreadSide, camZ + rz * spreadSide))
+        maxGround = max(maxGround, terrainSurfaceY(camX - rx * spreadSide, camZ - rz * spreadSide))
+        maxGround = max(maxGround, terrainSurfaceY(camX - fx * spreadBack, camZ - fz * spreadBack))
+
+        var maxDeficit = (maxGround + clearance) - nearBottomY
+
+        // Also guard the sightline immediately in front of the camera so steep ridges
+        // between camera and target cannot slice into the near-clip frustum.
+        if (!inFlatVillage) {
+            val t1 = 0.12f
+            val p1x = camX + (tx - camX) * t1
+            val p1z = camZ + (tz - camZ) * t1
+            val ray1Y = camY + (ty - camY) * t1
+            val d1 = (terrainSurfaceY(p1x, p1z) + clearance * 0.85f) - ray1Y
+            if (d1 > maxDeficit) maxDeficit = d1
+
+            val t2 = 0.24f
+            val p2x = camX + (tx - camX) * t2
+            val p2z = camZ + (tz - camZ) * t2
+            val ray2Y = camY + (ty - camY) * t2
+            val d2 = (terrainSurfaceY(p2x, p2z) + clearance * 0.68f) - ray2Y
+            if (d2 > maxDeficit) maxDeficit = d2
+        }
+
+        return maxDeficit
+    }
+
+    /**
+     * Computes the smallest distance >= minCandidate where the camera and its near-clip
+     * plane stay cleanly above all terrain geometry without clipping through the ground.
+     */
+    private fun computeMinSafeDistance(
+        tx: Float,
+        ty: Float,
+        tz: Float,
+        yawRad: Float,
+        minCandidate: Float
+    ): Float {
+        val baseDist = minCandidate.coerceIn(MIN_DISTANCE, MAX_DISTANCE)
+        val initialDeficit = cameraTerrainDeficit(tx, ty, tz, yawRad, baseDist)
+        if (initialDeficit <= 0f) return baseDist
+
+        var lo = baseDist
+        var hi = (baseDist + initialDeficit / sinPitch * 1.15f + 6.0f).coerceIn(baseDist + 4.0f, MAX_DISTANCE)
+        var guard = 0
+        while (hi < MAX_DISTANCE && guard < 14) {
+            val def = cameraTerrainDeficit(tx, ty, tz, yawRad, hi)
+            if (def <= 0f) break
+            lo = hi
+            hi = min(MAX_DISTANCE, hi + max(18.0f, def / sinPitch * 1.25f) + hi * 0.22f)
+            guard++
+        }
+        if (cameraTerrainDeficit(tx, ty, tz, yawRad, hi) > 0f) return hi
+
+        repeat(8) {
+            val mid = (lo + hi) * 0.5f
+            if (cameraTerrainDeficit(tx, ty, tz, yawRad, mid) <= 0f) {
+                hi = mid
+            } else {
+                lo = mid
+            }
+        }
+        return hi
     }
 
     fun zoomBy(factor: Float) {
-        desiredDistance = (desiredDistance * factor).coerceIn(20f, 26800f)
+        val candidate = (desiredDistance * factor).coerceIn(MIN_DISTANCE, MAX_DISTANCE)
+        val tx = desiredTargetX
+        val tz = desiredTargetZ
+        val ty = terrainSurfaceY(tx, tz)
+        val minSafe = computeMinSafeDistance(tx, ty, tz, desiredYaw, candidate)
+        desiredDistance = max(candidate, minSafe).coerceIn(MIN_DISTANCE, MAX_DISTANCE)
     }
 
     fun rotateBy(deltaRad: Float) {
@@ -290,9 +426,13 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     }
 
     fun flyTo(x: Float, z: Float, dist: Float) {
-        desiredTargetX = x.coerceIn(-13800f, 13800f)
-        desiredTargetZ = z.coerceIn(-12000f, 12000f)
-        desiredDistance = dist.coerceIn(20f, 26800f)
+        val nx = x.coerceIn(-21800f, 21800f)
+        val nz = z.coerceIn(-17600f, 17600f)
+        desiredTargetX = nx
+        desiredTargetZ = nz
+        val candidate = dist.coerceIn(MIN_DISTANCE, MAX_DISTANCE)
+        val minSafe = computeMinSafeDistance(nx, terrainSurfaceY(nx, nz), nz, desiredYaw, candidate)
+        desiredDistance = max(candidate, minSafe).coerceIn(MIN_DISTANCE, MAX_DISTANCE)
     }
 
     fun resetView() {
@@ -372,6 +512,23 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         pigDetailVertCounts = IntArray(0)
         pigShadowVbo = 0
         pigMeshesUploaded = false
+        cowHideVbos = IntArray(0)
+        cowHideVertCounts = IntArray(0)
+        cowDetailVbos = IntArray(0)
+        cowDetailVertCounts = IntArray(0)
+        cowShadowVbo = 0
+        cowMeshesUploaded = false
+        windpumpMetalVbo = 0
+        windpumpMetalVertCount = 0
+        windpumpVaneVbo = 0
+        windpumpVaneVertCount = 0
+        windpumpUploaded = false
+        chickenFeatherVbos = IntArray(0)
+        chickenFeatherVertCounts = IntArray(0)
+        chickenDetailVbos = IntArray(0)
+        chickenDetailVertCounts = IntArray(0)
+        chickenShadowVbo = 0
+        chickenMeshesUploaded = false
         firstFramePresented = false
         villageShadersReady = false
         expansionShadersReady = false
@@ -443,7 +600,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         villageShadersReady = true
     }
 
-    // Staggered GPU upload (6 materials per frame) eliminates the startup upload frame hitch!
+    // Time-budgeted GPU upload (~28ms per frame) uploads all materials in 1-2 frames on fast GPUs while staying hitch-free
     private fun stepUploadPreparedVillage() {
         val assets = stagingVillage ?: return
         val bmps = assets.bitmaps
@@ -451,14 +608,20 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             stagingMaxAniso = AnnoVillageTextures.queryMaxAnisotropy()
             stagedMaterials.clear()
         }
-        val batchEnd = kotlin.math.min(stagingMatIdx + 6, bmps.size)
-        for (i in stagingMatIdx until batchEnd) {
-            val item = bmps[i]
+        val uploadStartNs = System.nanoTime()
+        val budgetNs = 28_000_000L
+        var uploadedInFrame = 0
+        while (stagingMatIdx < bmps.size) {
+            val item = bmps[stagingMatIdx]
             stagedMaterials[item.mat] = AnnoVillageTextures.uploadSingleMaterial(item, stagingMaxAniso)
             item.diffuseBmp.recycle()
             item.bumpRoughBmp.recycle()
+            stagingMatIdx++
+            uploadedInFrame++
+            if (uploadedInFrame >= 8 && (System.nanoTime() - uploadStartNs) >= budgetNs) {
+                break
+            }
         }
-        stagingMatIdx = batchEnd
         if (stagingMatIdx < bmps.size) return
 
         materials = HashMap(stagedMaterials)
@@ -659,29 +822,43 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         val yawLerp = 1f - exp(-12.5f * dt)
         targetX += (desiredTargetX - targetX) * camLerp
         targetZ += (desiredTargetZ - targetZ) * camLerp
+        val desiredTargetY = terrainSurfaceY(targetX, targetZ)
+        val targetYLerp = if (desiredTargetY > targetY) min(1f, camLerp * 1.5f) else camLerp
+        targetY += (desiredTargetY - targetY) * targetYLerp
         distance += (desiredDistance - distance) * camLerp
         yaw += (desiredYaw - yaw) * yawLerp
+
+        // Stop zoom cleanly before the camera or its near-clip plane can pass through terrain
+        val minSafeDist = computeMinSafeDistance(targetX, targetY, targetZ, yaw, distance)
+        if (distance < minSafeDist) {
+            distance = minSafeDist
+            if (desiredDistance < minSafeDist) {
+                desiredDistance = minSafeDist
+            }
+        }
+
         currentTargetX = targetX
         currentTargetZ = targetZ
         currentDistance = distance
 
         // Altitude-adaptive perspective clip planes ensure razor-sharp depth from village street level to 10,000x orbit
-        val nearClip = max(1.0f, distance * 0.025f)
-        val farClip = max(5600f, distance * 3.8f + 9200f)
+        val nearClip = nearClipForDistance(distance)
+        val farClip = max(7200f, distance * 4.0f + 14000f)
         Matrix.perspectiveM(projMat, 0, FOV_DEG, viewWidth.toFloat() / viewHeight.toFloat(), nearClip, farClip)
 
-        val horiz = cos(pitch) * distance
-        val camY = sin(pitch) * distance
+        val horiz = cosPitch * distance
+        val camY = targetY + sinPitch * distance
         val camX = targetX + sin(yaw) * horiz
         val camZ = targetZ + cos(yaw) * horiz
-        Matrix.setLookAtM(viewMat, 0, camX, camY, camZ, targetX, 0f, targetZ, 0f, 1f, 0f)
+        Matrix.setLookAtM(viewMat, 0, camX, camY, camZ, targetX, targetY, targetZ, 0f, 1f, 0f)
         Matrix.multiplyMM(vpMat, 0, projMat, 0, viewMat, 0)
 
         // Present Frame #1 immediately with only the sky dome so SurfaceSyncGroup completes in <30ms,
-        // then kick off background builders and stagger heavy GPU compilation/uploads across frames.
+        // while prewarmed village + world builders are already running at full multi-core speed.
         if (!firstFramePresented) {
             firstFramePresented = true
             startAsyncBuild()
+            startWorldExpansionBuild()
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
             GLES20.glViewport(0, 0, viewWidth, viewHeight)
             GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
@@ -690,12 +867,21 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             return
         }
 
-        // Perform at most ONE heavy GPU initialization / upload step per frame to prevent frame hitches
-        if (!villageShadersReady) {
-            initVillageShaders()
-        } else if (!expansionShadersReady) {
-            worldExpansion.onSurfaceCreated()
-            expansionShadersReady = true
+        // Claim any prewarmed builds that finished on background threads
+        if (!villageUploaded && stagingVillage == null && pendingVillage == null) {
+            claimPrewarmedVillage()?.let { pendingVillage = it }
+        }
+        if (!expansionUploaded && pendingWorld == null) {
+            claimPrewarmedWorld()?.let { pendingWorld = it }
+        }
+
+        // Compile all shaders together on Frame #2, then upload village + shadow pass and world immediately as ready
+        if (!villageShadersReady || !expansionShadersReady) {
+            if (!villageShadersReady) initVillageShaders()
+            if (!expansionShadersReady) {
+                worldExpansion.onSurfaceCreated()
+                expansionShadersReady = true
+            }
         } else if (!villageUploaded && (stagingVillage != null || pendingVillage != null)) {
             if (stagingVillage == null) {
                 stagingVillage = pendingVillage
@@ -703,20 +889,26 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 stagingMatIdx = 0
             }
             stepUploadPreparedVillage()
+            if (villageUploaded && !shadowRendered && shadowFbo != 0) {
+                renderShadowPass()
+                shadowRendered = true
+            }
         } else if (villageUploaded && !shadowRendered && shadowFbo != 0) {
             renderShadowPass()
             shadowRendered = true
-            startWorldExpansionBuild()
-        } else if (villageUploaded && !expansionUploaded && pendingWorld == null && !isBuildingWorld) {
-            startWorldExpansionBuild()
         } else if (!expansionUploaded && pendingWorld != null) {
             val readyWorld = pendingWorld
             if (readyWorld != null) {
                 pendingWorld = null
                 worldExpansion.upload(readyWorld)
-                uploadLivingPigMeshes()
+                uploadLivingPigMeshes(readyWorld.pigUnitMeshes)
+                uploadLivingCowMeshes(readyWorld.cowUnitMeshes)
+                uploadWindpumpMesh(readyWorld.windpumpUnitMesh)
+                uploadLivingChickenMeshes(readyWorld.chickenUnitMeshes)
                 expansionUploaded = true
             }
+        } else if (!expansionUploaded && !prewarmWorldBuilding) {
+            startWorldExpansionBuild()
         }
 
         // Extract 6-plane view frustum ONCE per frame for terrain, props, settlements, village & actors
@@ -844,7 +1036,10 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                     aPos = aPos,
                     aNorm = aNorm,
                     aUv = aUv,
-                    aCol = aCol
+                    aCol = aCol,
+                    camX = camX,
+                    camY = camY,
+                    camZ = camZ
                 )
                 GLES20.glUniform1f(uIsGround, 0f)
             }
@@ -855,6 +1050,11 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 GLES20.glUniform1f(uWindStrength, 0f)
                 GLES20.glUniform1f(uIsGround, 0f)
                 renderSculptedActors(dt, elapsed)
+            }
+            // 2b. Real-time wind-tracking Cattle Ranch Windpump (faces into live wind & spins 18-blade rotor!)
+            if (expansionUploaded && windpumpUploaded) {
+                GLES20.glUniform1f(uWindStrength, 0f)
+                renderCattleRanchWindpump(dt, elapsed, weather)
             }
             disableMainAttribs()
         }
@@ -1023,6 +1223,12 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         if (expansionUploaded && pigMeshesUploaded) {
             renderLivingPigs(dt, canvasMat)
         }
+        if (expansionUploaded && cowMeshesUploaded) {
+            renderLivingCows(dt, canvasMat)
+        }
+        if (expansionUploaded && chickenMeshesUploaded) {
+            renderLivingChickens(dt, canvasMat)
+        }
 
         GLES20.glUniform1f(uIsGround, 0f)
         GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
@@ -1030,8 +1236,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
     }
 
-    private fun uploadLivingPigMeshes() {
-        val unitMeshes = WorldPigFarmBuilder.buildLivingPigUnitMeshes()
+    private fun uploadLivingPigMeshes(unitMeshes: Array<WorldPigFarmBuilder.PigUnitMesh>) {
         val n = unitMeshes.size
         pigSkinVbos = IntArray(n)
         pigSkinVertCounts = IntArray(n)
@@ -1135,6 +1340,299 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             GLES20.glUniform4f(uActorLook, pYaw[k], pWal[k], pBreath[k], pWag[k])
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vCount)
         }
+    }
+
+    private fun uploadLivingCowMeshes(unitMeshes: Array<CowUnitMesh>) {
+        val n = unitMeshes.size
+        cowHideVbos = IntArray(n)
+        cowHideVertCounts = IntArray(n)
+        cowDetailVbos = IntArray(n)
+        cowDetailVertCounts = IntArray(n)
+        for (i in 0 until n) {
+            val um = unitMeshes[i]
+            if (um.hideVerts.isNotEmpty()) {
+                cowHideVbos[i] = uploadFloatBuffer(um.hideVerts)
+                cowHideVertCounts[i] = um.hideVerts.size / 11
+            }
+            if (um.detailVerts.isNotEmpty()) {
+                cowDetailVbos[i] = uploadFloatBuffer(um.detailVerts)
+                cowDetailVertCounts[i] = um.detailVerts.size / 11
+            }
+        }
+        // Elongated feathered ground shadow quad calibrated to bovine stance & resting body length
+        val csx = 0.86f; val csz = 1.24f; val csy = 0.036f
+        cowShadowVbo = uploadFloatBuffer(
+            floatArrayOf(
+                -csx, csy, -csz, 0f, 1f, 0f, 0f, 0f, 1f, 1f, 1f,
+                -csx, csy,  csz, 0f, 1f, 0f, 0f, 1f, 1f, 1f, 1f,
+                 csx, csy,  csz, 0f, 1f, 0f, 1f, 1f, 1f, 1f, 1f,
+                -csx, csy, -csz, 0f, 1f, 0f, 0f, 0f, 1f, 1f, 1f,
+                 csx, csy,  csz, 0f, 1f, 0f, 1f, 1f, 1f, 1f, 1f,
+                 csx, csy, -csz, 0f, 1f, 0f, 1f, 0f, 1f, 1f, 1f
+            )
+        )
+        cowMeshesUploaded = true
+    }
+
+    private fun uploadWindpumpMesh(mesh: WorldCattleRanchBuilder.WindpumpUnitMesh) {
+        windpumpPivot = WorldCattleRanchBuilder.windpumpWorldPivot()
+        if (mesh.metalVerts.isNotEmpty()) {
+            windpumpMetalVbo = uploadFloatBuffer(mesh.metalVerts)
+            windpumpMetalVertCount = mesh.metalVerts.size / 11
+        }
+        if (mesh.vaneVerts.isNotEmpty()) {
+            windpumpVaneVbo = uploadFloatBuffer(mesh.vaneVerts)
+            windpumpVaneVertCount = mesh.vaneVerts.size / 11
+        }
+        val w = weatherSim.state
+        windpumpYaw = kotlin.math.atan2(-w.windDirX, -w.windDirZ)
+        windpumpYawVel = 0f
+        windpumpRotorSpeed = 2.0f
+        windpumpUploaded = true
+    }
+
+    private fun renderCattleRanchWindpump(dt: Float, elapsed: Float, weather: WeatherState) {
+        // Step aerodynamic weathercocking & rotor inertia continuously so windpump always tracks live wind
+        val targetYaw = kotlin.math.atan2(-weather.windDirX, -weather.windDirZ)
+        var err = targetYaw - windpumpYaw
+        val twoPi = (PI * 2.0).toFloat()
+        while (err > PI.toFloat()) err -= twoPi
+        while (err < -PI.toFloat()) err += twoPi
+
+        val windPressure = (weather.windMult * weather.windMult).coerceIn(0.45f, 9.5f)
+        val stiffness = 3.2f * (0.65f + 0.35f * windPressure)
+        val damping = 2.6f * (0.75f + 0.25f * weather.windMult)
+        windpumpYawVel += (sin(err) * stiffness - windpumpYawVel * damping) * dt
+        windpumpYaw += windpumpYawVel * dt
+
+        val align = cos(err).coerceIn(0.18f, 1.0f)
+        val gustPulse = 1.0f + sin(elapsed * 1.45f) * 0.08f + sin(elapsed * 3.10f + 0.9f) * 0.04f
+        val targetSpeed = (2.15f * weather.windMult * align * gustPulse).coerceIn(0.55f, 8.2f)
+        windpumpRotorSpeed += (targetSpeed - windpumpRotorSpeed) * (1f - exp(-2.4f * dt))
+        windpumpRotorAngle = (windpumpRotorAngle + windpumpRotorSpeed * dt) % (twoPi * 64f)
+
+        val px = windpumpPivot[0]
+        val py = windpumpPivot[1]
+        val pz = windpumpPivot[2]
+        if (distance > 1100f || !worldExpansion.isSphereVisible(px, py - 1.5f, pz, 8.0f)) return
+
+        val canvasMat = materials[MatId.CANVAS_COLOR] ?: return
+        val vaneMat = materials[MatId.TIMBER_BARN] ?: canvasMat
+        val wCos = cos(windpumpYaw)
+        val wSin = sin(windpumpYaw)
+        val pumpStroke = sin(windpumpRotorAngle * 0.35f)
+        val vaneFlutter = (sin(elapsed * 5.8f) * 0.018f + sin(elapsed * 9.3f + 1.2f) * 0.010f) *
+            weather.windMult.coerceIn(0.5f, 2.8f) + (-windpumpYawVel * 0.08f).coerceIn(-0.12f, 0.12f)
+
+        GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+        GLES20.glUniform3f(uActorPos, px, py, pz)
+        GLES20.glUniform2f(uActorRot, wCos, wSin)
+        GLES20.glUniform4f(uActorAnim, windpumpRotorAngle, pumpStroke, vaneFlutter, 14.0f)
+        GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+
+        // Pass 1: Cast-iron swivel head, bevel gearbox, 18-blade galvanized rotor wheel, brass spinner & pump rod
+        if (windpumpMetalVbo != 0 && windpumpMetalVertCount > 0) {
+            GLES20.glUniform1f(uIsGround, -9f)
+            bindMaterial(canvasMat)
+            bindMainVboPointers(windpumpMetalVbo)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, windpumpMetalVertCount)
+        }
+        // Pass 2: Painted weathered barn-red timber tail rudder vane pointing downwind
+        if (windpumpVaneVbo != 0 && windpumpVaneVertCount > 0) {
+            GLES20.glUniform1f(uIsGround, 0f)
+            bindMaterial(vaneMat)
+            bindMainVboPointers(windpumpVaneVbo)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, windpumpVaneVertCount)
+        }
+
+        // Restore neutral actor uniforms for subsequent passes
+        GLES20.glUniform1f(uIsGround, 0f)
+        GLES20.glUniform3f(uActorPos, 0f, 0f, 0f)
+        GLES20.glUniform2f(uActorRot, 1f, 0f)
+        GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+    }
+
+    private fun renderLivingCows(dt: Float, canvasMat: MaterialGl) {
+        val cowHideMat = worldExpansion.getCowHideMat() ?: canvasMat
+        cowSim.stepAndCull(dt, worldExpansion)
+        val count = cowSim.visCount
+        if (count <= 0) return
+
+        val breeds = cowSim.visBreedOrd
+        val cX = cowSim.visX; val cY = cowSim.visY; val cZ = cowSim.visZ
+        val cCos = cowSim.visCos; val cSin = cowSim.visSin
+        val cSc = cowSim.visScale
+        val cGait = cowSim.visGait; val cWalk = cowSim.visWalk; val cDip = cowSim.visNeckDip
+        val cYaw = cowSim.visHeadYaw; val cLie = cowSim.visLie
+        val cBreath = cowSim.visBreath; val cTail = cowSim.visTailEar
+        val tR = cowSim.visTintR; val tG = cowSim.visTintG; val tB = cowSim.visTintB
+
+        // Pass 0: Soft gliding afternoon contact shadows beneath every walking, grazing & resting cow
+        if (cowShadowVbo != 0 && distance < 320f) {
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            GLES20.glDepthMask(false)
+            GLES20.glUniform1f(uIsGround, -6f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+            GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+            bindMainVboPointers(cowShadowVbo)
+            for (k in 0 until count) {
+                val sc = cSc[k]
+                GLES20.glUniform3f(uActorPos, cX[k] + 0.14f * sc, cY[k], cZ[k] + 0.11f * sc)
+                GLES20.glUniform2f(uActorRot, cCos[k] * sc, cSin[k] * sc)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
+            }
+            GLES20.glDepthMask(true)
+            GLES20.glDisable(GLES20.GL_BLEND)
+        }
+
+        // Pass 1: Short-haired velvety bovine hide (uIsGround = -10.0) with Sobel hair-grain PBR & sunlit sheen!
+        GLES20.glUniform1f(uIsGround, -10f)
+        bindMaterial(cowHideMat)
+        var lastHideBreed = -1
+        for (k in 0 until count) {
+            val bIdx = breeds[k]
+            val vCount = cowHideVertCounts[bIdx]
+            if (vCount <= 0) continue
+            if (bIdx != lastHideBreed) {
+                bindMainVboPointers(cowHideVbos[bIdx])
+                lastHideBreed = bIdx
+            }
+            GLES20.glUniform3f(uActorTint, tR[k], tG[k], tB[k])
+            GLES20.glUniform3f(uActorPos, cX[k], cY[k], cZ[k])
+            GLES20.glUniform2f(uActorRot, cCos[k], cSin[k])
+            GLES20.glUniform4f(uActorAnim, cGait[k], cWalk[k], cDip[k], 10.0f + cSc[k])
+            GLES20.glUniform4f(uActorLook, cYaw[k], cLie[k], cBreath[k], cTail[k])
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vCount)
+        }
+
+        // Pass 2: Wet glossy rhinarium muzzle, liquid dark eyes + catchlights, curved keratin horns, split hooves & teats!
+        GLES20.glUniform1f(uIsGround, -9f)
+        bindMaterial(canvasMat)
+        var lastDetBreed = -1
+        for (k in 0 until count) {
+            val bIdx = breeds[k]
+            val vCount = cowDetailVertCounts[bIdx]
+            if (vCount <= 0) continue
+            if (bIdx != lastDetBreed) {
+                bindMainVboPointers(cowDetailVbos[bIdx])
+                lastDetBreed = bIdx
+            }
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            GLES20.glUniform3f(uActorPos, cX[k], cY[k], cZ[k])
+            GLES20.glUniform2f(uActorRot, cCos[k], cSin[k])
+            GLES20.glUniform4f(uActorAnim, cGait[k], cWalk[k], cDip[k], 10.0f + cSc[k])
+            GLES20.glUniform4f(uActorLook, cYaw[k], cLie[k], cBreath[k], cTail[k])
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vCount)
+        }
+        GLES20.glUniform1f(uIsGround, 0f)
+    }
+
+    private fun uploadLivingChickenMeshes(unitMeshes: Array<ChickenUnitMesh>) {
+        val n = unitMeshes.size
+        chickenFeatherVbos = IntArray(n)
+        chickenFeatherVertCounts = IntArray(n)
+        chickenDetailVbos = IntArray(n)
+        chickenDetailVertCounts = IntArray(n)
+        for (i in 0 until n) {
+            val um = unitMeshes[i]
+            if (um.featherVerts.isNotEmpty()) {
+                chickenFeatherVbos[i] = uploadFloatBuffer(um.featherVerts)
+                chickenFeatherVertCounts[i] = um.featherVerts.size / 11
+            }
+            if (um.detailVerts.isNotEmpty()) {
+                chickenDetailVbos[i] = uploadFloatBuffer(um.detailVerts)
+                chickenDetailVertCounts[i] = um.detailVerts.size / 11
+            }
+        }
+        // Soft round feathered ground shadow quad calibrated to poultry stance
+        val sx = 0.28f; val sz = 0.34f; val sy = 0.032f
+        chickenShadowVbo = uploadFloatBuffer(
+            floatArrayOf(
+                -sx, sy, -sz, 0f, 1f, 0f, 0f, 0f, 1f, 1f, 1f,
+                -sx, sy,  sz, 0f, 1f, 0f, 0f, 1f, 1f, 1f, 1f,
+                 sx, sy,  sz, 0f, 1f, 0f, 1f, 1f, 1f, 1f, 1f,
+                -sx, sy, -sz, 0f, 1f, 0f, 0f, 0f, 1f, 1f, 1f,
+                 sx, sy,  sz, 0f, 1f, 0f, 1f, 1f, 1f, 1f, 1f,
+                 sx, sy, -sz, 0f, 1f, 0f, 1f, 0f, 1f, 1f, 1f
+            )
+        )
+        chickenMeshesUploaded = true
+    }
+
+    private fun renderLivingChickens(dt: Float, canvasMat: MaterialGl) {
+        chickenSim.stepAndCull(dt, worldExpansion)
+        val count = chickenSim.visCount
+        if (count <= 0) return
+
+        val breeds = chickenSim.visBreedOrd
+        val cX = chickenSim.visX; val cY = chickenSim.visY; val cZ = chickenSim.visZ
+        val cCos = chickenSim.visCos; val cSin = chickenSim.visSin
+        val cSc = chickenSim.visScale
+        val cGait = chickenSim.visGait; val cWalk = chickenSim.visWalk; val cPeck = chickenSim.visPeck
+        val cYaw = chickenSim.visHeadYaw; val cFlap = chickenSim.visWingFlap
+        val cSit = chickenSim.visSit; val cTail = chickenSim.visTailPhase
+        val tR = chickenSim.visTintR; val tG = chickenSim.visTintG; val tB = chickenSim.visTintB
+
+        // Pass 0: Soft gliding contact shadows beneath every walking, pecking & nesting bird
+        if (chickenShadowVbo != 0 && distance < 260f) {
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            GLES20.glDepthMask(false)
+            GLES20.glUniform1f(uIsGround, -6f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+            GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+            bindMainVboPointers(chickenShadowVbo)
+            for (k in 0 until count) {
+                val sc = cSc[k]
+                GLES20.glUniform3f(uActorPos, cX[k] + 0.06f * sc, cY[k], cZ[k] + 0.05f * sc)
+                GLES20.glUniform2f(uActorRot, cCos[k] * sc, cSin[k] * sc)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
+            }
+            GLES20.glDepthMask(true)
+            GLES20.glDisable(GLES20.GL_BLEND)
+        }
+
+        // Pass 1: Soft sunlit avian plumage (torso, wings, fanned tail / sickle plumes, feathered neck & head)
+        GLES20.glUniform1f(uIsGround, -9f)
+        bindMaterial(canvasMat)
+        var lastFeatherBreed = -1
+        for (k in 0 until count) {
+            val bIdx = breeds[k]
+            val vCount = chickenFeatherVertCounts[bIdx]
+            if (vCount <= 0) continue
+            if (bIdx != lastFeatherBreed) {
+                bindMainVboPointers(chickenFeatherVbos[bIdx])
+                lastFeatherBreed = bIdx
+            }
+            GLES20.glUniform3f(uActorTint, tR[k], tG[k], tB[k])
+            GLES20.glUniform3f(uActorPos, cX[k], cY[k], cZ[k])
+            GLES20.glUniform2f(uActorRot, cCos[k], cSin[k])
+            GLES20.glUniform4f(uActorAnim, cGait[k], cWalk[k], cPeck[k], 16.0f + cSc[k])
+            GLES20.glUniform4f(uActorLook, cYaw[k], cFlap[k], cSit[k], cTail[k])
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vCount)
+        }
+
+        // Pass 2: Bright scarlet serrated combs & wattles, curved golden beaks, glossy dark eyes & scaled 3-toed legs
+        var lastDetBreed = -1
+        for (k in 0 until count) {
+            val bIdx = breeds[k]
+            val vCount = chickenDetailVertCounts[bIdx]
+            if (vCount <= 0) continue
+            if (bIdx != lastDetBreed) {
+                bindMainVboPointers(chickenDetailVbos[bIdx])
+                lastDetBreed = bIdx
+            }
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            GLES20.glUniform3f(uActorPos, cX[k], cY[k], cZ[k])
+            GLES20.glUniform2f(uActorRot, cCos[k], cSin[k])
+            GLES20.glUniform4f(uActorAnim, cGait[k], cWalk[k], cPeck[k], 16.0f + cSc[k])
+            GLES20.glUniform4f(uActorLook, cYaw[k], cFlap[k], cSit[k], cTail[k])
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vCount)
+        }
+        GLES20.glUniform1f(uIsGround, 0f)
     }
 
     private fun renderMovingCarriages(dt: Float, canvasMat: MaterialGl) {
@@ -1314,12 +1812,13 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         GLES20.glVertexAttribPointer(aSmokeNorm, 3, GLES20.GL_FLOAT, false, stride, 3 * 4)
 
         val driftMult = weather.windMult.coerceIn(0.7f, 2.6f)
+        val windDrift = 2.60f * driftMult
         for (i in smokePuffs.indices) {
             val p = smokePuffs[i]
             p.age = (p.age + dt * p.speed * (1f + (driftMult - 1f) * 0.35f)) % 1.0f
-            val sx = p.origin.x + p.age * 2.2f * driftMult
+            val sx = p.origin.x + p.age * weather.windDirX * windDrift
             val sy = p.origin.y + p.age * (4.5f / (1f + (driftMult - 1f) * 0.25f))
-            val sz = p.origin.z + p.age * 1.4f * driftMult
+            val sz = p.origin.z + p.age * weather.windDirZ * windDrift
             val sc = 0.55f + p.age * 2.15f
             if (!worldExpansion.isSphereVisible(sx, sy, sz, sc * 1.35f)) continue
             val fade = sin(p.age * PI.toFloat()).coerceIn(0f, 1f) * 0.30f * (1f - weather.rainIntensity * 0.35f)
@@ -1340,7 +1839,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         elapsed: Float,
         weather: WeatherState
     ) {
-        var fx = targetX - camX; var fy = -camY; var fz = targetZ - camZ
+        var fx = targetX - camX; var fy = targetY - camY; var fz = targetZ - camZ
         val fl = max(1e-5f, sqrt(fx * fx + fy * fy + fz * fz))
         fx /= fl; fy /= fl; fz /= fl
 
@@ -1515,8 +2014,103 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     }
 
     companion object {
+        private const val MIN_DISTANCE = 20f
+        private const val MAX_DISTANCE = 42000f
         private const val FOV_DEG = 36f
         private val TAN_HALF_FOV = tan((FOV_DEG * 0.5 * PI / 180.0)).toFloat()
+
+        // Early app-launch parallel prewarmer: starts BOTH village & 10,000x world builds in MainActivity.onCreate()
+        // at full foreground priority (no THREAD_PRIORITY_BACKGROUND throttling!) before Compose/EGL finish.
+        private val prewarmLock = Any()
+        @Volatile private var prewarmVillageData: PreparedVillage? = null
+        @Volatile private var prewarmWorldData: WorldExpansionData? = null
+        @Volatile private var prewarmVillageBuilding = false
+        @Volatile private var prewarmWorldBuilding = false
+
+        fun prewarm(context: Context) {
+            val appCtx = context.applicationContext
+            prewarmVillage(appCtx)
+            prewarmWorld(appCtx)
+        }
+
+        private fun prewarmVillage(appCtx: Context) {
+            synchronized(prewarmLock) {
+                if (prewarmVillageData != null || prewarmVillageBuilding) return
+                prewarmVillageBuilding = true
+            }
+            Thread({
+                Process.setThreadPriority(Process.THREAD_PRIORITY_MORE_FAVORABLE)
+                try {
+                    var builtVillage: VillageMeshData? = null
+                    var meshErr: Throwable? = null
+                    val meshThread = Thread({
+                        Process.setThreadPriority(Process.THREAD_PRIORITY_MORE_FAVORABLE)
+                        try {
+                            builtVillage = AnnoVillageBuilder().buildVillage()
+                        } catch (t: Throwable) {
+                            meshErr = t
+                        }
+                    }, "AnnoVillageMeshWorker").apply {
+                        isDaemon = true
+                        start()
+                    }
+                    val bitmaps = AnnoVillageTextures.generateAllBitmaps(appCtx.resources)
+                    meshThread.join()
+                    val err = meshErr
+                    if (err != null) throw err
+                    val village = builtVillage ?: AnnoVillageBuilder().buildVillage()
+                    synchronized(prewarmLock) {
+                        prewarmVillageData = PreparedVillage(village, bitmaps)
+                    }
+                } catch (t: Throwable) {
+                    android.util.Log.e("AnnoGlRenderer", "Village build failed", t)
+                } finally {
+                    synchronized(prewarmLock) {
+                        prewarmVillageBuilding = false
+                    }
+                }
+            }, "AnnoVillageBuilder").apply {
+                isDaemon = true
+                start()
+            }
+        }
+
+        private fun prewarmWorld(appCtx: Context) {
+            synchronized(prewarmLock) {
+                if (prewarmWorldData != null || prewarmWorldBuilding) return
+                prewarmWorldBuilding = true
+            }
+            Thread({
+                Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
+                try {
+                    val data = WorldExpansionRenderer.buildWorldData(appCtx.resources)
+                    synchronized(prewarmLock) {
+                        prewarmWorldData = data
+                    }
+                } catch (t: Throwable) {
+                    android.util.Log.e("AnnoGlRenderer", "World expansion build failed", t)
+                } finally {
+                    synchronized(prewarmLock) {
+                        prewarmWorldBuilding = false
+                    }
+                }
+            }, "WorldExpansionBuilder").apply {
+                isDaemon = true
+                start()
+            }
+        }
+
+        private fun claimPrewarmedVillage(): PreparedVillage? = synchronized(prewarmLock) {
+            val v = prewarmVillageData
+            prewarmVillageData = null
+            v
+        }
+
+        private fun claimPrewarmedWorld(): WorldExpansionData? = synchronized(prewarmLock) {
+            val w = prewarmWorldData
+            prewarmWorldData = null
+            w
+        }
 
         private const val SKY_VS = """
             attribute vec2 aPos2;
@@ -2040,7 +2634,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                             lp = torsoPiv + rotZ(lp - torsoPiv, bodyRoll) + vec3(0.0, bodyBounce + breathW * 0.005 * ribMask, 0.0);
                             ln = rotZ(ln, bodyRoll);
                         }
-                    } else {
+                    } else if (uActorAnim.w < 9.5) {
                         // Ultra-precision living 3D Pigs (7.0 + pigScale): exact UV bone-band skeletal articulation
                         // Band 0 (0..8): Torso; 1..4 (10..48): 4 Jointed Legs + Split Cloven Hooves;
                         // 5 (50..58): Wedge Head + Snout + Eyes + Tusks; 6 (60..68): Floppy Leaf Ears; 7 (70..78): Curly Tail!
@@ -2138,6 +2732,242 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                             ln = rotZ(ln, bodyRoll);
                         }
                         lp *= pigScale;
+                    } else if (uActorAnim.w < 13.5) {
+                        // Hyper-detailed living 3D Cattle (10.0 + cowScale): authentic 4-beat lateral-sequence gait,
+                        // anatomical front-knee vs rear-hock flex, grazing/drinking neck pitch, lateral cud-chewing jaw,
+                        // cupped ear flicks, pendulum fly-swat tail wave, ribcage breathing & smooth lying-down fold!
+                        float cowScale = clamp(uActorAnim.w - 10.0, 0.45, 1.65);
+                        float phi = uActorAnim.x;
+                        float walk = uActorAnim.y;
+                        float neckDip = uActorAnim.z;
+                        float hYaw = uActorLook.x;
+                        float lie = uActorLook.y;
+                        float breathPh = uActorLook.z;
+                        float tailSwish = uActorLook.w;
+
+                        float bone = floor(aUv.y * 0.1 + 0.05);
+                        float breathW = sin(breathPh);
+                        float bodyBounce = (0.5 - 0.5 * cos(phi * 2.0)) * 0.026 * walk;
+                        float bodySwayX = sin(phi) * 0.024 * walk;
+                        float bodyRoll = sin(phi) * 0.046 * walk + 0.14 * lie;
+                        float lieDrop = -0.52 * lie;
+                        vec3 bodyPiv = vec3(0.0, 0.90, 0.0);
+
+                        if (bone > 0.5 && bone < 4.5) {
+                            // 4 Anatomically Jointed Bovine Legs in authentic 4-beat lateral sequence (RL->FL->RR->FR)
+                            float legSide = (bone < 1.5 || (bone > 2.5 && bone < 3.5)) ? -1.0 : 1.0;
+                            float legFront = (bone < 2.5) ? 1.0 : -1.0;
+                            vec3 hipPiv = vec3(legSide * 0.21, (legFront > 0.0) ? 0.80 : 0.84, (legFront > 0.0) ? 0.40 : -0.48);
+                            float beatOff = (bone < 1.5) ? 1.5707963 : ((bone < 2.5) ? 4.712389 : ((bone < 3.5) ? 0.0 : 3.14159265));
+                            float legPhi = phi + beatOff;
+
+                            float legPitch = -sin(legPhi) * 0.36 * walk;
+                            float liftPhase = max(0.0, cos(legPhi));
+
+                            // True 2-joint articulation: front carpal knee flexes BACKWARD (+rotX); rear hock flexes FORWARD (-rotX)!
+                            float jointY = (legFront > 0.0) ? 0.40 : 0.45;
+                            float jointW = smoothstep(jointY + 0.055, jointY - 0.045, lp.y);
+                            if (jointW > 0.001 && (walk > 0.01 || lie > 0.005)) {
+                                vec3 jointPiv = vec3(legSide * 0.21, jointY, (legFront > 0.0) ? 0.41 : -0.59);
+                                float walkBend = liftPhase * liftPhase * walk * ((legFront > 0.0) ? 0.58 : -0.44);
+                                float lieBend = lie * ((legFront > 0.0) ? 1.58 : 0.88);
+                                float bendAng = (walkBend + lieBend) * jointW;
+                                lp = jointPiv + rotX(lp - jointPiv, bendAng);
+                                ln = rotX(ln, bendAng);
+                            }
+
+                            float tTop = clamp(lp.y / 0.82, 0.0, 1.0);
+                            float hoofLift = liftPhase * liftPhase * 0.068 * walk * (1.0 - tTop);
+                            vec3 rel = rotX(lp - hipPiv, legPitch);
+                            ln = rotX(ln, legPitch);
+
+                            if (lie > 0.005) {
+                                float tuckX = ((legFront > 0.0) ? -0.38 : -0.86) * lie;
+                                float tuckZ = -legSide * ((legFront > 0.0) ? 0.26 : 0.38) * lie;
+                                rel = rotX(rel, tuckX); ln = rotX(ln, tuckX);
+                                rel = rotZ(rel, tuckZ); ln = rotZ(ln, tuckZ);
+                            }
+
+                            lp = hipPiv + rel + vec3(bodySwayX * tTop, bodyBounce * tTop + hoofLift + lieDrop, 0.0);
+                            if (lie > 0.005) {
+                                vec3 lPiv = bodyPiv + vec3(0.0, lieDrop, 0.0);
+                                lp = lPiv + rotZ(lp - lPiv, 0.14 * lie);
+                                ln = rotZ(ln, 0.14 * lie);
+                            }
+                            lp.y = max(lp.y, -0.02);
+                        } else if (bone > 4.5 && (bone < 6.5 || bone > 7.5)) {
+                            // Unified Head Hierarchy: Band 5 (Neck/Skull/Horns/Eyes/Muzzle), Band 6 (Cupped Ears), Band 8 (Rumination Jaw)
+                            if (bone > 7.5) {
+                                // Band 8: Authentic bovine figure-8 lateral & vertical cud-chewing jaw motion!
+                                float grazeOrIdle = (1.0 - walk * 0.78);
+                                float chewPh = breathPh * 2.35;
+                                float jawOpen = (0.5 + 0.5 * sin(chewPh)) * 0.095 * grazeOrIdle;
+                                float jawGrind = cos(chewPh) * 0.017 * grazeOrIdle;
+                                vec3 jawPiv = vec3(0.0, 1.07, 1.06);
+                                vec3 jRel = rotX(lp - jawPiv, jawOpen);
+                                ln = rotX(ln, jawOpen);
+                                lp = jawPiv + jRel + vec3(jawGrind, 0.0, 0.0);
+                            } else if (bone > 5.5) {
+                                // Band 6: Independent cupped bovine ear flicks & calm resting/grazing swivel
+                                float earSide = (lp.x >= 0.0) ? 1.0 : -1.0;
+                                vec3 earPiv = vec3(earSide * 0.138, 1.248, 0.982);
+                                float flick = pow(max(0.0, sin(breathPh * 2.7 + earSide * 1.1)), 6.0) * 0.34;
+                                float earRoll = earSide * (flick + tailSwish * 0.14 - neckDip * 0.12 - lie * 0.08);
+                                float earYaw = -earSide * (flick * 0.65 + sin(breathPh * 0.9 + earSide) * 0.10);
+                                vec3 eRel = lp - earPiv;
+                                eRel = rotZ(eRel, earRoll); ln = rotZ(ln, earRoll);
+                                eRel = rotY(eRel, earYaw); ln = rotY(ln, earYaw);
+                                lp = earPiv + eRel;
+                            }
+
+                            vec3 neckPiv = vec3(0.0, 0.96, 0.50);
+                            float neckW = smoothstep(0.42, 0.62, lp.z);
+                            float grazeNibble = sin(breathPh * 2.8) * 0.042 * smoothstep(0.65, 1.0, neckDip);
+                            float walkHeadBob = sin(phi * 2.0 + 0.55) * 0.068 * walk;
+                            float headPitch = (neckDip * 0.86 + grazeNibble + walkHeadBob) * neckW;
+                            float headYawEff = hYaw * neckW;
+                            float headRollEff = -hYaw * 0.14 * neckW;
+
+                            vec3 hRel = lp - neckPiv;
+                            hRel = rotZ(hRel, headRollEff); ln = rotZ(ln, headRollEff);
+                            hRel = rotX(hRel, headPitch); ln = rotX(ln, headPitch);
+                            hRel = rotY(hRel, headYawEff); ln = rotY(ln, headYawEff);
+                            lp = neckPiv + hRel;
+
+                            float shoulderDip = -0.065 * neckDip;
+                            lp = bodyPiv + rotZ(lp - bodyPiv, bodyRoll) + vec3(bodySwayX, bodyBounce + shoulderDip + lieDrop, 0.0);
+                            ln = rotZ(ln, bodyRoll);
+                            lp.y = max(lp.y, 0.04);
+                        } else if (bone > 6.5 && bone < 7.5) {
+                            // Band 7: Long rope bovine tail + lush switch with progressive traveling fly-swat pendulum wave!
+                            vec3 tailPiv = vec3(0.0, 1.13, -0.73);
+                            float dropT = clamp((1.13 - lp.y) / 0.84, 0.0, 1.0);
+                            float swishAng = tailSwish * (0.28 + 0.82 * dropT * dropT) * (1.0 - lie * 0.65);
+                            float liftOut = (abs(tailSwish) * 0.24 + 0.08 * walk) * dropT + 0.42 * lie * dropT;
+                            vec3 tRel = lp - tailPiv;
+                            tRel = rotX(tRel, -liftOut); ln = rotX(ln, -liftOut);
+                            tRel = rotZ(tRel, swishAng); ln = rotZ(ln, swishAng);
+                            lp = tailPiv + tRel;
+                            lp = bodyPiv + rotZ(lp - bodyPiv, bodyRoll) + vec3(bodySwayX, bodyBounce + lieDrop, 0.0);
+                            ln = rotZ(ln, bodyRoll);
+                            lp.y = max(lp.y, 0.03);
+                        } else {
+                            // Band 0: Anatomical torso with slow deep bovine flank breathing, spinal stride flex & grazing shoulder dip
+                            float frontMask = smoothstep(-0.10, 0.56, lp.z);
+                            lp.y -= 0.065 * neckDip * frontMask;
+                            lp.x += sin(phi + lp.z * 2.4) * 0.018 * walk;
+                            float ribZ = (lp.z + 0.14) / 0.36;
+                            float ribMask = exp(-ribZ * ribZ);
+                            lp.x *= (1.0 + breathW * 0.024 * ribMask);
+                            lp.y += breathW * 0.008 * ribMask;
+                            lp = bodyPiv + rotZ(lp - bodyPiv, bodyRoll) + vec3(bodySwayX, bodyBounce + lieDrop, 0.0);
+                            ln = rotZ(ln, bodyRoll);
+                        }
+                        lp *= cowScale;
+                    } else if (uActorAnim.w < 15.5) {
+                        // Wind-tracking Cattle Ranch Windpump (14.0):
+                        // Band 0: swivel collar, gearbox, shaft & tail boom (yaws smoothly into wind via uActorRot)
+                        // Band 1: 18-blade pitched galvanized-steel rotor wheel spinning smoothly around local Z
+                        // Band 2: barn-red tail rudder vane with aerodynamic gust flutter around boom hinge
+                        // Band 3: vertical reciprocating pump piston rod stroking up & down with gearbox crank
+                        float bone = floor(aUv.y * 0.1 + 0.05);
+                        float rotorAng = uActorAnim.x;
+                        float pumpStroke = uActorAnim.y;
+                        float vaneFlutter = uActorAnim.z;
+                        if (bone > 0.5 && bone < 1.5) {
+                            lp = rotZ(lp, rotorAng);
+                            ln = rotZ(ln, rotorAng);
+                        } else if (bone > 1.5 && bone < 2.5) {
+                            vec3 vanePiv = vec3(0.0, 0.0, -0.96);
+                            lp = vanePiv + rotY(lp - vanePiv, vaneFlutter);
+                            ln = rotY(ln, vaneFlutter);
+                        } else if (bone > 2.5) {
+                            lp.y += pumpStroke * 0.15;
+                        }
+                    } else {
+                        // Living 3D Poultry Flock (16.0 + birdScale): brisk 2-legged avian strut, signature
+                        // walking head-bob, rapid grain pecking, shoulder-hinged wing-flapping & cozy sitting!
+                        float birdScale = clamp(uActorAnim.w - 16.0, 0.35, 1.85);
+                        float phi = uActorAnim.x;
+                        float walk = uActorAnim.y;
+                        float peck = uActorAnim.z;
+                        float hYaw = uActorLook.x;
+                        float wFlap = uActorLook.y;
+                        float sit = uActorLook.z;
+                        float tailPh = uActorLook.w;
+
+                        float bone = floor(aUv.y * 0.1 + 0.05);
+                        float bodyBounce = abs(sin(phi)) * 0.022 * walk + abs(sin(tailPh * 5.2)) * 0.020 * wFlap;
+                        float bodyWaddle = sin(phi) * 0.065 * walk;
+                        float bodyPitch = peck * 0.46 - wFlap * 0.18;
+                        float sitDrop = -0.175 * sit;
+                        vec3 bodyPiv = vec3(0.0, 0.34, 0.0);
+
+                        if (bone > 0.5 && bone < 2.5) {
+                            // Bands 1 & 2: Alternating 2-legged avian stride with ankle flex & crisp foot lift!
+                            float legSide = (bone < 1.5) ? -1.0 : 1.0;
+                            float legPhi = phi + ((bone < 1.5) ? 0.0 : 3.14159265);
+                            vec3 hipPiv = vec3(legSide * 0.082, 0.27, -0.01);
+                            float swing = -sin(legPhi) * 0.48 * walk;
+                            float lift = max(0.0, cos(legPhi));
+                            float ankleW = smoothstep(0.16, 0.11, lp.y);
+                            if (ankleW > 0.001 && (walk > 0.01 || sit > 0.01)) {
+                                vec3 anklePiv = vec3(legSide * 0.08, 0.145, -0.042);
+                                float bend = (lift * lift * 0.52 * walk + sit * 0.85) * ankleW;
+                                lp = anklePiv + rotX(lp - anklePiv, -bend);
+                                ln = rotX(ln, -bend);
+                            }
+                            vec3 rel = rotX(lp - hipPiv, swing - sit * 0.65);
+                            ln = rotX(ln, swing - sit * 0.65);
+                            float tTop = clamp(lp.y / 0.27, 0.0, 1.0);
+                            float footLift = lift * lift * 0.052 * walk * (1.0 - tTop);
+                            lp = hipPiv + rel + vec3(0.0, bodyBounce * tTop + footLift + sitDrop * tTop, 0.0);
+                            lp.y = max(lp.y, 0.0);
+                        } else if (bone > 2.5 && bone < 4.5) {
+                            // Bands 3 & 4: Left & Right shoulder-hinged flapping wings!
+                            float wSide = (bone < 3.5) ? -1.0 : 1.0;
+                            vec3 shPiv = vec3(wSide * 0.135, 0.40, 0.04);
+                            float beat = (0.45 + 0.55 * sin(tailPh * 5.8)) * wFlap + sin(phi * 2.0) * 0.05 * walk;
+                            float spreadAng = wSide * (beat * 1.15);
+                            vec3 wRel = rotZ(lp - shPiv, -spreadAng);
+                            ln = rotZ(ln, -spreadAng);
+                            lp = shPiv + wRel;
+                            vec3 bRel = rotX(lp - bodyPiv, bodyPitch); ln = rotX(ln, bodyPitch);
+                            bRel = rotZ(bRel, bodyWaddle); ln = rotZ(ln, bodyWaddle);
+                            lp = bodyPiv + bRel + vec3(0.0, bodyBounce + sitDrop, 0.0);
+                        } else if (bone > 4.5 && bone < 5.5) {
+                            // Band 5: Fanned tail / sweeping rooster sickle plumes bobbing with stride & pecking!
+                            vec3 tPiv = vec3(0.0, 0.39, -0.21);
+                            float tailBob = sin(tailPh) * 0.065 + sin(phi * 2.0) * 0.09 * walk - peck * 0.22;
+                            vec3 tRel = rotX(lp - tPiv, tailBob);
+                            ln = rotX(ln, tailBob);
+                            lp = tPiv + tRel;
+                            vec3 bRel = rotX(lp - bodyPiv, bodyPitch); ln = rotX(ln, bodyPitch);
+                            bRel = rotZ(bRel, bodyWaddle); ln = rotZ(ln, bodyWaddle);
+                            lp = bodyPiv + bRel + vec3(0.0, bodyBounce + sitDrop, 0.0);
+                        } else if (bone > 5.5) {
+                            // Band 6: Neck, head, beak, comb & wattles — signature walking head-bob & rapid grain pecking!
+                            vec3 nPiv = vec3(0.0, 0.42, 0.14);
+                            float walkBobZ = sin(phi * 2.0) * 0.042 * walk;
+                            float walkBobPitch = sin(phi * 2.0 - 0.6) * 0.14 * walk;
+                            float headPitch = peck * 0.88 + walkBobPitch;
+                            vec3 hRel = lp - nPiv;
+                            hRel = rotX(hRel, headPitch); ln = rotX(ln, headPitch);
+                            hRel = rotY(hRel, hYaw); ln = rotY(ln, hYaw);
+                            lp = nPiv + hRel + vec3(0.0, 0.0, walkBobZ);
+                            vec3 bRel = rotX(lp - bodyPiv, bodyPitch); ln = rotX(ln, bodyPitch);
+                            bRel = rotZ(bRel, bodyWaddle); ln = rotZ(ln, bodyWaddle);
+                            lp = bodyPiv + bRel + vec3(0.0, bodyBounce + sitDrop, 0.0);
+                            lp.y = max(lp.y, 0.012);
+                        } else {
+                            // Band 0: Plump avian torso with brisk waddle, pecking tilt & subtle breathing
+                            float breath = sin(tailPh * 1.4) * 0.015;
+                            lp.x *= (1.0 + breath);
+                            vec3 bRel = rotX(lp - bodyPiv, bodyPitch); ln = rotX(ln, bodyPitch);
+                            bRel = rotZ(bRel, bodyWaddle); ln = rotZ(ln, bodyWaddle);
+                            lp = bodyPiv + bRel + vec3(0.0, bodyBounce + sitDrop, 0.0);
+                        }
+                        lp *= birdScale;
                     }
                 }
 
@@ -2291,10 +3121,22 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 float woolSheenMask = 0.0;
                 float grassSheenMask = 0.0;
 
-                // Satin equine coat (-9.0), curly-fleece sheep (-8.0), 3D alpha-cutout tree leaf boughs (-7.0), human head (-5.0),
-                // human garment (-4.0), alpha-cutout crop/wheat/pasture grass curtains (-3.0), dirt road aprons (-2.0),
+                // Short-haired bovine hide (-10.0), satin equine coat (-9.0), curly-fleece sheep (-8.0), 3D alpha-cutout tree leaf boughs (-7.0),
+                // human head (-5.0), human garment (-4.0), alpha-cutout crop/wheat/pasture grass curtains (-3.0), dirt road aprons (-2.0),
                 // dirt roads (-1.0), opaque standard materials (0.0), and village ground (> 0.5).
-                if (uIsGround < -8.5) {
+                if (uIsGround < -9.5) {
+                    // Ultra-detailed short-haired velvety bovine hide: directional hair-grain Sobel bump + warm sunlit hide sheen
+                    vec3 tex = texture2D(uDiffuseTex, vUv).rgb;
+                    vec3 br = texture2D(uBumpRoughTex, vUv).rgb;
+                    albedo = (tex * tex) * vColor;
+                    float cDistT = smoothstep(18.0, 110.0, dist);
+                    bumpXY = (br.rg * 2.0 - 1.0) * uBumpStrength * mix(1.18, 0.34, cDistT);
+                    roughness = clamp(br.b * 0.88, 0.34, 0.72);
+                    metalness = 0.02;
+                    woolSheenMask = 0.72;
+                    sssTint = vec3(1.14, 0.96, 0.78);
+                    fogScale = 0.0021 / (1.0 + max(uCamPos.y - 90.0, 0.0) * 0.0045);
+                } else if (uIsGround < -8.5) {
                     // Glossy short-haired European carriage horse coat: sleek satin specular highlight + warm muscular rim sheen
                     vec3 tex = texture2D(uDiffuseTex, vUv).rgb;
                     vec3 br = texture2D(uBumpRoughTex, vUv).rgb;

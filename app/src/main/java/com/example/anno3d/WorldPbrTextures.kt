@@ -44,7 +44,9 @@ data class WorldPbrBitmaps(
     val pigMudGroundDiff: Bitmap,
     val pigMudGroundBr: Bitmap,
     val pigSkinDiff: Bitmap,
-    val pigSkinBr: Bitmap
+    val pigSkinBr: Bitmap,
+    val cowHideDiff: Bitmap,
+    val cowHideBr: Bitmap
 )
 
 data class WorldPbrGl(
@@ -62,7 +64,8 @@ data class WorldPbrGl(
     val palaceGoldMat: MaterialGl,
     val palaceMansardMat: MaterialGl,
     val pigMudGroundMat: MaterialGl,
-    val pigSkinMat: MaterialGl
+    val pigSkinMat: MaterialGl,
+    val cowHideMat: MaterialGl
 )
 
 /**
@@ -80,50 +83,50 @@ object WorldPbrTextures {
         return UltraTerrainPbrTextures.createUltraMeadowPbr1024()
     }
 
-    fun generateBitmaps(resources: Resources? = null): WorldPbrBitmaps {
-        val workers = min(2, Runtime.getRuntime().availableProcessors().coerceAtLeast(1))
-        val pool = Executors.newFixedThreadPool(workers) { r ->
-            Thread(r, "WorldPbrWorker").apply {
-                isDaemon = true
-                priority = Thread.NORM_PRIORITY - 1
-            }
-        }
-        return try {
-            val grassF = pool.submit(Callable { createAnnoMeadowBitmaps() })
-            val rockF = pool.submit(Callable { UltraTerrainPbrTextures.createUltraRockPbr1024() })
-            val sandF = pool.submit(Callable { UltraTerrainPbrTextures.createUltraSandSnowPbr1024() })
-            val folF = pool.submit(Callable {
-                val d = drawBotanicalFoliageTile512(resources)
-                d to deriveSobelBumpRough(d, baseRough = 0.68f, bumpScale = 3.4f)
-            })
-            val soilF = pool.submit(Callable {
-                val d = drawPlowedCropSoilTile512()
-                d to deriveSobelBumpRough(d, baseRough = 0.90f, bumpScale = 3.2f)
-            })
-            val pLimeF = pool.submit(Callable {
-                val d = drawPalaceLimestoneTile512()
-                d to deriveSobelBumpRough(d, baseRough = 0.78f, bumpScale = 3.2f)
-            })
-            val pFacF = pool.submit(Callable {
-                val d = drawPalaceFacadeTile512()
-                d to deriveSobelBumpRough(d, baseRough = 0.74f, bumpScale = 3.5f)
-            })
-            val pGoldF = pool.submit(Callable {
-                val d = drawPalaceGoldTile512()
-                d to deriveSobelBumpRough(d, baseRough = 0.30f, bumpScale = 2.4f)
-            })
-            val pMansF = pool.submit(Callable {
-                val d = drawPalaceMansardTile512()
-                d to deriveSobelBumpRough(d, baseRough = 0.66f, bumpScale = 3.6f)
-            })
-            val pigMudF = pool.submit(Callable {
-                val d = drawPigMudGroundTile512()
-                d to deriveSobelBumpRough(d, baseRough = 0.44f, bumpScale = 4.4f)
-            })
-            val pigSkinF = pool.submit(Callable {
-                val d = drawPigSkinTile512()
-                d to deriveSobelBumpRough(d, baseRough = 0.60f, bumpScale = 2.2f)
-            })
+    fun submitBitmaps(
+        resources: Resources? = null,
+        pool: java.util.concurrent.ExecutorService
+    ): () -> WorldPbrBitmaps {
+        val grassF = pool.submit(Callable { createAnnoMeadowBitmaps() })
+        val rockF = pool.submit(Callable { UltraTerrainPbrTextures.createUltraRockPbr1024() })
+        val sandF = pool.submit(Callable { UltraTerrainPbrTextures.createUltraSandSnowPbr1024() })
+        val folF = pool.submit(Callable {
+            val d = drawBotanicalFoliageTile512(resources)
+            d to deriveSobelBumpRough(d, baseRough = 0.68f, bumpScale = 3.4f)
+        })
+        val soilF = pool.submit(Callable {
+            val d = drawPlowedCropSoilTile512()
+            d to deriveSobelBumpRough(d, baseRough = 0.90f, bumpScale = 3.2f)
+        })
+        val pLimeF = pool.submit(Callable {
+            val d = drawPalaceLimestoneTile512()
+            d to deriveSobelBumpRough(d, baseRough = 0.78f, bumpScale = 3.2f)
+        })
+        val pFacF = pool.submit(Callable {
+            val d = drawPalaceFacadeTile512()
+            d to deriveSobelBumpRough(d, baseRough = 0.74f, bumpScale = 3.5f)
+        })
+        val pGoldF = pool.submit(Callable {
+            val d = drawPalaceGoldTile512()
+            d to deriveSobelBumpRough(d, baseRough = 0.30f, bumpScale = 2.4f)
+        })
+        val pMansF = pool.submit(Callable {
+            val d = drawPalaceMansardTile512()
+            d to deriveSobelBumpRough(d, baseRough = 0.66f, bumpScale = 3.6f)
+        })
+        val pigMudF = pool.submit(Callable {
+            val d = drawPigMudGroundTile512()
+            d to deriveSobelBumpRough(d, baseRough = 0.44f, bumpScale = 4.4f)
+        })
+        val pigSkinF = pool.submit(Callable {
+            val d = drawPigSkinTile512()
+            d to deriveSobelBumpRough(d, baseRough = 0.60f, bumpScale = 2.2f)
+        })
+        val cowHideF = pool.submit(Callable {
+            val d = drawCowHideTile512()
+            d to deriveSobelBumpRough(d, baseRough = 0.50f, bumpScale = 2.8f)
+        })
+        return {
             val (grassDiff, grassBr) = grassF.get()
             val (rockDiff, rockBr) = rockF.get()
             val (sandSnowDiff, sandSnowBr) = sandF.get()
@@ -135,6 +138,7 @@ object WorldPbrTextures {
             val (pMansDiff, pMansBr) = pMansF.get()
             val (pigMudDiff, pigMudBr) = pigMudF.get()
             val (pigSkinDiff, pigSkinBr) = pigSkinF.get()
+            val (cowHideDiff, cowHideBr) = cowHideF.get()
             WorldPbrBitmaps(
                 grassDiff = grassDiff,
                 grassBr = grassBr,
@@ -157,10 +161,31 @@ object WorldPbrTextures {
                 pigMudGroundDiff = pigMudDiff,
                 pigMudGroundBr = pigMudBr,
                 pigSkinDiff = pigSkinDiff,
-                pigSkinBr = pigSkinBr
+                pigSkinBr = pigSkinBr,
+                cowHideDiff = cowHideDiff,
+                cowHideBr = cowHideBr
             )
+        }
+    }
+
+    fun generateBitmaps(
+        resources: Resources? = null,
+        sharedPool: java.util.concurrent.ExecutorService? = null
+    ): WorldPbrBitmaps {
+        val ownPool = sharedPool == null
+        val pool = sharedPool ?: run {
+            val workers = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
+            Executors.newFixedThreadPool(workers) { r ->
+                Thread(r, "WorldPbrWorker").apply {
+                    isDaemon = true
+                    priority = Thread.NORM_PRIORITY - 1
+                }
+            }
+        }
+        return try {
+            submitBitmaps(resources, pool)()
         } finally {
-            pool.shutdownNow()
+            if (ownPool) pool.shutdownNow()
         }
     }
 
@@ -232,6 +257,14 @@ object WorldPbrTextures {
                 bumpStrength = 0.24f,
                 metalness = 0.01f,
                 translucency = 0.12f
+            ),
+            cowHideMat = MaterialGl(
+                diffuseTex = uploadSeamlessTexture(bmps.cowHideDiff, maxAniso),
+                bumpRoughTex = uploadSeamlessTexture(bmps.cowHideBr, maxAniso),
+                roughnessBase = 0.48f,
+                bumpStrength = 0.34f,
+                metalness = 0.02f,
+                translucency = 0.08f
             )
         )
         bmps.grassDiff.recycle()
@@ -256,6 +289,8 @@ object WorldPbrTextures {
         bmps.pigMudGroundBr.recycle()
         bmps.pigSkinDiff.recycle()
         bmps.pigSkinBr.recycle()
+        bmps.cowHideDiff.recycle()
+        bmps.cowHideBr.recycle()
         return gl
     }
 
@@ -1759,6 +1794,115 @@ object WorldPbrTextures {
                 canvas.drawLine(cx + ox, cy + oy, cx + ox + dx, cy + oy + dy, paint)
             }
         }
+        return bmp
+    }
+
+    /**
+     * Seamless 512x512 Ultra-Detailed Short-Haired Bovine Hide & Hair-Grain PBR Texture:
+     * Neutral warm alabaster coat base so Holstein jet-black/dairy-white patches, Brown Swiss
+     * Alpine silver-fawn & dark dorsal stripes, and Hereford mahogany-red coats multiply with
+     * crisp micro-directional hair streams, subtle leather-hide folds, and natural coat sheen!
+     */
+    private fun drawCowHideTile512(): Bitmap {
+        val sz = 512
+        val bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rng = FastRng(89431)
+
+        // Neutral warm creamy-white hide base (preserves pure black & rich chestnut vertex tinting)
+        canvas.drawColor(Color.rgb(242, 239, 234))
+
+        fun drawWrapped(drawOp: (Float, Float) -> Unit) {
+            for (ox in -1..1) {
+                for (oy in -1..1) {
+                    drawOp(ox * sz.toFloat(), oy * sz.toFloat())
+                }
+            }
+        }
+
+        // 1. Broad soft sub-coat muscular sheen & subtle organic tonal undulation
+        paint.style = Paint.Style.FILL
+        for (i in 0 until 88) {
+            val cx = rng.nextFloat() * sz
+            val cy = rng.nextFloat() * sz
+            val rx = 24f + rng.nextFloat() * 58f
+            val ry = 16f + rng.nextFloat() * 38f
+            val ang = (rng.nextFloat() - 0.5f) * 32f
+            paint.color = if (rng.nextFloat() < 0.52f) {
+                Color.argb(18, 206, 198, 188)
+            } else {
+                Color.argb(22, 255, 253, 249)
+            }
+            drawWrapped { ox, oy ->
+                canvas.save()
+                canvas.translate(cx + ox, cy + oy)
+                canvas.rotate(ang)
+                canvas.drawOval(RectF(-rx, -ry, rx, ry), paint)
+                canvas.restore()
+            }
+        }
+
+        // 2. Subtle anatomical hide-fold & rib-fascia shading streaks
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        for (i in 0 until 64) {
+            val x0 = rng.nextFloat() * sz
+            val y0 = rng.nextFloat() * sz
+            val len = 34f + rng.nextFloat() * 76f
+            val ang = (rng.nextFloat() - 0.5f) * 0.24f
+            val dx = sin(ang) * len
+            val dy = cos(ang) * len
+            paint.strokeWidth = 2.4f + rng.nextFloat() * 2.6f
+            drawWrapped { ox, oy ->
+                paint.color = Color.argb(15, 168, 160, 150)
+                canvas.drawLine(x0 + ox, y0 + oy, x0 + ox + dx, y0 + oy + dy, paint)
+                paint.color = Color.argb(14, 255, 254, 251)
+                canvas.drawLine(x0 + ox + 1.8f, y0 + oy, x0 + ox + dx + 1.8f, y0 + oy + dy, paint)
+            }
+        }
+
+        // 3. Dense sleek short bovine hair strands flowing smoothly along V (head -> tail coat flow)
+        //    with gentle organic flow-field waves and subtle cowlick alignment!
+        for (i in 0 until 2200) {
+            val cx = rng.nextFloat() * sz
+            val cy = rng.nextFloat() * sz
+            val nx = (cx / sz) * TWO_PI_F
+            val ny = (cy / sz) * TWO_PI_F
+            // Smooth periodic flow-field direction so strands tile 100% seamlessly
+            val flowAngle = 0.16f * sin(nx * 2f + ny) + 0.12f * cos(ny * 2f - nx) + (rng.nextFloat() - 0.5f) * 0.18f
+            val len = 7.5f + rng.nextFloat() * 11.5f
+            val dx = sin(flowAngle) * len
+            val dy = cos(flowAngle) * len
+            val rPick = rng.nextFloat()
+            paint.strokeWidth = if (rPick < 0.35f) 1.35f else 0.95f + rng.nextFloat() * 0.65f
+            paint.color = when {
+                rPick < 0.36f -> Color.argb(34, 174, 166, 156) // Shadowed undercoat strand
+                rPick < 0.78f -> Color.argb(46, 254, 252, 248) // Silky bright guard-hair sheen
+                else -> Color.argb(26, 198, 190, 180)          // Mid-tone fine hair grain
+            }
+            drawWrapped { ox, oy ->
+                canvas.drawLine(cx + ox, cy + oy, cx + ox + dx, cy + oy + dy, paint)
+            }
+        }
+
+        // 4. Crisp fine high-frequency hair-tip sheen highlights for realistic Sobel micro-normal grain
+        for (i in 0 until 720) {
+            val cx = rng.nextFloat() * sz
+            val cy = rng.nextFloat() * sz
+            val len = 4.2f + rng.nextFloat() * 5.8f
+            val jitter = (rng.nextFloat() - 0.5f) * 0.16f
+            paint.strokeWidth = 0.8f
+            paint.color = if (rng.nextFloat() < 0.58f) {
+                Color.argb(54, 255, 254, 252)
+            } else {
+                Color.argb(30, 152, 144, 136)
+            }
+            drawWrapped { ox, oy ->
+                canvas.drawLine(cx + ox, cy + oy, cx + ox + sin(jitter) * len, cy + oy + cos(jitter) * len, paint)
+            }
+        }
+
         return bmp
     }
 

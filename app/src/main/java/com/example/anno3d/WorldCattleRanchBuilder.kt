@@ -41,38 +41,56 @@ object WorldCattleRanchBuilder {
 
     private fun lin(c: Float): Float = c.coerceIn(0f, 1f).pow(2.2f)
 
-    /** Exact GPU Tier-0 terrain height matching WorldExpansionRenderer (144x144 over [-600, 600]). */
-    private fun renderedTerrainY(px: Float, pz: Float): Float {
-        if (abs(px) >= 600f || abs(pz) >= 600f) return WorldGeography.sampleTerrain(px, pz).height
-        val minX = -600f
-        val minZ = -600f
-        val cols = 144
-        val rows = 144
-        val dx = 1200f / cols
-        val dz = 1200f / rows
-        val fx = ((px - minX) / dx).coerceIn(0f, cols - 0.0001f)
-        val fz = ((pz - minZ) / dz).coerceIn(0f, rows - 0.0001f)
-        val ix = fx.toInt().coerceIn(0, cols - 1)
-        val iz = fz.toInt().coerceIn(0, rows - 1)
-        val u = fx - ix
-        val v = fz - iz
-        val x0 = minX + ix * dx
-        val x1 = x0 + dx
-        val z0 = minZ + iz * dz
-        val z1 = z0 + dz
-        val h00 = WorldGeography.sampleTerrain(x0, z0).height
-        val h11 = WorldGeography.sampleTerrain(x1, z1).height
-        return if (u <= v) {
-            val h01 = WorldGeography.sampleTerrain(x0, z1).height
-            h00 + (h01 - h00) * v + (h11 - h01) * u
-        } else {
-            val h10 = WorldGeography.sampleTerrain(x1, z0).height
-            h00 + (h10 - h00) * u + (h11 - h10) * v
+    /** Exact GPU Tier-0 terrain height matching WorldExpansionRenderer (fast-cached in WorldGeography). */
+    private fun renderedTerrainY(px: Float, pz: Float): Float = WorldGeography.renderedTerrainY(px, pz)
+
+    enum class CowBreed { HOLSTEIN, BROWN_SWISS, HEREFORD_BULL, HOLSTEIN_CALF, BROWN_CALF }
+
+    const val WINDPUMP_LOCAL_X = -3.8f
+    const val WINDPUMP_LOCAL_Z = -2.2f
+    const val WINDPUMP_TOWER_H = 5.45f
+    const val WINDPUMP_HUB_OFFSET_Y = 0.40f
+
+    data class WindpumpUnitMesh(
+        val metalVerts: FloatArray,
+        val vaneVerts: FloatArray
+    )
+
+    /** Exact world-space hub pivot (x, y, z) on top of the Cattle Ranch windpump trestle tower. */
+    fun windpumpWorldPivot(): FloatArray {
+        val ox = WorldGeography.CATTLE_RANCH_X
+        val oz = WorldGeography.CATTLE_RANCH_Z
+        var hi = Float.NEGATIVE_INFINITY
+        for (sx in floatArrayOf(-1f, 0f, 1f)) {
+            for (sz in floatArrayOf(-1f, 0f, 1f)) {
+                val h = renderedTerrainY(
+                    ox + WINDPUMP_LOCAL_X + sx * 1.25f,
+                    oz + WINDPUMP_LOCAL_Z + sz * 1.25f
+                )
+                if (h > hi) hi = h
+            }
         }
+        val pumpBaseY = hi + 0.04f
+        return floatArrayOf(
+            ox + WINDPUMP_LOCAL_X,
+            pumpBaseY + WINDPUMP_TOWER_H + WINDPUMP_HUB_OFFSET_Y,
+            oz + WINDPUMP_LOCAL_Z
+        )
     }
 
-    private enum class CowBreed { HOLSTEIN, BROWN_SWISS, HEREFORD_BULL, HOLSTEIN_CALF, BROWN_CALF }
-    private enum class CowPose { GRAZING, STANDING, DRINKING, RESTING }
+    /** Exact pasture turf elevation matching addPastureTurfBed() so living cows' hooves stay planted on the grass! */
+    fun cowGroundY(worldX: Float, worldZ: Float): Float {
+        val lx = worldX - WorldGeography.CATTLE_RANCH_X
+        val lz = worldZ - WorldGeography.CATTLE_RANCH_Z
+        val x0 = -18.0f; val x1 = 18.0f; val z0 = -15.0f; val z1 = 15.0f
+        val ex = min(lx - x0, x1 - lx)
+        val ez = min(lz - z0, z1 - lz)
+        val de = min(ex, ez)
+        val lift = if (de <= 0.01f) -0.14f
+        else if (de < 1.35f) -0.14f + 0.24f * (de / 1.35f)
+        else 0.10f
+        return renderedTerrainY(worldX, worldZ) + lift
+    }
 
     private class RanchMeshBuilder(
         private val ox: Float,
@@ -143,6 +161,11 @@ object WorldCattleRanchBuilder {
         private var gz = oz
         private var gCos = 1f
         private var gSin = 0f
+        private var uvBoneOffsetV = 0f
+
+        fun setUvBoneOffset(vOff: Float) {
+            uvBoneOffsetV = vOff
+        }
 
         fun setGroup(lx: Float, ly: Float, lz: Float, rotY: Float = 0f) {
             gx = ox + lx
@@ -208,10 +231,11 @@ object WorldCattleRanchBuilder {
             val len = sqrt(nx * nx + ny * ny + nz * nz)
             if (len > 1e-6f) { nx /= len; ny /= len; nz /= len } else { ny = 1f }
             val lr = lin(r); val lg = lin(g); val lb = lin(b)
-            val i0 = bk.pushVert(wax, way, waz, nx, ny, nz, au, av, lr * aoA, lg * aoA, lb * aoA)
-            val i1 = bk.pushVert(wbx, wby, wbz, nx, ny, nz, bu, bv, lr * aoB, lg * aoB, lb * aoB)
-            val i2 = bk.pushVert(wcx, wcy, wcz, nx, ny, nz, cu, cv, lr * aoC, lg * aoC, lb * aoC)
-            val i3 = bk.pushVert(wdx, wdy, wdz, nx, ny, nz, du, dv, lr * aoD, lg * aoD, lb * aoD)
+            val vo = uvBoneOffsetV
+            val i0 = bk.pushVert(wax, way, waz, nx, ny, nz, au, av + vo, lr * aoA, lg * aoA, lb * aoA)
+            val i1 = bk.pushVert(wbx, wby, wbz, nx, ny, nz, bu, bv + vo, lr * aoB, lg * aoB, lb * aoB)
+            val i2 = bk.pushVert(wcx, wcy, wcz, nx, ny, nz, cu, cv + vo, lr * aoC, lg * aoC, lb * aoC)
+            val i3 = bk.pushVert(wdx, wdy, wdz, nx, ny, nz, du, dv + vo, lr * aoD, lg * aoD, lb * aoD)
             bk.pushTriIdx(i0, i1, i2)
             bk.pushTriIdx(i0, i2, i3)
         }
@@ -293,8 +317,8 @@ object WorldCattleRanchBuilder {
                 val wnz = -lnx * gSin + lnz * gCos
                 val lxB = cx + ca * rBot; val lzB = cz + sa * rBot
                 val lxT = cx + ca * rTop; val lzT = cz + sa * rTop
-                bk.pushVert(wx(lxB, lzB), wy(yBot), wz(lxB, lzB), wnx, nyS, wnz, frac * uScale, vScale, lr * 0.78f, lg * 0.78f, lb * 0.78f)
-                bk.pushVert(wx(lxT, lzT), wy(y1), wz(lxT, lzT), wnx, nyS, wnz, frac * uScale, 0f, lr * 1.0f, lg * 1.0f, lb * 1.0f)
+                bk.pushVert(wx(lxB, lzB), wy(yBot), wz(lxB, lzB), wnx, nyS, wnz, frac * uScale, vScale + uvBoneOffsetV, lr * 0.78f, lg * 0.78f, lb * 0.78f)
+                bk.pushVert(wx(lxT, lzT), wy(y1), wz(lxT, lzT), wnx, nyS, wnz, frac * uScale, uvBoneOffsetV, lr * 1.0f, lg * 1.0f, lb * 1.0f)
             }
             for (i in 0 until segs) {
                 val v0 = baseIdx + i * 2
@@ -302,13 +326,13 @@ object WorldCattleRanchBuilder {
                 bk.pushTriIdx(v0 + 2, v0 + 1, v0 + 3)
             }
             if (capTop && rTop > 0.01f) {
-                val cIdx = bk.pushVert(wx(cx, cz), wy(y1), wz(cx, cz), 0f, 1f, 0f, 0.5f, 0.5f, lr, lg, lb)
+                val cIdx = bk.pushVert(wx(cx, cz), wy(y1), wz(cx, cz), 0f, 1f, 0f, 0.5f, 0.5f + uvBoneOffsetV, lr, lg, lb)
                 val rimStart = bk.vertCount
                 for (i in 0..segs) {
                     val a = (i.toFloat() / segs) * TWO_PI
                     val ca = cos(a); val sa = sin(a)
                     val lxT = cx + ca * rTop; val lzT = cz + sa * rTop
-                    bk.pushVert(wx(lxT, lzT), wy(y1), wz(lxT, lzT), 0f, 1f, 0f, 0.5f + ca * 0.5f, 0.5f + sa * 0.5f, lr * 0.96f, lg * 0.96f, lb * 0.96f)
+                    bk.pushVert(wx(lxT, lzT), wy(y1), wz(lxT, lzT), 0f, 1f, 0f, 0.5f + ca * 0.5f, 0.5f + sa * 0.5f + uvBoneOffsetV, lr * 0.96f, lg * 0.96f, lb * 0.96f)
                 }
                 for (i in 0 until segs) {
                     bk.pushTriIdx(cIdx, rimStart + i + 1, rimStart + i)
@@ -337,8 +361,8 @@ object WorldCattleRanchBuilder {
                 val wnz = -ca * gSin
                 val lx0 = cx + ca * r0; val ly0 = cy + sa * r0
                 val lx1 = cx + ca * r1; val ly1 = cy + sa * r1
-                bk.pushVert(wx(lx0, z0), wy(ly0), wz(lx0, z0), wnx, sa, wnz, frac * 2f, 0f, lr * ao, lg * ao, lb * ao)
-                bk.pushVert(wx(lx1, z1), wy(ly1), wz(lx1, z1), wnx, sa, wnz, frac * 2f, 1f, lr * ao, lg * ao, lb * ao)
+                bk.pushVert(wx(lx0, z0), wy(ly0), wz(lx0, z0), wnx, sa, wnz, frac * 2f, uvBoneOffsetV, lr * ao, lg * ao, lb * ao)
+                bk.pushVert(wx(lx1, z1), wy(ly1), wz(lx1, z1), wnx, sa, wnz, frac * 2f, 1f + uvBoneOffsetV, lr * ao, lg * ao, lb * ao)
             }
             for (i in 0 until segs) {
                 val v0 = baseIdx + i * 2
@@ -346,21 +370,21 @@ object WorldCattleRanchBuilder {
                 bk.pushTriIdx(v0 + 1, v0 + 2, v0 + 3)
             }
             if (capEnds) {
-                val c0 = bk.pushVert(wx(cx, z0), wy(cy), wz(cx, z0), -gSin, 0f, -gCos, 0.5f, 0.5f, lr * 0.88f, lg * 0.88f, lb * 0.88f)
+                val c0 = bk.pushVert(wx(cx, z0), wy(cy), wz(cx, z0), -gSin, 0f, -gCos, 0.5f, 0.5f + uvBoneOffsetV, lr * 0.88f, lg * 0.88f, lb * 0.88f)
                 val s0 = bk.vertCount
                 for (i in 0..segs) {
                     val a = (i.toFloat() / segs) * TWO_PI
                     val ca = cos(a); val sa = sin(a)
-                    bk.pushVert(wx(cx + ca * r0, z0), wy(cy + sa * r0), wz(cx + ca * r0, z0), -gSin, 0f, -gCos, 0.5f + ca * 0.5f, 0.5f + sa * 0.5f, lr * 0.84f, lg * 0.84f, lb * 0.84f)
+                    bk.pushVert(wx(cx + ca * r0, z0), wy(cy + sa * r0), wz(cx + ca * r0, z0), -gSin, 0f, -gCos, 0.5f + ca * 0.5f, 0.5f + sa * 0.5f + uvBoneOffsetV, lr * 0.84f, lg * 0.84f, lb * 0.84f)
                 }
                 for (i in 0 until segs) bk.pushTriIdx(c0, s0 + i, s0 + i + 1)
 
-                val c1 = bk.pushVert(wx(cx, z1), wy(cy), wz(cx, z1), gSin, 0f, gCos, 0.5f, 0.5f, lr * 0.90f, lg * 0.90f, lb * 0.90f)
+                val c1 = bk.pushVert(wx(cx, z1), wy(cy), wz(cx, z1), gSin, 0f, gCos, 0.5f, 0.5f + uvBoneOffsetV, lr * 0.90f, lg * 0.90f, lb * 0.90f)
                 val s1 = bk.vertCount
                 for (i in 0..segs) {
                     val a = (i.toFloat() / segs) * TWO_PI
                     val ca = cos(a); val sa = sin(a)
-                    bk.pushVert(wx(cx + ca * r1, z1), wy(cy + sa * r1), wz(cx + ca * r1, z1), gSin, 0f, gCos, 0.5f + ca * 0.5f, 0.5f + sa * 0.5f, lr * 0.86f, lg * 0.86f, lb * 0.86f)
+                    bk.pushVert(wx(cx + ca * r1, z1), wy(cy + sa * r1), wz(cx + ca * r1, z1), gSin, 0f, gCos, 0.5f + ca * 0.5f, 0.5f + sa * 0.5f + uvBoneOffsetV, lr * 0.86f, lg * 0.86f, lb * 0.86f)
                 }
                 for (i in 0 until segs) bk.pushTriIdx(c1, s1 + i + 1, s1 + i)
             }
@@ -447,8 +471,8 @@ object WorldCattleRanchBuilder {
                 val ao = 0.74f + (lny * 0.5f + 0.5f) * 0.28f
                 val px0 = x0 + lnx * r0; val py0 = y0 + lny * r0; val pz0 = z0 + lnz * r0
                 val px1 = x1 + lnx * r1; val py1 = y1 + lny * r1; val pz1 = z1 + lnz * r1
-                bk.pushVert(wx(px0, pz0), wy(py0), wz(px0, pz0), wnx, lny, wnz, frac, 1f, lr * ao, lg * ao, lb * ao)
-                bk.pushVert(wx(px1, pz1), wy(py1), wz(px1, pz1), wnx, lny, wnz, frac, 0f, lr * ao, lg * ao, lb * ao)
+                bk.pushVert(wx(px0, pz0), wy(py0), wz(px0, pz0), wnx, lny, wnz, frac, 1f + uvBoneOffsetV, lr * ao, lg * ao, lb * ao)
+                bk.pushVert(wx(px1, pz1), wy(py1), wz(px1, pz1), wnx, lny, wnz, frac, uvBoneOffsetV, lr * ao, lg * ao, lb * ao)
             }
             for (i in 0 until segs) {
                 val v0 = baseIdx + i * 2
@@ -661,194 +685,33 @@ object WorldCattleRanchBuilder {
             }
         }
 
-        /** Lush European Pasture Oak Tree (shade tree matching village deciduous trees). */
-        fun addPastureOakTree(lx: Float, lz: Float, scale: Float, seed: Int) {
-            resetGroup()
-            val gy = terrainY(lx, lz)
-            val trunkH = 2.45f * scale
-            addCylinder(MatId.TREE_BARK, CustomWorldMat.NONE, lx, gy - 0.3f, lz, 0.34f * scale, 0.20f * scale, trunkH + 0.3f, 7, 0.92f, 0.88f, 0.82f)
-            val cr = 0.86f + (seed % 3) * 0.05f
-            val cg = 0.96f + ((seed / 3) % 3) * 0.04f
-            val cb = 0.80f + (seed % 2) * 0.04f
-            val topY = gy + trunkH + 1.05f * scale
-            addEllipsoid(MatId.TREE_LEAVES, CustomWorldMat.NONE, lx, topY, lz, 1.85f * scale, 1.55f * scale, 1.85f * scale, 5, 8, cr, cg, cb)
-            val lobes = arrayOf(
-                floatArrayOf(-1.05f, -0.25f, 0.65f, 1.22f),
-                floatArrayOf(1.10f, -0.20f, 0.55f, 1.18f),
-                floatArrayOf(-0.55f, -0.25f, -1.05f, 1.20f),
-                floatArrayOf(0.85f, -0.30f, -0.85f, 1.12f),
-                floatArrayOf(0.10f, 0.90f, -0.10f, 1.15f)
-            )
-            for (l in lobes) {
-                addEllipsoid(MatId.TREE_LEAVES, CustomWorldMat.NONE, lx + l[0] * scale, topY + l[1] * scale, lz + l[2] * scale, l[3] * scale, l[3] * 0.82f * scale, l[3] * scale, 4, 7, cr * 1.02f, cg * 1.03f, cb)
+        /** Flattens indexed buckets into unindexed metal & vane triangle arrays (11 floats/vert) for GPU windpump animation! */
+        fun buildWindpumpUnitMesh(): WindpumpUnitMesh {
+            var metalTris = 0
+            var vaneTris = 0
+            for (b in buckets) {
+                if (b.mat == MatId.TIMBER_BARN) vaneTris += b.idxCount else metalTris += b.idxCount
             }
-            addShadowBlob(lx, lz, 2.2f * scale)
+            val metalArr = FloatArray(metalTris * VERTEX_FLOATS)
+            val vaneArr = FloatArray(vaneTris * VERTEX_FLOATS)
+            var mOut = 0
+            var vOut = 0
+            for (b in buckets) {
+                val isVane = (b.mat == MatId.TIMBER_BARN)
+                val dst = if (isVane) vaneArr else metalArr
+                var outPos = if (isVane) vOut else mOut
+                for (ii in 0 until b.idxCount) {
+                    val vi = b.indices[ii].toInt() and 0xFFFF
+                    val srcOff = vi * VERTEX_FLOATS
+                    System.arraycopy(b.verts, srcOff, dst, outPos, VERTEX_FLOATS)
+                    outPos += VERTEX_FLOATS
+                }
+                if (isVane) vOut = outPos else mOut = outPos
+            }
+            return WindpumpUnitMesh(metalVerts = metalArr, vaneVerts = vaneArr)
         }
 
-        /**
-         * ULTRA-PRECISION 3D SCULPTED COW / BULL / CALF
-         * Anatomically proportioned relative to the Anno 1800 village sheep (~1.65x larger):
-         * Barrel torso, shoulder & hip haunches, Holstein black-white / Brown Swiss / Hereford coat patches,
-         * 4 tapered legs with dark hooves, sculpted neck & head, muzzle, ears, curved horns, udder & swish tail!
-         */
-        fun addSculptedCow(lx: Float, lz: Float, yaw: Float, breed: CowBreed, pose: CowPose) {
-            val gy = terrainY(lx, lz) + 0.08f
-            setGroup(lx, gy, lz, yaw)
-
-            val sc = when (breed) {
-                CowBreed.HEREFORD_BULL -> 1.18f
-                CowBreed.HOLSTEIN_CALF, CowBreed.BROWN_CALF -> 0.64f
-                else -> 1.00f
-            }
-            val isResting = (pose == CowPose.RESTING)
-            val isHolstein = (breed == CowBreed.HOLSTEIN || breed == CowBreed.HOLSTEIN_CALF)
-            val isBull = (breed == CowBreed.HEREFORD_BULL)
-            val isCalf = (breed == CowBreed.HOLSTEIN_CALF || breed == CowBreed.BROWN_CALF)
-
-            // Base coat colors
-            val (br, bg, bb) = when (breed) {
-                CowBreed.HOLSTEIN, CowBreed.HOLSTEIN_CALF -> Triple(0.95f, 0.94f, 0.91f)
-                CowBreed.BROWN_SWISS, CowBreed.BROWN_CALF -> Triple(0.56f, 0.36f, 0.22f)
-                CowBreed.HEREFORD_BULL -> Triple(0.48f, 0.24f, 0.14f)
-            }
-            // Spot / accent colors
-            val (sr, sg, sb) = when {
-                isHolstein -> Triple(0.14f, 0.14f, 0.16f)
-                isBull -> Triple(0.94f, 0.91f, 0.85f)
-                else -> Triple(0.38f, 0.24f, 0.15f)
-            }
-            val coatMat = MatId.SHEEP_WOOL
-
-            val bellyY = (if (isResting) 0.36f else 0.88f) * sc
-            val bodyLen = 1.38f * sc
-            val bodyRx = 0.38f * sc
-            val bodyRy = 0.37f * sc
-
-            // 1. Main barrel torso + muscular front shoulders + rounded rump haunches
-            addCylinderAlongZ(coatMat, CustomWorldMat.NONE, 0f, bellyY, -bodyLen * 0.42f, bodyLen * 0.42f, bodyRx * 0.98f, bodyRx * (if (isBull) 1.10f else 1.00f), 10, br, bg, bb, capEnds = true)
-            addEllipsoid(coatMat, CustomWorldMat.NONE, 0f, bellyY + 0.04f * sc, bodyLen * 0.38f, bodyRx * (if (isBull) 1.08f else 0.98f), bodyRy * 1.02f, 0.34f * sc, 5, 8, br, bg, bb)
-            addEllipsoid(coatMat, CustomWorldMat.NONE, 0f, bellyY + 0.02f * sc, -bodyLen * 0.40f, bodyRx * 0.96f, bodyRy * 0.98f, 0.34f * sc, 5, 8, br, bg, bb)
-
-            // 2. Signature Coat Markings (Holstein black saddle/flank spots or Hereford cream chest/belly!)
-            if (isHolstein) {
-                // Iconic bold charcoal-black dairy cow saddle & hip spots hugging the torso
-                addEllipsoid(coatMat, CustomWorldMat.NONE, 0.14f * sc, bellyY + 0.12f * sc, 0.06f * sc, 0.30f * sc, 0.31f * sc, 0.36f * sc, 4, 7, sr, sg, sb)
-                addEllipsoid(coatMat, CustomWorldMat.NONE, -0.15f * sc, bellyY + 0.06f * sc, -0.28f * sc, 0.28f * sc, 0.28f * sc, 0.30f * sc, 4, 7, sr, sg, sb)
-                addEllipsoid(coatMat, CustomWorldMat.NONE, -0.12f * sc, bellyY + 0.10f * sc, 0.34f * sc, 0.24f * sc, 0.24f * sc, 0.24f * sc, 4, 7, sr, sg, sb)
-            } else if (isBull) {
-                // Hereford white belly & chest dewlap
-                addEllipsoid(coatMat, CustomWorldMat.NONE, 0f, bellyY - 0.14f * sc, 0.24f * sc, 0.30f * sc, 0.25f * sc, 0.42f * sc, 4, 7, sr, sg, sb)
-            } else {
-                // Warm dark-brown dorsal ridge on Brown Swiss
-                addEllipsoid(coatMat, CustomWorldMat.NONE, 0f, bellyY + 0.16f * sc, -0.02f * sc, 0.28f * sc, 0.24f * sc, 0.48f * sc, 4, 7, sr, sg, sb)
-            }
-
-            // 3. Pink Dairy Udder underneath adult female cows
-            if (!isBull && !isCalf && !isResting) {
-                addEllipsoid(MatId.CANVAS_COLOR, CustomWorldMat.NONE, 0f, bellyY - 0.32f * sc, -0.26f * sc, 0.16f * sc, 0.13f * sc, 0.18f * sc, 4, 6, 0.94f, 0.72f, 0.72f)
-            }
-
-            // 4. 4 Tapered Legs with Dark Cloven Hooves (standing straight or tucked while resting)
-            val legXs = floatArrayOf(-0.22f * sc, 0.22f * sc)
-            val legZs = floatArrayOf(0.42f * sc, -0.44f * sc)
-            if (!isResting) {
-                for ((zi, lzLeg) in legZs.withIndex()) {
-                    for (lxLeg in legXs) {
-                        val strideOff = if (pose == CowPose.GRAZING && zi == 0 && lxLeg > 0f) 0.10f * sc else 0f
-                        // Upper leg
-                        addRod(coatMat, CustomWorldMat.NONE, lxLeg, bellyY - 0.14f * sc, lzLeg, lxLeg, 0.38f * sc, lzLeg + strideOff * 0.5f, 0.105f * sc, 0.072f * sc, 6, br, bg, bb)
-                        // Lower cannon bone
-                        addRod(coatMat, CustomWorldMat.NONE, lxLeg, 0.38f * sc, lzLeg + strideOff * 0.5f, lxLeg, 0.09f * sc, lzLeg + strideOff, 0.070f * sc, 0.058f * sc, 6, br * 0.92f, bg * 0.92f, bb * 0.92f)
-                        // Dark cloven hoof planted solidly on ground
-                        addCylinder(MatId.TIMBER_DARK, CustomWorldMat.NONE, lxLeg, -0.06f, lzLeg + strideOff, 0.072f * sc, 0.062f * sc, 0.16f * sc, 6, 0.34f, 0.32f, 0.30f)
-                    }
-                }
-            } else {
-                // Folded resting legs tucked comfortably alongside the belly
-                for (lxLeg in legXs) {
-                    addRod(coatMat, CustomWorldMat.NONE, lxLeg * 1.15f, 0.14f * sc, 0.10f * sc, lxLeg * 0.92f, 0.10f * sc, 0.54f * sc, 0.095f * sc, 0.065f * sc, 6, br, bg, bb)
-                    addRod(coatMat, CustomWorldMat.NONE, lxLeg * 1.18f, 0.14f * sc, -0.50f * sc, lxLeg * 1.05f, 0.10f * sc, -0.10f * sc, 0.098f * sc, 0.068f * sc, 6, br, bg, bb)
-                }
-            }
-
-            // 5. Neck, Sculpted Head, Broad Snout/Muzzle, Side Ears, Curved Horns & Eyes!
-            val neckStartY = bellyY + 0.10f * sc
-            val neckStartZ = bodyLen * 0.44f
-            val headY: Float
-            val headZ: Float
-            val muzzleY: Float
-            val muzzleZ: Float
-            when (pose) {
-                CowPose.GRAZING -> {
-                    headY = 0.38f * sc
-                    headZ = bodyLen * 0.44f + 0.48f * sc
-                    muzzleY = 0.14f * sc
-                    muzzleZ = headZ + 0.22f * sc
-                }
-                CowPose.DRINKING -> {
-                    headY = 0.72f * sc
-                    headZ = bodyLen * 0.44f + 0.48f * sc
-                    muzzleY = 0.56f * sc
-                    muzzleZ = headZ + 0.24f * sc
-                }
-                CowPose.RESTING -> {
-                    headY = bellyY + 0.26f * sc
-                    headZ = bodyLen * 0.44f + 0.34f * sc
-                    muzzleY = headY - 0.10f * sc
-                    muzzleZ = headZ + 0.28f * sc
-                }
-                CowPose.STANDING -> {
-                    headY = bellyY + 0.34f * sc
-                    headZ = bodyLen * 0.44f + 0.36f * sc
-                    muzzleY = headY - 0.12f * sc
-                    muzzleZ = headZ + 0.28f * sc
-                }
-            }
-            val headR = if (isHolstein) sr else if (isBull) sr else br
-            val headG = if (isHolstein) sg else if (isBull) sg else bg
-            val headB = if (isHolstein) sb else if (isBull) sb else bb
-
-            // Muscular tapered neck
-            addRod(coatMat, CustomWorldMat.NONE, 0f, neckStartY, neckStartZ, 0f, headY, headZ, (if (isBull) 0.28f else 0.22f) * sc, 0.18f * sc, 7, br, bg, bb)
-            // Cranium / head
-            addEllipsoid(coatMat, CustomWorldMat.NONE, 0f, headY, headZ, 0.18f * sc, 0.19f * sc, 0.23f * sc, 5, 8, headR, headG, headB)
-            // White forehead blaze on Holstein
-            if (isHolstein) {
-                addEllipsoid(coatMat, CustomWorldMat.NONE, 0f, headY + 0.04f * sc, headZ + 0.10f * sc, 0.08f * sc, 0.11f * sc, 0.14f * sc, 4, 6, 0.96f, 0.95f, 0.92f)
-            }
-            // Broad soft muzzle / snout
-            val muzR = if (isHolstein) 0.92f else 0.78f
-            val muzG = if (isHolstein) 0.74f else 0.64f
-            val muzB = if (isHolstein) 0.72f else 0.56f
-            addEllipsoid(MatId.CANVAS_COLOR, CustomWorldMat.NONE, 0f, muzzleY, muzzleZ, 0.135f * sc, 0.11f * sc, 0.14f * sc, 4, 7, muzR, muzG, muzB)
-
-            // Side-flared ears
-            for (s in floatArrayOf(-1f, 1f)) {
-                addEllipsoid(coatMat, CustomWorldMat.NONE, s * 0.24f * sc, headY + 0.06f * sc, headZ - 0.05f * sc, 0.11f * sc, 0.055f * sc, 0.06f * sc, 3, 6, headR, headG, headB)
-            }
-
-            // Curved ivory-cream horns (sweeping bold horns on Bulls, shorter gentle horns on adult cows)
-            if (!isCalf) {
-                val hornReach = if (isBull) 0.34f * sc else 0.20f * sc
-                val hornTipY = if (isBull) 0.24f * sc else 0.15f * sc
-                for (s in floatArrayOf(-1f, 1f)) {
-                    val hx0 = s * 0.13f * sc; val hy0 = headY + 0.14f * sc; val hz0 = headZ - 0.04f * sc
-                    val hx1 = s * (0.13f * sc + hornReach * 0.65f); val hy1 = hy0 + hornTipY * 0.40f; val hz1 = hz0 + 0.04f * sc
-                    val hx2 = s * (0.13f * sc + hornReach); val hy2 = hy0 + hornTipY; val hz2 = hz0 + 0.10f * sc
-                    addRod(MatId.WALL_CREAM, CustomWorldMat.NONE, hx0, hy0, hz0, hx1, hy1, hz1, 0.042f * sc, 0.028f * sc, 5, 0.96f, 0.93f, 0.84f)
-                    addRod(MatId.WALL_CREAM, CustomWorldMat.NONE, hx1, hy1, hz1, hx2, hy2, hz2, 0.028f * sc, 0.010f * sc, 5, 0.88f, 0.84f, 0.72f)
-                }
-            }
-
-            // 6. Hanging swish tail with dark tuft
-            val tailTopZ = -bodyLen * 0.56f
-            val tailEndY = if (isResting) 0.18f * sc else 0.34f * sc
-            addRod(coatMat, CustomWorldMat.NONE, 0f, bellyY + 0.12f * sc, tailTopZ, 0.05f * sc, tailEndY, tailTopZ - 0.12f * sc, 0.036f * sc, 0.022f * sc, 5, br, bg, bb)
-            addEllipsoid(coatMat, CustomWorldMat.NONE, 0.06f * sc, tailEndY - 0.05f * sc, tailTopZ - 0.14f * sc, 0.048f * sc, 0.085f * sc, 0.048f * sc, 3, 5, 0.18f, 0.16f, 0.15f)
-
-            resetGroup()
-            addShadowBlob(lx, lz, 1.05f * sc)
-        }
+        /** All 16 hyper-detailed cattle are now animated in real time by LivingCowSim + LivingCowMeshBuilder! */
 
         /** Soft afternoon shadow quad (exact 5 floats/vertex matching ShadowBuilder!). */
         fun addShadowBlob(lx: Float, lz: Float, radius: Float) {
@@ -942,7 +805,7 @@ object WorldCattleRanchBuilder {
         val siloZ = -0.65f
         val siloWorldX = barnX + siloX
         val siloWorldZ = barnZ + siloZ
-        val pumpX = -3.8f; val pumpZ = -2.2f
+        val pumpX = WINDPUMP_LOCAL_X; val pumpZ = WINDPUMP_LOCAL_Z
         val trX = 0.8f; val trZ = -2.2f
         val trW = 1.35f; val trD = 4.2f
         val shedX = 12.6f; val shedZ = -11.6f
@@ -1109,8 +972,10 @@ object WorldCattleRanchBuilder {
         m.resetGroup()
 
         // ---------------------------------------------------------------------
-        // 4. WIND-POWERED FARM WATER PUMP & LONG WOODEN CATTLE DRINKING TROUGH
-        //    (Pump anchored on solid circular stone well pad; trough with animated water!)
+        // 4. WIND-POWERED FARM WATER PUMP TOWER & LONG WOODEN CATTLE DRINKING TROUGH
+        //    (Static timber trestle, cross-bracing, maintenance deck, wellhead & feed pipe;
+        //     upper wind-tracking head, tail rudder, 18-blade galvanized rotor & reciprocating
+        //     pump rod are animated in real time to face & spin with the live world wind!)
         // ---------------------------------------------------------------------
         val (pLo, pHi) = m.terrainRange(pumpX, pumpZ, 1.25f, 1.25f)
         val pumpBaseY = pHi + 0.04f
@@ -1118,35 +983,37 @@ object WorldCattleRanchBuilder {
         m.setGroup(pumpX, pumpBaseY, pumpZ, 0f)
         // Circular dressed-stone well foundation pad anchoring all 4 trestle legs cleanly
         m.addCylinder(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, -pumpSkirt, 0f, 1.28f, 1.22f, pumpSkirt + 0.28f, 12, 0.94f, 0.93f, 0.90f)
-        // 4 tapered timber trestle legs + cross bracing
-        val legBot = 0.82f; val legTop = 0.22f; val towerH = 5.45f
+        // Cast-iron wellhead pump barrel & iron discharge pipe running east toward the cattle trough
+        m.addCylinder(MatId.TIMBER_DARK, CustomWorldMat.NONE, 0f, 0.24f, 0f, 0.16f, 0.14f, 1.05f, 10, 0.42f, 0.44f, 0.48f)
+        m.addRod(MatId.TIMBER_DARK, CustomWorldMat.NONE, 0.12f, 0.88f, 0f, 3.85f, 0.62f, 0f, 0.055f, 0.055f, 6, 0.45f, 0.47f, 0.50f)
+        // 4 tapered timber trestle legs + horizontal girts + authentic diagonal X-bracing
+        val legBot = 0.82f; val legTop = 0.24f; val towerH = WINDPUMP_TOWER_H
         for (sx in floatArrayOf(-1f, 1f)) {
             for (sz in floatArrayOf(-1f, 1f)) {
                 m.addRod(MatId.TIMBER_BARN, CustomWorldMat.NONE, sx * legBot, 0.18f, sz * legBot, sx * legTop, towerH, sz * legTop, 0.11f, 0.08f, 5)
             }
         }
-        // Horizontal wooden trestle cross-bars
-        for (ty in floatArrayOf(1.6f, 3.2f, 4.7f)) {
+        val tierYs = floatArrayOf(0.28f, 1.75f, 3.30f, 4.78f)
+        for (ti in 1 until tierYs.size) {
+            val ty = tierYs[ti]
             val wL = legBot + (legTop - legBot) * (ty / towerH)
             m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, 0f, ty, wL, wL * 2f, 0.10f, 0.10f)
             m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, 0f, ty, -wL, wL * 2f, 0.10f, 0.10f)
             m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, wL, ty, 0f, 0.10f, 0.10f, wL * 2f)
             m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, -wL, ty, 0f, 0.10f, 0.10f, wL * 2f)
+            // Diagonal X-bracing bars on each trestle face for crisp industrial farm silhouette
+            val py = tierYs[ti - 1]
+            val pW = legBot + (legTop - legBot) * (py / towerH)
+            m.addRod(MatId.TIMBER_DARK, CustomWorldMat.NONE, -pW, py, pW, wL, ty, wL, 0.036f, 0.036f, 4)
+            m.addRod(MatId.TIMBER_DARK, CustomWorldMat.NONE, pW, py, pW, -wL, ty, wL, 0.036f, 0.036f, 4)
+            m.addRod(MatId.TIMBER_DARK, CustomWorldMat.NONE, -pW, py, -pW, wL, ty, -wL, 0.036f, 0.036f, 4)
+            m.addRod(MatId.TIMBER_DARK, CustomWorldMat.NONE, pW, py, -pW, -wL, ty, -wL, 0.036f, 0.036f, 4)
+            m.addRod(MatId.TIMBER_DARK, CustomWorldMat.NONE, pW, py, -pW, wL, ty, wL, 0.036f, 0.036f, 4)
+            m.addRod(MatId.TIMBER_DARK, CustomWorldMat.NONE, -pW, py, -pW, -wL, ty, wL, 0.036f, 0.036f, 4)
         }
-        // Central steel pump rod + top windwheel hub + tail vane + 12-blade circular windpump wheel!
-        m.addCylinder(MatId.TIMBER_DARK, CustomWorldMat.NONE, 0f, 0.18f, 0f, 0.06f, 0.06f, towerH + 0.22f, 6)
-        val hubY = towerH + 0.35f
-        m.addCylinderAlongZ(MatId.TIMBER_DARK, CustomWorldMat.NONE, 0f, hubY, -0.45f, 0.55f, 0.14f, 0.14f, 8)
-        // Tail rudder vane pointing north (-Z)
-        m.addBox(MatId.TIMBER_BARN, CustomWorldMat.NONE, 0f, hubY - 0.35f, -1.35f, 0.08f, 0.72f, 1.35f, 0.88f, 0.42f, 0.30f)
-        // 12 radial galvanized-steel / timber blades on the circular windpump rotor
-        val wheelZ = 0.52f
-        val wheelR = 1.48f
-        for (i in 0 until 12) {
-            val a = (i.toFloat() / 12f) * TWO_PI
-            val ca = cos(a); val sa = sin(a)
-            m.addRod(MatId.STONE_LIGHT, CustomWorldMat.NONE, ca * 0.25f, hubY + sa * 0.25f, wheelZ, ca * wheelR, hubY + sa * wheelR, wheelZ, 0.06f, 0.14f, 4, 0.88f, 0.90f, 0.92f)
-        }
+        // Wooden greasing platform collar & steel turntable masthead cap at tower summit
+        m.addBox(MatId.TIMBER_BARN, CustomWorldMat.NONE, 0f, towerH - 0.52f, 0f, 0.86f, 0.09f, 0.86f, 0.88f, 0.82f, 0.74f)
+        m.addCylinder(MatId.TIMBER_DARK, CustomWorldMat.NONE, 0f, towerH - 0.04f, 0f, 0.25f, 0.19f, 0.22f, 10, 0.44f, 0.46f, 0.50f)
         m.resetGroup()
         m.addShadowBlob(pumpX, pumpZ, 1.65f)
 
@@ -1225,42 +1092,191 @@ object WorldCattleRanchBuilder {
         m.addShadowBlob(cartX, cartZ, 1.85f)
 
         // ---------------------------------------------------------------------
-        // 6. EUROPEAN PASTURE SHADE OAK TREES (Anchoring the ranch in the meadow!)
+        // 6. ULTRA-PRECISION BOTANICAL EUROPEAN SHADE OAK TREES & WOODLAND SHRUBS
+        //    (1:1 identical craft to map & central village hero oaks: root-flared fissured
+        //     bark trunks, 4 forked 3D bark limbs, 6-lobe shaded inner foliage core, and
+        //     24 cupped V-folded 3D alpha-cutout oak leaf bough sprays swaying in the breeze!)
         // ---------------------------------------------------------------------
-        m.addPastureOakTree(15.6f, -3.4f, 1.25f, 11)
-        m.addPastureOakTree(14.8f, 5.2f, 1.18f, 23)
-        m.addPastureOakTree(3.2f, 12.6f, 1.22f, 37)
-        m.addPastureOakTree(-15.5f, 4.8f, 1.08f, 53)
-        m.addPastureOakTree(-4.8f, -13.2f, 1.14f, 67)
+        val forest = WorldForestBuilder()
+        val ox = WorldGeography.CATTLE_RANCH_X
+        val oz = WorldGeography.CATTLE_RANCH_Z
+        val ranchOaks = arrayOf(
+            // lx, lz, scale, rotY, seed, sr, sg, sb (exact map VILLAGE_OAK_PAL botanical tints)
+            floatArrayOf( 15.6f,  -3.4f, 1.36f, 0.62f, 11f, 0.96f, 1.00f, 0.88f),
+            floatArrayOf( 14.8f,   5.2f, 1.28f, 2.08f, 23f, 0.88f, 0.95f, 0.84f),
+            floatArrayOf(  3.2f,  12.6f, 1.34f, 3.64f, 37f, 1.04f, 1.02f, 0.84f),
+            floatArrayOf(-15.5f,   4.8f, 1.22f, 4.95f, 53f, 0.84f, 0.93f, 0.86f),
+            floatArrayOf( -4.8f, -13.2f, 1.26f, 1.35f, 67f, 0.92f, 0.98f, 0.86f)
+        )
+        for (t in ranchOaks) {
+            val lx = t[0]; val lz = t[1]; val sc = t[2]; val rot = t[3]; val seed = t[4].toInt()
+            val y0 = m.terrainY(lx, lz) + 0.08f
+            forest.addOakTree(ox + lx, y0, oz + lz, sc, rot, seed, t[5], t[6], t[7], detailed = true)
+            m.addShadowBlob(lx, lz, 2.20f * sc)
+        }
+        // Subtle matching botanical woodland shrubs tucked organically outside outer ranch fence corners
+        val outerShrubs = arrayOf(
+            floatArrayOf(-18.8f, -15.5f, 0.78f, 211f, 0.94f, 0.98f, 0.86f),
+            floatArrayOf( 18.8f, -15.4f, 0.82f, 227f, 0.88f, 0.95f, 0.84f),
+            floatArrayOf( 18.8f,  15.5f, 0.76f, 241f, 1.00f, 1.00f, 0.86f),
+            floatArrayOf(-18.7f,  15.4f, 0.72f, 257f, 0.86f, 0.94f, 0.84f),
+            floatArrayOf(-18.9f,  -6.2f, 0.68f, 271f, 0.92f, 0.98f, 0.86f)
+        )
+        for (sh in outerShrubs) {
+            val lx = sh[0]; val lz = sh[1]; val sc = sh[2]; val seed = sh[3].toInt()
+            val y0 = m.terrainY(lx, lz) - 0.06f
+            forest.addShrub(ox + lx, y0, oz + lz, sc, seed, sh[4], sh[5], sh[6])
+            m.addShadowBlob(lx, lz, 1.15f * sc)
+        }
 
-        // ---------------------------------------------------------------------
-        // 7. 16 ULTRA-PRECISION 3D SCULPTED CATTLE ACROSS ALL 3 PADDOCKS
-        //    (Holstein Dairy Cows, Brown Swiss, Horned Hereford Bulls & Calves!)
-        // ---------------------------------------------------------------------
-        // --- Drinking right at the wooden water trough ---
-        m.addSculptedCow(2.65f, -2.85f, -1.52f, CowBreed.HOLSTEIN, CowPose.DRINKING)
-        m.addSculptedCow(2.70f, -1.10f, -1.68f, CowBreed.BROWN_SWISS, CowPose.DRINKING)
+        // All 16 hyper-detailed living cattle are animated in real time by LivingCowSim + AnnoGlRenderer!
+        val ranchData = m.build()
+        return WorldCattleRanchData(
+            matChunks = ranchData.matChunks + forest.build(),
+            shadowVerts = ranchData.shadowVerts,
+            waterVerts = ranchData.waterVerts
+        )
+    }
 
-        // --- North-East Main Dairy Pasture (Holstein & Brown Swiss herd) ---
-        m.addSculptedCow(6.4f, -9.8f, 0.65f, CowBreed.HOLSTEIN, CowPose.GRAZING)
-        m.addSculptedCow(8.8f, -6.4f, -2.20f, CowBreed.HOLSTEIN, CowPose.STANDING)
-        m.addSculptedCow(9.6f, -7.8f, -1.85f, CowBreed.HOLSTEIN_CALF, CowPose.STANDING)
-        m.addSculptedCow(4.2f, -11.4f, 1.40f, CowBreed.BROWN_SWISS, CowPose.GRAZING)
-        m.addSculptedCow(13.2f, -4.4f, -2.65f, CowBreed.HOLSTEIN, CowPose.RESTING) // Resting in oak shade!
-        m.addSculptedCow(1.8f, -7.8f, 0.35f, CowBreed.HOLSTEIN, CowPose.GRAZING)
+    /**
+     * Builds the high-precision articulated Cattle Ranch Windpump head, 18-blade cupped galvanized
+     * turbine wheel, barn-red tail rudder vane, and reciprocating central steel pump rod in local
+     * hub-pivot space (0, 0, 0) for 60fps real-time wind-tracking & rotor animation!
+     *
+     * UV Bone Bands (vOffset = band * 10f):
+     * - Band 0 (0f): Cast-iron swivel turntable collar, bevel gearbox hood, drive shaft & tail-boom struts
+     * - Band 1 (10f): 18-blade pitched galvanized-steel rotor wheel, double spider hoops, 6 spokes & brass spinner
+     * - Band 2 (20f): Painted weathered barn-red timber & iron tail rudder vane (points downwind -Z)
+     * - Band 3 (30f): Reciprocating vertical steel pump rod stroking smoothly inside the tower
+     */
+    fun buildWindpumpUnitMesh(): WindpumpUnitMesh {
+        val m = RanchMeshBuilder(0f, 0f)
+        m.resetGroup()
+        val metalMat = MatId.CANVAS_COLOR
+        val vaneMat = MatId.TIMBER_BARN
 
-        // --- South-East Bull & Grazing Pasture ---
-        m.addSculptedCow(7.4f, 6.2f, -0.75f, CowBreed.HEREFORD_BULL, CowPose.STANDING) // Proud horned bull!
-        m.addSculptedCow(11.6f, 4.4f, 2.35f, CowBreed.BROWN_SWISS, CowPose.GRAZING)
-        m.addSculptedCow(12.2f, 6.0f, 1.90f, CowBreed.BROWN_CALF, CowPose.GRAZING)
-        m.addSculptedCow(4.4f, 9.8f, 0.95f, CowBreed.HOLSTEIN, CowPose.RESTING)   // Resting under southern oak!
-        m.addSculptedCow(9.8f, 10.6f, -1.25f, CowBreed.HOLSTEIN, CowPose.GRAZING)
+        // --- BAND 0: Cast-iron swivel collar, hooded bevel gearbox, shaft & twin tail-boom struts ---
+        m.setUvBoneOffset(0f)
+        // Lower swivel turret sleeve seated flush atop the timber trestle cap
+        m.addCylinder(metalMat, CustomWorldMat.NONE, 0f, -0.34f, 0f, 0.18f, 0.16f, 0.34f, 10, 0.32f, 0.34f, 0.37f)
+        // Sculpted cast-iron bevel gearbox housing & curved top weather hood
+        m.addBox(metalMat, CustomWorldMat.NONE, 0f, -0.16f, 0.02f, 0.30f, 0.34f, 0.62f, 0.30f, 0.32f, 0.35f)
+        m.addCylinderAlongZ(metalMat, CustomWorldMat.NONE, 0f, 0.14f, -0.28f, 0.32f, 0.16f, 0.16f, 10, 0.36f, 0.38f, 0.42f)
+        // Horizontal steel main rotor axle protruding forward to +Z (into oncoming wind!)
+        m.addCylinderAlongZ(metalMat, CustomWorldMat.NONE, 0f, 0f, -0.36f, 0.62f, 0.075f, 0.075f, 10, 0.56f, 0.59f, 0.62f)
+        // Twin converging forged-iron tail-boom truss arms supporting the rudder vane behind (-Z)
+        m.addRod(metalMat, CustomWorldMat.NONE, -0.07f, 0.07f, -0.26f, 0f, 0.04f, -1.05f, 0.032f, 0.028f, 5, 0.34f, 0.36f, 0.39f)
+        m.addRod(metalMat, CustomWorldMat.NONE, 0.07f, 0.07f, -0.26f, 0f, 0.04f, -1.05f, 0.032f, 0.028f, 5, 0.34f, 0.36f, 0.39f)
+        m.addRod(metalMat, CustomWorldMat.NONE, 0f, -0.12f, -0.24f, 0f, -0.14f, -1.05f, 0.030f, 0.026f, 5, 0.34f, 0.36f, 0.39f)
 
-        // --- South-West Holding Corral (Next to Milking Veranda) ---
-        m.addSculptedCow(-9.8f, 7.6f, -0.45f, CowBreed.HOLSTEIN, CowPose.STANDING)
-        m.addSculptedCow(-13.2f, 9.4f, 1.15f, CowBreed.BROWN_SWISS, CowPose.GRAZING)
-        m.addSculptedCow(-6.4f, 10.8f, -2.10f, CowBreed.HEREFORD_BULL, CowPose.GRAZING)
+        // --- BAND 1: 18-Blade Cupped Galvanized-Steel Farm Windpump Rotor Wheel (at z = +0.58f) ---
+        m.setUvBoneOffset(10f)
+        val wheelZ = 0.58f
+        val innerRimR = 0.62f
+        val outerRimR = 1.62f
+        // Central cast-iron hub flange + gleaming weathered brass conical nose spinner
+        m.addCylinderAlongZ(metalMat, CustomWorldMat.NONE, 0f, 0f, wheelZ - 0.10f, wheelZ + 0.10f, 0.20f, 0.18f, 12, 0.34f, 0.36f, 0.40f)
+        m.addCylinderAlongZ(metalMat, CustomWorldMat.NONE, 0f, 0f, wheelZ + 0.10f, wheelZ + 0.28f, 0.15f, 0.03f, 10, 0.82f, 0.68f, 0.36f)
+        // 6 wrought-iron radial wheel spider spokes
+        for (si in 0 until 6) {
+            val a = (si.toFloat() / 6f) * TWO_PI
+            val ca = cos(a); val sa = sin(a)
+            m.addRod(metalMat, CustomWorldMat.NONE, ca * 0.16f, sa * 0.16f, wheelZ - 0.02f, ca * outerRimR, sa * outerRimR, wheelZ - 0.02f, 0.032f, 0.024f, 5, 0.36f, 0.38f, 0.41f)
+        }
+        // Inner & outer 18-segment circular forged-steel rim hoops
+        val rimSegs = 18
+        for (ri in 0 until rimSegs) {
+            val a0 = (ri.toFloat() / rimSegs) * TWO_PI
+            val a1 = ((ri + 1).toFloat() / rimSegs) * TWO_PI
+            val c0 = cos(a0); val s0 = sin(a0)
+            val c1 = cos(a1); val s1 = sin(a1)
+            m.addRod(metalMat, CustomWorldMat.NONE, c0 * innerRimR, s0 * innerRimR, wheelZ - 0.02f, c1 * innerRimR, s1 * innerRimR, wheelZ - 0.02f, 0.026f, 0.026f, 4, 0.42f, 0.45f, 0.48f)
+            m.addRod(metalMat, CustomWorldMat.NONE, c0 * outerRimR, s0 * outerRimR, wheelZ - 0.02f, c1 * outerRimR, s1 * outerRimR, wheelZ - 0.02f, 0.030f, 0.030f, 4, 0.42f, 0.45f, 0.48f)
+        }
+        // 18 pitched trapezoidal galvanized sheet-metal turbine blades (front + back faces for crisp 360-deg glint!)
+        val bladeCount = 18
+        val rIn = 0.56f
+        val rOut = 1.60f
+        val hwIn = 0.095f
+        val hwOut = 0.225f
+        val pitchCos = cos(0.46f)
+        val pitchSin = sin(0.46f)
+        val thick = 0.016f
+        for (bi in 0 until bladeCount) {
+            val a = (bi.toFloat() / bladeCount) * TWO_PI
+            val rx = cos(a); val ry = sin(a)
+            val tx = -ry; val ty = rx
+            // Chord direction pitched ~26 deg into the wind plane
+            val cx = tx * pitchCos; val cy = ty * pitchCos; val cz = pitchSin
+            // Outward blade normal (front face points predominantly toward +Z)
+            val bnx = ry * pitchSin; val bny = -rx * pitchSin; val bnz = pitchCos
+            val bx0 = rx * rIn; val by0 = ry * rIn
+            val bx1 = rx * rOut; val by1 = ry * rOut
+            val p0x = bx0 - cx * hwIn; val p0y = by0 - cy * hwIn; val p0z = wheelZ - cz * hwIn
+            val p1x = bx1 - cx * hwOut; val p1y = by1 - cy * hwOut; val p1z = wheelZ - cz * hwOut
+            val p2x = bx1 + cx * hwOut; val p2y = by1 + cy * hwOut; val p2z = wheelZ + cz * hwOut
+            val p3x = bx0 + cx * hwIn; val p3y = by0 + cy * hwIn; val p3z = wheelZ + cz * hwIn
+            // Subtle galvanized zinc-sheet variation across blades + red-painted outer tip band every 3rd blade
+            val zinc = 0.80f + (bi % 3) * 0.035f
+            val br = zinc; val bg = zinc + 0.02f; val bb = zinc + 0.05f
+            // Front face (+normal)
+            m.addQuad(
+                metalMat, CustomWorldMat.NONE,
+                p0x, p0y, p0z, 0f, 0f,
+                p1x, p1y, p1z, 1f, 0f,
+                p2x, p2y, p2z, 1f, 1f,
+                p3x, p3y, p3z, 0f, 1f,
+                br, bg, bb, 0.82f, 1.00f, 1.02f, 0.84f
+            )
+            // Back face (-normal, offset slightly by blade sheet thickness)
+            val oxB = -bnx * thick; val oyB = -bny * thick; val ozB = -bnz * thick
+            m.addQuad(
+                metalMat, CustomWorldMat.NONE,
+                p0x + oxB, p0y + oyB, p0z + ozB, 0f, 0f,
+                p3x + oxB, p3y + oyB, p3z + ozB, 0f, 1f,
+                p2x + oxB, p2y + oyB, p2z + ozB, 1f, 1f,
+                p1x + oxB, p1y + oyB, p1z + ozB, 1f, 0f,
+                br * 0.90f, bg * 0.90f, bb * 0.92f, 0.80f, 0.82f, 0.98f, 0.96f
+            )
+        }
 
-        return m.build()
+        // --- BAND 2: Weathered Barn-Red Tail Rudder Vane (points downwind -Z) ---
+        m.setUvBoneOffset(20f)
+        // Tapered trapezoidal timber/sheet rudder fin (narrow near boom, tall & bold at trailing edge)
+        val zFront = -0.96f; val zBack = -2.38f
+        val yFTop = 0.24f; val yFBot = -0.22f
+        val yBTop = 0.56f; val yBBot = -0.44f
+        val hTh = 0.030f
+        // Right (+X) and Left (-X) faces of barn-red rudder vane
+        m.addQuad(
+            vaneMat, CustomWorldMat.NONE,
+            hTh, yFBot, zFront, 0f, 1f,
+            hTh, yBBot, zBack, 1.4f, 1f,
+            hTh, yBTop, zBack, 1.4f, 0f,
+            hTh, yFTop, zFront, 0f, 0f,
+            0.94f, 0.34f, 0.24f, 0.86f, 0.90f, 1.02f, 0.96f
+        )
+        m.addQuad(
+            vaneMat, CustomWorldMat.NONE,
+            -hTh, yFBot, zFront, 0f, 1f,
+            -hTh, yFTop, zFront, 0f, 0f,
+            -hTh, yBTop, zBack, 1.4f, 0f,
+            -hTh, yBBot, zBack, 1.4f, 1f,
+            0.94f, 0.34f, 0.24f, 0.86f, 0.96f, 1.02f, 0.90f
+        )
+        // Top, bottom & trailing edge caps closing the rudder solidly
+        m.addQuad(vaneMat, CustomWorldMat.NONE, -hTh, yFTop, zFront, 0f, 0f, hTh, yFTop, zFront, 0.2f, 0f, hTh, yBTop, zBack, 0.2f, 1f, -hTh, yBTop, zBack, 0f, 1f, 0.86f, 0.30f, 0.22f)
+        m.addQuad(vaneMat, CustomWorldMat.NONE, -hTh, yFBot, zFront, 0f, 0f, -hTh, yBBot, zBack, 0f, 1f, hTh, yBBot, zBack, 0.2f, 1f, hTh, yFBot, zFront, 0.2f, 0f, 0.72f, 0.24f, 0.18f)
+        m.addQuad(vaneMat, CustomWorldMat.NONE, -hTh, yBBot, zBack, 0f, 1f, -hTh, yBTop, zBack, 0f, 0f, hTh, yBTop, zBack, 0.2f, 0f, hTh, yBBot, zBack, 0.2f, 1f, 0.82f, 0.28f, 0.20f)
+        // Forged-iron horizontal tail stiffener & cream painted center emblem bar on both sides
+        m.addRod(metalMat, CustomWorldMat.NONE, 0f, 0.04f, -0.92f, 0f, 0.08f, -2.34f, 0.036f, 0.028f, 5, 0.34f, 0.36f, 0.39f)
+        m.addBox(metalMat, CustomWorldMat.NONE, 0f, -0.04f, -1.78f, hTh * 2.35f, 0.16f, 0.88f, 0.94f, 0.90f, 0.80f)
+
+        // --- BAND 3: Reciprocating Vertical Steel Pump Piston Rod ---
+        m.setUvBoneOffset(30f)
+        m.addCylinder(metalMat, CustomWorldMat.NONE, 0f, -WINDPUMP_TOWER_H - 0.10f, 0f, 0.046f, 0.046f, WINDPUMP_TOWER_H - 0.06f, 6, 0.50f, 0.53f, 0.57f, capTop = false)
+
+        m.setUvBoneOffset(0f)
+        return m.buildWindpumpUnitMesh()
     }
 }

@@ -25,7 +25,8 @@ enum class CustomWorldMat {
     PALACE_GOLD,
     PALACE_MANSARD,
     PIG_MUD_GROUND,
-    PIG_SKIN
+    PIG_SKIN,
+    COW_HIDE
 }
 
 class WorldMatChunk(
@@ -537,66 +538,15 @@ object WorldSettlementBuilder {
             }
         }
 
+        private val surfScratch = FloatArray(4)
+
         /**
          * Evaluates the EXACT rendered terrain triangle height & surface normal from
-         * WorldExpansionRenderer.buildIndexedGridMesh (Tier 0 / Tier 1 / Tier 2) so dirt roads
-         * hug the actual GPU terrain mesh with zero clipping, floating, or triangular tears!
+         * WorldGeography's cached 4-tier height grids with zero per-vertex allocation.
          */
         private fun sampleRenderedTerrainSurface(px: Float, pz: Float): FloatArray {
-            val minX: Float
-            val minZ: Float
-            val dx: Float
-            val dz: Float
-            val cols: Int
-            val rows: Int
-            when {
-                abs(px) < 600f && abs(pz) < 600f -> {
-                    minX = -600f; minZ = -600f; cols = 144; rows = 144
-                    dx = 1200f / 144f; dz = 1200f / 144f
-                }
-                abs(px) < 1800f && abs(pz) < 1800f -> {
-                    minX = -1800f; minZ = -1800f; cols = 144; rows = 144
-                    dx = 3600f / 144f; dz = 3600f / 144f
-                }
-                abs(px) < 6600f && abs(pz) < 5400f -> {
-                    minX = -6600f; minZ = -5400f; cols = 176; rows = 144
-                    dx = 13200f / 176f; dz = 10800f / 144f
-                }
-                else -> {
-                    minX = -WorldGeography.HALF_W; minZ = -WorldGeography.HALF_D; cols = 192; rows = 168
-                    dx = WorldGeography.WORLD_WIDTH / 192f; dz = WorldGeography.WORLD_DEPTH / 168f
-                }
-            }
-            val fx = ((px - minX) / dx).coerceIn(0f, cols - 0.0001f)
-            val fz = ((pz - minZ) / dz).coerceIn(0f, rows - 0.0001f)
-            val ix = fx.toInt().coerceIn(0, cols - 1)
-            val iz = fz.toInt().coerceIn(0, rows - 1)
-            val u = fx - ix
-            val v = fz - iz
-            val x0 = minX + ix * dx; val x1 = x0 + dx
-            val z0 = minZ + iz * dz; val z1 = z0 + dz
-            val h00 = WorldGeography.sampleTerrain(x0, z0).height
-            val h11 = WorldGeography.sampleTerrain(x1, z1).height
-            val h: Float
-            val dhdx: Float
-            val dhdz: Float
-            if (u <= v) {
-                // Lower-left triangle (i00, i01, i11) matching buildIndexedGridMesh
-                val h01 = WorldGeography.sampleTerrain(x0, z1).height
-                h = h00 + (h01 - h00) * v + (h11 - h01) * u
-                dhdx = (h11 - h01) / dx
-                dhdz = (h01 - h00) / dz
-            } else {
-                // Upper-right triangle (i00, i11, i10) matching buildIndexedGridMesh
-                val h10 = WorldGeography.sampleTerrain(x1, z0).height
-                h = h00 + (h10 - h00) * u + (h11 - h10) * v
-                dhdx = (h10 - h00) / dx
-                dhdz = (h11 - h10) / dz
-            }
-            var nx = -dhdx; var ny = 1f; var nz = -dhdz
-            val invLen = 1f / max(1e-5f, sqrt(nx * nx + ny * ny + nz * nz))
-            nx *= invLen; ny *= invLen; nz *= invLen
-            return floatArrayOf(h, nx, ny, nz)
+            WorldGeography.renderedTerrainSurface(px, pz, surfScratch)
+            return surfScratch
         }
 
         /**
@@ -1913,66 +1863,155 @@ object WorldSettlementBuilder {
 
         // =========================================================================
         // 2. AURELIA CROWN CONTINENT (Regional European Market Towns & Inter-Town Highways)
+        // Central alpine mountain (z = -375..-1560, x = -1350..1550) is kept 100% pure terrain
+        // with zero towns or roads crossing its slopes.
         // =========================================================================
         addHighway(-156.5f, 16f, -1f, 0f, -1097f, -280f, 1f, 0f, 2.8f, 9.4f, maxStep = 14f)
-        addHighway(16f, -146.5f, 0f, -1f, -420f, -658f, 0f, 1f, 2.9f, 9.8f, maxStep = 14f)
-        addHighway(20.6f, -142f, 1f, 0f, 560f, -702f, 0f, 1f, 2.9f, 9.2f, maxStep = 14f)
         addHighway(164.2f, 8f, 1f, 0f, 756f, 340f, -1f, 0f, 2.9f, 9.8f, maxStep = 14f)
         addHighway(32f, 142.5f, 0f, 1f, -618f, 560f, 1f, 0f, 2.8f, 9.2f, maxStep = 14f)
         addHighway(36.5f, 138f, 1f, 0f, 780f, 362f, 0f, 1f, 2.8f, 9.8f, maxStep = 14f)
-        addHighway(-396f, -680f, 1f, 0f, 542f, -720f, -1f, 0f, 9.8f, 9.2f, maxStep = 18f)
-        addHighway(-444f, -680f, -1f, 0f, -1120f, -300f, 0f, -1f, 9.8f, 9.4f, maxStep = 18f)
         addHighway(-1120f, -260f, 0f, 1f, -662f, 560f, -1f, 0f, 9.4f, 9.2f, maxStep = 18f)
-        addHighway(578f, -720f, 1f, 0f, 780f, 318f, 0f, -1f, 9.2f, 9.8f, maxStep = 18f)
 
-        addAnnoSettlement(-420f, -680f, scale = 3.8f, houseCount = 14, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true, skipSouthSpoke = true, skipEastSpoke = true, skipWestSpoke = true)
         addAnnoSettlement(780f, 340f, scale = 3.8f, houseCount = 12, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, skipWestSpoke = true, skipNorthSpoke = true, skipSouthSpoke = true)
         addAnnoSettlement(-1120f, -280f, scale = 3.6f, houseCount = 12, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true, skipEastSpoke = true, skipNorthSpoke = true, skipSouthSpoke = true)
-        addAnnoSettlement(560f, -720f, scale = 3.5f, houseCount = 10, style = RegionStyle.EUROPEAN, hasMarketHall = false, hasWarehouse = true, hasPasture = true, hasWheat = true, skipSouthSpoke = true, skipWestSpoke = true, skipEastSpoke = true)
         addAnnoSettlement(-640f, 560f, scale = 3.5f, houseCount = 10, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = false, hasPasture = true, hasWheat = true, skipEastSpoke = true, skipWestSpoke = true)
 
-        // =========================================================================
-        // 3. NORDHEIM (NW Cold Continent — Nordic Timber, Slate & Stone Fjord Towns)
-        // =========================================================================
-        addHighway(-10524f, -6950f, 1f, 0f, -9584f, -7550f, -1f, 0f, 12.6f, 14.0f, maxStep = 28f)
-        addHighway(-9516f, -7550f, 1f, 0f, -8650f, -6876f, 0f, -1f, 14.0f, 12.2f, maxStep = 28f)
-        addAnnoSettlement(-9550f, -7550f, scale = 5.4f, houseCount = 14, style = RegionStyle.NORDIC, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = false, hasTower = true, skipWestSpoke = true, skipEastSpoke = true)
-        addAnnoSettlement(-10550f, -6950f, scale = 4.8f, houseCount = 10, style = RegionStyle.NORDIC, hasMarketHall = false, hasWarehouse = true, hasPasture = true, hasWheat = false, skipEastSpoke = true)
-        addAnnoSettlement(-8650f, -6850f, scale = 4.6f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = false, hasTower = true, skipNorthSpoke = true)
+        // Helper guaranteeing every outer-continent settlement sits strictly on dry flat-to-rolling land,
+        // completely clear of every river, lake, ocean shoreline, and specialized mine/quarry/forest zone.
+        fun findSafeDrySpot(prefX: Float, prefZ: Float): FloatArray? {
+            fun isSpotSafe(x: Float, z: Float): Boolean {
+                if (WorldGeography.continentMask(x, z) < 0.24f) return false
+                val s = WorldGeography.sampleTerrain(x, z)
+                if (s.waterDepth > 0f || s.height < 8f || s.height > 170f) return false
+                if (WorldGeography.isNearAnyExpandedRiver(x, z, extraMargin = 220f)) return false
+                if (WorldGeography.isInsideSpecializedTerrainZone(x, z)) return false
+                for (lake in WorldGeography.expandedLakes) {
+                    if (lake.normDist(x, z) < 1.38f) return false
+                }
+                return true
+            }
+            if (isSpotSafe(prefX, prefZ)) return floatArrayOf(prefX, prefZ)
+            var rad = 120f
+            while (rad <= 860f) {
+                for (k in 0 until 12) {
+                    val ang = (k.toFloat() / 12f) * TWO_PI
+                    val tx = prefX + cos(ang) * rad
+                    val tz = prefZ + sin(ang) * rad
+                    if (isSpotSafe(tx, tz)) return floatArrayOf(tx, tz)
+                }
+                rad += 120f
+            }
+            return null
+        }
+
+        fun connectResolvedTowns(a: FloatArray?, bPt: FloatArray?, w0: Float, w1: Float) {
+            if (a == null || bPt == null) return
+            val dx = bPt[0] - a[0]
+            val dz = bPt[1] - a[1]
+            val dist = hypot(dx, dz)
+            if (dist < 220f) return
+            val nx = dx / dist
+            val nz = dz / dist
+            addHighway(
+                a[0] + nx * 36f, a[1] + nz * 36f, nx, nz,
+                bPt[0] - nx * 36f, bPt[1] - nz * 36f, -nx, -nz,
+                w0, w1, maxStep = 28f
+            )
+        }
 
         // =========================================================================
-        // 4. SOLARIS (NE Canyon & High Plateau — Terracotta Citadels & Sun Markets)
+        // 3. NORDHEIM (NW Full-Sized Dragon-Jaw Crescent — 6 Nordic Fjord Towns)
         // =========================================================================
-        addHighway(8850f, -6476f, 0f, -1f, 9615f, -7150f, -1f, 0f, 12.2f, 14.4f, maxStep = 28f)
-        addHighway(9685f, -7150f, 1f, 0f, 10550f, -7726f, 0f, 1f, 14.4f, 12.6f, maxStep = 28f)
-        addAnnoSettlement(9650f, -7150f, scale = 5.5f, houseCount = 14, style = RegionStyle.CANYON, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true, skipWestSpoke = true, skipEastSpoke = true)
-        addAnnoSettlement(10550f, -7750f, scale = 4.8f, houseCount = 10, style = RegionStyle.CANYON, hasMarketHall = false, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true, skipSouthSpoke = true)
-        addAnnoSettlement(8850f, -6450f, scale = 4.6f, houseCount = 10, style = RegionStyle.CANYON, hasMarketHall = true, hasWarehouse = false, hasPasture = true, hasWheat = true, skipNorthSpoke = true)
+        val nh0 = findSafeDrySpot(-18400f, -13800f)
+        val nh1 = findSafeDrySpot(-15200f, -14200f)
+        val nh2 = findSafeDrySpot(-11200f, -13500f)
+        val nh3 = findSafeDrySpot(-18600f, -10400f)
+        val nh4 = findSafeDrySpot(-17200f, -8200f)
+        val nh5 = findSafeDrySpot(-13400f, -7800f)
+        connectResolvedTowns(nh0, nh1, 13.0f, 14.0f)
+        connectResolvedTowns(nh1, nh2, 14.0f, 12.8f)
+        connectResolvedTowns(nh0, nh3, 13.0f, 13.2f)
+        connectResolvedTowns(nh3, nh4, 13.2f, 13.4f)
+        connectResolvedTowns(nh4, nh5, 13.4f, 12.6f)
+        nh0?.let { addAnnoSettlement(it[0], it[1], scale = 4.8f, houseCount = 10, style = RegionStyle.NORDIC, hasMarketHall = false, hasWarehouse = true, hasPasture = true, hasWheat = false, hasTower = true) }
+        nh1?.let { addAnnoSettlement(it[0], it[1], scale = 5.4f, houseCount = 14, style = RegionStyle.NORDIC, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = false, hasTower = true) }
+        nh2?.let { addAnnoSettlement(it[0], it[1], scale = 4.6f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = false, hasTower = true) }
+        nh3?.let { addAnnoSettlement(it[0], it[1], scale = 4.9f, houseCount = 11, style = RegionStyle.NORDIC, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = false, hasTower = false) }
+        nh4?.let { addAnnoSettlement(it[0], it[1], scale = 5.0f, houseCount = 12, style = RegionStyle.NORDIC, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = false, hasTower = true) }
+        nh5?.let { addAnnoSettlement(it[0], it[1], scale = 4.6f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = false, hasTower = true) }
 
         // =========================================================================
-        // 5. SAHARANIA (SW Great Desert & Savanna — Copper-Domed Oasis Bazaar Cities)
+        // 4. SOLARIS (NE Full-Sized Twin-Horned Anvil — 6 Terracotta Sun Citadels)
         // =========================================================================
-        addHighway(-9916f, 6750f, 1f, 0f, -8750f, 7522f, 0f, -1f, 13.6f, 12.6f, maxStep = 28f)
-        addHighway(-8750f, 7578f, 0f, 1f, -9527f, 8250f, 1f, 0f, 12.6f, 12.2f, maxStep = 28f)
-        addHighway(-9950f, 6780f, 0f, 1f, -9550f, 8227f, 0f, -1f, 13.6f, 12.2f, maxStep = 28f)
-        addAnnoSettlement(-9950f, 6750f, scale = 5.2f, houseCount = 12, style = RegionStyle.OASIS, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true, skipEastSpoke = true, skipSouthSpoke = true)
-        addAnnoSettlement(-8750f, 7550f, scale = 4.8f, houseCount = 10, style = RegionStyle.OASIS, hasMarketHall = true, hasWarehouse = false, hasPasture = true, hasWheat = true, skipNorthSpoke = true, skipSouthSpoke = true)
-        addAnnoSettlement(-9550f, 8250f, scale = 4.6f, houseCount = 10, style = RegionStyle.TROPICAL, hasMarketHall = false, hasWarehouse = true, hasPasture = true, hasWheat = true, skipEastSpoke = true, skipNorthSpoke = true)
+        val sl0 = findSafeDrySpot(10600f, -13800f)
+        val sl1 = findSafeDrySpot(14800f, -14200f)
+        val sl2 = findSafeDrySpot(18600f, -13400f)
+        val sl3 = findSafeDrySpot(10800f, -9600f)
+        val sl4 = findSafeDrySpot(17600f, -9800f)
+        val sl5 = findSafeDrySpot(17800f, -7600f)
+        connectResolvedTowns(sl0, sl1, 13.0f, 14.4f)
+        connectResolvedTowns(sl1, sl2, 14.4f, 12.8f)
+        connectResolvedTowns(sl0, sl3, 13.0f, 12.8f)
+        connectResolvedTowns(sl2, sl4, 12.8f, 13.8f)
+        connectResolvedTowns(sl4, sl5, 13.8f, 12.6f)
+        sl0?.let { addAnnoSettlement(it[0], it[1], scale = 4.8f, houseCount = 10, style = RegionStyle.CANYON, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
+        sl1?.let { addAnnoSettlement(it[0], it[1], scale = 5.5f, houseCount = 14, style = RegionStyle.CANYON, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
+        sl2?.let { addAnnoSettlement(it[0], it[1], scale = 4.8f, houseCount = 10, style = RegionStyle.CANYON, hasMarketHall = false, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
+        sl3?.let { addAnnoSettlement(it[0], it[1], scale = 4.6f, houseCount = 10, style = RegionStyle.CANYON, hasMarketHall = true, hasWarehouse = false, hasPasture = true, hasWheat = true, hasTower = false) }
+        sl4?.let { addAnnoSettlement(it[0], it[1], scale = 5.2f, houseCount = 12, style = RegionStyle.CANYON, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
+        sl5?.let { addAnnoSettlement(it[0], it[1], scale = 4.6f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
 
         // =========================================================================
-        // 6. VERDANTIA (SE Rainforest & Wetlands — River Delta Ports & Plantations)
+        // 5. SAHARANIA (SW Full-Sized Erg Shield & Horn — 6 Oasis & Savanna Cities)
         // =========================================================================
-        addHighway(8779f, 6350f, 1f, 0f, 9550f, 7018f, 0f, -1f, 12.2f, 14.0f, maxStep = 28f)
-        addHighway(9585f, 7050f, 1f, 0f, 10450f, 7726f, 0f, -1f, 14.0f, 12.6f, maxStep = 28f)
-        addAnnoSettlement(9550f, 7050f, scale = 5.4f, houseCount = 14, style = RegionStyle.TROPICAL, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true, skipNorthSpoke = true, skipEastSpoke = true)
-        addAnnoSettlement(10450f, 7750f, scale = 4.8f, houseCount = 10, style = RegionStyle.TROPICAL, hasMarketHall = false, hasWarehouse = true, hasPasture = true, hasWheat = true, skipNorthSpoke = true)
-        addAnnoSettlement(8750f, 6350f, scale = 4.6f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true, skipEastSpoke = true)
+        val sh0 = findSafeDrySpot(-18400f, 8200f)
+        val sh1 = findSafeDrySpot(-14600f, 8200f)
+        val sh2 = findSafeDrySpot(-10600f, 8400f)
+        val sh3 = findSafeDrySpot(-14200f, 11200f)
+        val sh4 = findSafeDrySpot(-13800f, 13400f)
+        val sh5 = findSafeDrySpot(-11800f, 14600f)
+        connectResolvedTowns(sh0, sh1, 13.0f, 14.0f)
+        connectResolvedTowns(sh1, sh2, 14.0f, 12.8f)
+        connectResolvedTowns(sh1, sh3, 14.0f, 13.2f)
+        connectResolvedTowns(sh3, sh4, 13.2f, 12.8f)
+        connectResolvedTowns(sh4, sh5, 12.8f, 12.6f)
+        sh0?.let { addAnnoSettlement(it[0], it[1], scale = 5.0f, houseCount = 12, style = RegionStyle.OASIS, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
+        sh1?.let { addAnnoSettlement(it[0], it[1], scale = 5.4f, houseCount = 14, style = RegionStyle.OASIS, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
+        sh2?.let { addAnnoSettlement(it[0], it[1], scale = 4.8f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
+        sh3?.let { addAnnoSettlement(it[0], it[1], scale = 4.8f, houseCount = 10, style = RegionStyle.OASIS, hasMarketHall = true, hasWarehouse = false, hasPasture = true, hasWheat = true, hasTower = false) }
+        sh4?.let { addAnnoSettlement(it[0], it[1], scale = 4.6f, houseCount = 10, style = RegionStyle.TROPICAL, hasMarketHall = false, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
+        sh5?.let { addAnnoSettlement(it[0], it[1], scale = 4.8f, houseCount = 11, style = RegionStyle.OASIS, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
+
+        // =========================================================================
+        // 6. VERDANTIA (SE Full-Sized 4-Winged Tropical Star — 6 Rainforest Cities)
+        // =========================================================================
+        val vd0 = findSafeDrySpot(11400f, 8400f)
+        val vd1 = findSafeDrySpot(14600f, 11000f)
+        val vd2 = findSafeDrySpot(18200f, 8600f)
+        val vd3 = findSafeDrySpot(11800f, 14200f)
+        val vd4 = findSafeDrySpot(18000f, 13800f)
+        val vd5 = findSafeDrySpot(17800f, 11200f)
+        connectResolvedTowns(vd0, vd1, 12.8f, 14.2f)
+        connectResolvedTowns(vd1, vd2, 14.2f, 12.8f)
+        connectResolvedTowns(vd1, vd3, 14.2f, 12.6f)
+        connectResolvedTowns(vd1, vd5, 14.2f, 13.0f)
+        connectResolvedTowns(vd5, vd4, 13.0f, 12.6f)
+        vd0?.let { addAnnoSettlement(it[0], it[1], scale = 4.8f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
+        vd1?.let { addAnnoSettlement(it[0], it[1], scale = 5.4f, houseCount = 14, style = RegionStyle.TROPICAL, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
+        vd2?.let { addAnnoSettlement(it[0], it[1], scale = 4.8f, houseCount = 10, style = RegionStyle.TROPICAL, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = false) }
+        vd3?.let { addAnnoSettlement(it[0], it[1], scale = 4.6f, houseCount = 10, style = RegionStyle.TROPICAL, hasMarketHall = false, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
+        vd4?.let { addAnnoSettlement(it[0], it[1], scale = 4.8f, houseCount = 10, style = RegionStyle.TROPICAL, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
+        vd5?.let { addAnnoSettlement(it[0], it[1], scale = 4.7f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
 
         // =========================================================================
         // 7. ISLANDS: PELAGIA CORAL HARBOR & IGNIS VOLCANIC FORTRESS
         // =========================================================================
-        addAnnoSettlement(7820f, 1400f, scale = 4.4f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = false, hasTower = true)
-        addAnnoSettlement(-7280f, 840f, scale = 4.2f, houseCount = 8, style = RegionStyle.VOLCANIC, hasMarketHall = false, hasWarehouse = true, hasPasture = false, hasWheat = false, hasTower = true)
+        findSafeDrySpot(11600f, 1650f)?.let {
+            addAnnoSettlement(it[0], it[1], scale = 4.4f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = false, hasTower = true)
+        }
+        findSafeDrySpot(-11150f, 750f)?.let {
+            addAnnoSettlement(it[0], it[1], scale = 4.2f, houseCount = 8, style = RegionStyle.VOLCANIC, hasMarketHall = false, hasWarehouse = true, hasPasture = false, hasWheat = false, hasTower = true)
+        }
 
         return b.build()
     }
