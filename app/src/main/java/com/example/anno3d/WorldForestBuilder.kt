@@ -19,9 +19,9 @@ import kotlin.math.sqrt
 internal class WorldForestBuilder {
 
     private class MatBucket {
-        var verts = FloatArray(1024 * VERTEX_FLOATS)
+        var verts = FloatArray(256 * VERTEX_FLOATS)
         var vertCount = 0
-        var indices = ShortArray(2048)
+        var indices = ShortArray(512)
         var idxCount = 0
 
         fun ensure(addV: Int, addI: Int) {
@@ -333,8 +333,8 @@ internal class WorldForestBuilder {
         val lr = lin(sr); val lg = lin(sg); val lb = lin(sb)
 
         // 1. Root-flared fissured bark trunk + visible primary limbs
-        addBarkTrunk(rBot = 0.36f, rTop = 0.17f, h = 2.48f, flareAmt = 0.36f, seed = fSeed, segs = if (detailed) 8 else 6, stacks = if (detailed) 3 else 2)
-        val limbN = if (detailed) 4 else 3
+        addBarkTrunk(rBot = 0.36f, rTop = 0.17f, h = 2.48f, flareAmt = 0.36f, seed = fSeed, segs = if (detailed) 8 else 5, stacks = if (detailed) 3 else 2)
+        val limbN = if (detailed) 4 else 2
         for (li in 0 until limbN) {
             val ang = (li.toFloat() / limbN) * TWO_PI + sin(fSeed + li * 2.1f) * 0.42f
             val yS = 1.52f + (li % 2) * 0.24f
@@ -345,27 +345,30 @@ internal class WorldForestBuilder {
 
         // 2. Compact shaded photographic inner foliage core
         val crS = sr * 0.80f; val cgS = sg * 0.84f; val cbS = sb * 0.78f
-        addInnerFoliageCore(0f, 2.86f, 0f, 1.12f, 0.86f, 1.12f, crS, cgS, cbS)
-        addInnerFoliageCore(-0.68f, 2.42f, 0.40f, 0.80f, 0.66f, 0.78f, crS * 0.90f, cgS * 0.92f, cbS * 0.90f)
-        addInnerFoliageCore(0.70f, 2.46f, -0.36f, 0.82f, 0.68f, 0.80f, crS * 0.98f, cgS * 0.98f, cbS * 0.96f)
         if (detailed) {
+            addInnerFoliageCore(0f, 2.86f, 0f, 1.12f, 0.86f, 1.12f, crS, cgS, cbS)
+            addInnerFoliageCore(-0.68f, 2.42f, 0.40f, 0.80f, 0.66f, 0.78f, crS * 0.90f, cgS * 0.92f, cbS * 0.90f)
+            addInnerFoliageCore(0.70f, 2.46f, -0.36f, 0.82f, 0.68f, 0.80f, crS * 0.98f, cgS * 0.98f, cbS * 0.96f)
             addInnerFoliageCore(0.36f, 2.54f, 0.66f, 0.76f, 0.64f, 0.76f, crS * 0.93f, cgS * 0.94f, cbS * 0.92f)
             addInnerFoliageCore(-0.42f, 2.50f, -0.62f, 0.78f, 0.65f, 0.76f, crS * 0.88f, cgS * 0.90f, cbS * 0.88f)
             addInnerFoliageCore(0.08f, 3.36f, -0.08f, 0.76f, 0.64f, 0.76f, crS * 1.04f, cgS * 1.04f, cbS * 1.00f)
+        } else {
+            addInnerFoliageCore(0f, 2.74f, 0f, 1.44f, 1.04f, 1.44f, crS, cgS, cbS)
         }
 
         // 3. Layered 3D alpha-cutout European Oak bough sprays bursting outward from the crown!
         val crownCy = 2.74f
-        val lowerN = if (detailed) 8 else 6
-        val midN = if (detailed) 9 else 6
-        val topN = if (detailed) 7 else 4
+        val lowerN = if (detailed) 8 else 4
+        val midN = if (detailed) 9 else 4
+        val topN = if (detailed) 7 else 2
+        val bScale = if (detailed) 1.0f else 1.18f
         for (i in 0 until lowerN) {
             val ang = (i.toFloat() / lowerN) * TWO_PI + sin(fSeed + i * 1.9f) * 0.28f
             val by = 2.06f + sin(fSeed + i * 2.7f) * 0.18f
             addLeafBoughCard(
                 cos(ang) * 0.42f, by, sin(ang) * 0.42f,
                 cos(ang), 0.14f + sin(fSeed + i * 3.1f) * 0.14f, sin(ang),
-                1.38f + (i % 3) * 0.14f, 1.18f + (i % 2) * 0.16f,
+                (1.38f + (i % 3) * 0.14f) * bScale, (1.18f + (i % 2) * 0.16f) * bScale,
                 sin(fSeed + i * 4.3f) * 0.52f, crownCy, false, seed + i,
                 lr, lg, lb, 0.56f, 0.96f
             )
@@ -376,7 +379,7 @@ internal class WorldForestBuilder {
             addLeafBoughCard(
                 cos(ang) * 0.38f, by, sin(ang) * 0.38f,
                 cos(ang), 0.38f + sin(fSeed + i * 1.7f) * 0.16f, sin(ang),
-                1.36f + ((i + 1) % 3) * 0.13f, 1.16f + (i % 2) * 0.15f,
+                (1.36f + ((i + 1) % 3) * 0.13f) * bScale, (1.16f + (i % 2) * 0.15f) * bScale,
                 cos(fSeed + i * 3.5f) * 0.58f, crownCy, false, seed + i + 1,
                 lr, lg, lb, 0.66f, 1.08f
             )
@@ -387,7 +390,7 @@ internal class WorldForestBuilder {
             addLeafBoughCard(
                 cos(ang) * 0.22f, by, sin(ang) * 0.22f,
                 cos(ang) * 0.72f, 0.78f + (i % 3) * 0.14f, sin(ang) * 0.72f,
-                1.14f + (i % 2) * 0.14f, 1.02f + (i % 2) * 0.12f,
+                (1.14f + (i % 2) * 0.14f) * bScale, (1.02f + (i % 2) * 0.12f) * bScale,
                 sin(fSeed + i * 2.9f) * 0.65f, crownCy, false, seed + i + 2,
                 lr, lg, lb, 0.76f, 1.15f
             )
@@ -403,12 +406,17 @@ internal class WorldForestBuilder {
         val fSeed = seed * 1.41f
         val lr = lin(sr); val lg = lin(sg); val lb = lin(sb)
 
-        addBarkTrunk(rBot = 0.30f, rTop = 0.08f, h = 4.05f, flareAmt = 0.28f, seed = fSeed, segs = if (detailed) 7 else 5, stacks = 2)
+        addBarkTrunk(rBot = 0.30f, rTop = 0.08f, h = 4.05f, flareAmt = 0.28f, seed = fSeed, segs = if (detailed) 7 else 5, stacks = if (detailed) 2 else 1)
         val crS = sr * 0.68f; val cgS = sg * 0.76f; val cbS = sb * 0.72f
-        addInnerFoliageCore(0f, 1.56f, 0f, 0.92f, 0.52f, 0.92f, crS * 0.86f, cgS * 0.88f, cbS * 0.88f)
-        addInnerFoliageCore(0f, 2.38f, 0f, 0.76f, 0.50f, 0.76f, crS * 0.92f, cgS * 0.94f, cbS * 0.92f)
-        addInnerFoliageCore(0f, 3.16f, 0f, 0.58f, 0.48f, 0.58f, crS * 0.98f, cgS * 1.00f, cbS * 0.98f)
-        addInnerFoliageCore(0f, 3.88f, 0f, 0.38f, 0.44f, 0.38f, crS * 1.04f, cgS * 1.06f, cbS * 1.02f)
+        if (detailed) {
+            addInnerFoliageCore(0f, 1.56f, 0f, 0.92f, 0.52f, 0.92f, crS * 0.86f, cgS * 0.88f, cbS * 0.88f)
+            addInnerFoliageCore(0f, 2.38f, 0f, 0.76f, 0.50f, 0.76f, crS * 0.92f, cgS * 0.94f, cbS * 0.92f)
+            addInnerFoliageCore(0f, 3.16f, 0f, 0.58f, 0.48f, 0.58f, crS * 0.98f, cgS * 1.00f, cbS * 0.98f)
+            addInnerFoliageCore(0f, 3.88f, 0f, 0.38f, 0.44f, 0.38f, crS * 1.04f, cgS * 1.06f, cbS * 1.02f)
+        } else {
+            addInnerFoliageCore(0f, 1.88f, 0f, 0.96f, 0.92f, 0.96f, crS * 0.88f, cgS * 0.90f, cbS * 0.88f)
+            addInnerFoliageCore(0f, 3.28f, 0f, 0.62f, 0.92f, 0.62f, crS * 0.98f, cgS * 1.00f, cbS * 0.98f)
+        }
 
         val crownCy = 2.65f
         val whorls = if (detailed) {
@@ -421,10 +429,9 @@ internal class WorldForestBuilder {
             )
         } else {
             arrayOf(
-                floatArrayOf(1.55f, 5f, 1.64f, 1.20f, -0.30f, 0.54f, 0.92f),
-                floatArrayOf(2.35f, 4f, 1.38f, 1.06f, -0.22f, 0.62f, 1.00f),
-                floatArrayOf(3.15f, 4f, 1.08f, 0.88f, -0.14f, 0.70f, 1.06f),
-                floatArrayOf(3.92f, 3f, 0.76f, 0.66f,  0.14f, 0.80f, 1.14f)
+                floatArrayOf(1.62f, 4f, 1.80f, 1.36f, -0.28f, 0.54f, 0.92f),
+                floatArrayOf(2.64f, 3f, 1.46f, 1.16f, -0.20f, 0.64f, 1.02f),
+                floatArrayOf(3.64f, 3f, 0.98f, 0.84f,  0.04f, 0.76f, 1.12f)
             )
         }
         for (wi in whorls.indices) {
@@ -443,7 +450,8 @@ internal class WorldForestBuilder {
                 )
             }
         }
-        for (ai in 0 until 2) {
+        val apexCnt = if (detailed) 2 else 1
+        for (ai in 0 until apexCnt) {
             val ang = fSeed + ai * (PI.toFloat() * 0.5f)
             addLeafBoughCard(
                 0f, 4.22f, 0f,
@@ -483,32 +491,30 @@ internal class WorldForestBuilder {
         setTreeTransform(x, y0, z, rot, scale)
         val fSeed = seed * 1.61f
         val lr = lin(sr); val lg = lin(sg); val lb = lin(sb)
-        addBarkTrunk(rBot = 0.48f, rTop = 0.22f, h = 3.35f, flareAmt = 0.48f, seed = fSeed, segs = 6, stacks = 2)
-        for (li in 0 until 3) {
-            val ang = (li.toFloat() / 3f) * TWO_PI + 0.4f
+        addBarkTrunk(rBot = 0.48f, rTop = 0.22f, h = 3.35f, flareAmt = 0.48f, seed = fSeed, segs = 5, stacks = 2)
+        for (li in 0 until 2) {
+            val ang = (li.toFloat() / 2f) * TWO_PI + 0.4f
             addBarkBranch(0f, 2.35f, 0f, cos(ang) * 1.15f, 3.15f, sin(ang) * 1.15f, 0.18f, 0.08f, segs = 4)
         }
         val crS = sr * 0.78f; val cgS = sg * 0.84f; val cbS = sb * 0.76f
-        addInnerFoliageCore(0f, 3.55f, 0f, 1.62f, 0.86f, 1.56f, crS, cgS, cbS)
-        addInnerFoliageCore(1.05f, 3.10f, 0.25f, 1.15f, 0.68f, 1.12f, crS * 0.90f, cgS * 0.92f, cbS * 0.88f)
-        addInnerFoliageCore(-0.98f, 3.22f, -0.25f, 1.12f, 0.70f, 1.10f, crS * 1.04f, cgS * 1.04f, cbS * 0.98f)
+        addInnerFoliageCore(0f, 3.45f, 0f, 2.02f, 1.02f, 1.94f, crS, cgS, cbS)
 
         val crownCy = 3.45f
-        for (i in 0 until 8) {
-            val ang = (i.toFloat() / 8f) * TWO_PI + sin(fSeed + i * 1.7f) * 0.24f
+        for (i in 0 until 5) {
+            val ang = (i.toFloat() / 5f) * TWO_PI + sin(fSeed + i * 1.7f) * 0.24f
             addLeafBoughCard(
                 cos(ang) * 0.58f, 2.95f + (i % 2) * 0.22f, sin(ang) * 0.58f,
                 cos(ang), 0.18f, sin(ang),
-                1.86f, 1.54f, sin(fSeed + i * 3.2f) * 0.42f, crownCy, false, seed + i,
+                2.15f, 1.82f, sin(fSeed + i * 3.2f) * 0.42f, crownCy, false, seed + i,
                 lr, lg, lb, 0.56f, 1.02f
             )
         }
-        for (i in 0 until 7) {
-            val ang = ((i + 0.5f) / 7f) * TWO_PI + cos(fSeed + i * 2.1f) * 0.26f
+        for (i in 0 until 4) {
+            val ang = ((i + 0.5f) / 4f) * TWO_PI + cos(fSeed + i * 2.1f) * 0.26f
             addLeafBoughCard(
                 cos(ang) * 0.36f, 3.62f + (i % 2) * 0.18f, sin(ang) * 0.36f,
                 cos(ang) * 0.84f, 0.52f, sin(ang) * 0.84f,
-                1.62f, 1.38f, cos(fSeed + i * 2.8f) * 0.50f, crownCy, false, seed + i + 1,
+                1.88f, 1.62f, cos(fSeed + i * 2.8f) * 0.50f, crownCy, false, seed + i + 1,
                 lr, lg, lb, 0.70f, 1.14f
             )
         }
@@ -521,58 +527,57 @@ internal class WorldForestBuilder {
         val sr = 1.08f; val sg = 1.00f; val sb = 0.66f
         val lr = lin(sr); val lg = lin(sg); val lb = lin(sb)
 
-        addBarkTrunk(rBot = 0.32f, rTop = 0.15f, h = 2.45f, flareAmt = 0.30f, seed = fSeed, segs = 6, stacks = 2)
-        for (li in 0 until 4) {
-            val ang = (li.toFloat() / 4f) * TWO_PI + 0.35f
+        addBarkTrunk(rBot = 0.32f, rTop = 0.15f, h = 2.45f, flareAmt = 0.30f, seed = fSeed, segs = 5, stacks = 1)
+        for (li in 0 until 3) {
+            val ang = (li.toFloat() / 3f) * TWO_PI + 0.35f
             addBarkBranch(0f, 1.88f, 0f, cos(ang) * 1.38f, 3.16f, sin(ang) * 1.38f, 0.13f, 0.055f, segs = 4)
         }
-        addInnerFoliageCore(0f, 3.32f, 0f, 1.88f, 0.38f, 1.76f, sr * 0.78f, sg * 0.82f, sb * 0.74f)
+        addInnerFoliageCore(0f, 3.32f, 0f, 1.94f, 0.42f, 1.82f, sr * 0.78f, sg * 0.82f, sb * 0.74f)
         val crownCy = 3.28f
-        for (i in 0 until 9) {
-            val ang = (i.toFloat() / 9f) * TWO_PI + sin(fSeed + i * 1.5f) * 0.22f
+        for (i in 0 until 6) {
+            val ang = (i.toFloat() / 6f) * TWO_PI + sin(fSeed + i * 1.5f) * 0.22f
             addLeafBoughCard(
                 cos(ang) * 0.62f, 3.16f + (i % 2) * 0.14f, sin(ang) * 0.62f,
                 cos(ang), 0.06f, sin(ang),
-                1.92f, 1.48f, sin(fSeed + i * 2.4f) * 0.24f, crownCy, false, seed + i,
+                2.12f, 1.72f, sin(fSeed + i * 2.4f) * 0.24f, crownCy, false, seed + i,
                 lr, lg, lb, 0.60f, 1.06f, cupDepth = 0.10f
             )
         }
-        for (i in 0 until 4) {
-            val ang = (i.toFloat() / 4f) * TWO_PI + 0.6f
+        for (i in 0 until 2) {
+            val ang = (i.toFloat() / 2f) * TWO_PI + 0.6f
             addLeafBoughCard(
                 cos(ang) * 0.28f, 3.44f, sin(ang) * 0.28f,
                 cos(ang) * 0.92f, 0.28f, sin(ang) * 0.92f,
-                1.36f, 1.18f, 0.18f, crownCy, false, seed + i + 2,
+                1.52f, 1.36f, 0.18f, crownCy, false, seed + i + 2,
                 lr, lg, lb, 0.74f, 1.14f, cupDepth = 0.10f
             )
         }
     }
 
-    /** Photorealistic Desert Oasis Date Palm (curved bark stem + 10 arching feathery frond sprays!) */
+    /** Photorealistic Desert Oasis Date Palm (curved bark stem + arching feathery frond sprays!) */
     fun addOasisPalm(x: Float, y0: Float, z: Float, scale: Float, rot: Float, seed: Int) {
         setTreeTransform(x, y0, z, rot, scale)
         val leanX = 0.58f
-        addBarkBranch(0f, -0.45f, 0f, leanX * 0.45f, 1.85f, 0f, 0.28f, 0.19f, segs = 6)
-        addBarkBranch(leanX * 0.45f, 1.80f, 0f, leanX, 3.88f, 0f, 0.19f, 0.13f, segs = 6)
+        addBarkBranch(0f, -0.45f, 0f, leanX * 0.45f, 1.85f, 0f, 0.28f, 0.19f, segs = 5)
+        addBarkBranch(leanX * 0.45f, 1.80f, 0f, leanX, 3.88f, 0f, 0.19f, 0.13f, segs = 5)
 
         val lr = lin(0.96f); val lg = lin(1.12f); val lb = lin(0.76f)
         val crownCy = 3.88f
-        // Lower arching palm fronds + upper crown fronds using feathery conifer/frond atlas row
-        for (f in 0 until 7) {
-            val ang = (f.toFloat() / 7f) * TWO_PI + (seed % 5) * 0.18f
+        for (f in 0 until 5) {
+            val ang = (f.toFloat() / 5f) * TWO_PI + (seed % 5) * 0.18f
             addLeafBoughCard(
                 leanX + cos(ang) * 0.10f, 3.84f, sin(ang) * 0.10f,
                 cos(ang), 0.12f, sin(ang),
-                1.95f, 0.96f, 0f, crownCy, true, seed + f,
+                2.08f, 1.12f, 0f, crownCy, true, seed + f,
                 lr, lg, lb, 0.68f, 1.06f, cupDepth = 0.16f, droopMul = 0.34f
             )
         }
-        for (f in 0 until 4) {
-            val ang = ((f + 0.5f) / 4f) * TWO_PI + (seed % 3) * 0.25f
+        for (f in 0 until 3) {
+            val ang = ((f + 0.5f) / 3f) * TWO_PI + (seed % 3) * 0.25f
             addLeafBoughCard(
                 leanX + cos(ang) * 0.06f, 3.92f, sin(ang) * 0.06f,
                 cos(ang) * 0.76f, 0.64f, sin(ang) * 0.76f,
-                1.48f, 0.82f, 0f, crownCy, true, seed + f + 1,
+                1.56f, 0.94f, 0f, crownCy, true, seed + f + 1,
                 lr, lg, lb, 0.78f, 1.14f, cupDepth = 0.14f, droopMul = 0.22f
             )
         }

@@ -48,9 +48,21 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private val weatherRenderer = WeatherPrecipitationRenderer()
 
     @Volatile private var pendingVillage: PreparedVillage? = null
-    @Volatile private var pendingWorld: WorldExpansionData? = null
+    @Volatile private var pendingCoreWorld: WorldCoreData? = null
+    @Volatile private var pendingStage1Batch: WorldDetailBatch? = null
+    @Volatile private var pendingDetailBatch: WorldDetailBatch? = null
+    @Volatile private var pendingWorldPbr: WorldPbrBitmaps? = null
     @Volatile private var isBuildingVillage = false
-    @Volatile private var isBuildingWorld = false
+    @Volatile private var surfaceGen = 0
+    @Volatile private var prebuildingGen = -1
+    @Volatile private var pbrBuildingGen = -1
+    @Volatile private var worldStageBuildingGen = -1
+    private var stage2RequestedGen = -1
+    @Volatile private var worldPbrFailed = false
+    private var worldStageUploaded = 0
+    private var worldStageUploadingIndex = -1
+    private var worldPbrUploading = false
+    @Volatile private var worldStageFailMask = 0
     private var stagingVillage: PreparedVillage? = null
     private var stagingMatIdx = 0
     private var stagingMaxAniso = 1f
@@ -59,6 +71,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private var villageUploaded = false
     private var expansionUploaded = false
     private var firstFramePresented = false
+    private var skyShadersReady = false
     private var villageShadersReady = false
     private var expansionShadersReady = false
 
@@ -223,6 +236,63 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private var chickenShadowVbo = 0
     private var chickenMeshesUploaded = false
 
+    // Real-time 60fps GPU-skinned Sword-Only Royal Infantrymen training inside the Anno Infantry Barracks
+    private var infantryBodyVbo = 0
+    private var infantryBodyVertCount = 0
+    private var infantryCoatVbo = 0
+    private var infantryCoatVertCount = 0
+    private var infantryMetalVbo = 0
+    private var infantryMetalVertCount = 0
+    private var infantryUploaded = false
+    private var barracksInfantry: List<BarracksInfantryActor> = emptyList()
+
+    // Real-time 60fps GPU-skinned Archers (with flying arrows), Spearmen & Mounted Cavalry
+    private var archerBodyVbo = 0; private var archerBodyCount = 0
+    private var archerCoatVbo = 0; private var archerCoatCount = 0
+    private var archerMetalVbo = 0; private var archerMetalCount = 0
+    private var archerArrowVbo = 0; private var archerArrowCount = 0
+    private var spearBodyVbo = 0; private var spearBodyCount = 0
+    private var spearCoatVbo = 0; private var spearCoatCount = 0
+    private var spearMetalVbo = 0; private var spearMetalCount = 0
+    private var cavHorseVbo = 0; private var cavHorseCount = 0
+    private var cavDetailVbo = 0; private var cavDetailCount = 0
+    private var cavCoatVbo = 0; private var cavCoatCount = 0
+    private var cavMetalVbo = 0; private var cavMetalCount = 0
+    private var stableHorseCoatVbo = 0; private var stableHorseCoatCount = 0
+    private var stableHorseDetailVbo = 0; private var stableHorseDetailCount = 0
+    private var stableHorseGlintVbo = 0; private var stableHorseGlintCount = 0
+    private var trebuchetWoodVbo = 0; private var trebuchetWoodCount = 0
+    private var trebuchetMetalVbo = 0; private var trebuchetMetalCount = 0
+    private var trebuchetBoulderVbo = 0; private var trebuchetBoulderCount = 0
+    private var siegeEngBodyVbo = 0; private var siegeEngBodyCount = 0
+    private var siegeEngCoatVbo = 0; private var siegeEngCoatCount = 0
+    private var siegeEngMetalVbo = 0; private var siegeEngMetalCount = 0
+    private var marketCitBodyVbo = 0; private var marketCitBodyCount = 0
+    private var marketCitCoatVbo = 0; private var marketCitCoatCount = 0
+    private var marketCitMetalVbo = 0; private var marketCitMetalCount = 0
+    private var smelterWorkBodyVbo = 0; private var smelterWorkBodyCount = 0
+    private var smelterWorkCoatVbo = 0; private var smelterWorkCoatCount = 0
+    private var smelterWorkMetalVbo = 0; private var smelterWorkMetalCount = 0
+    private var orchardPickBodyVbo = 0; private var orchardPickBodyCount = 0
+    private var orchardPickCoatVbo = 0; private var orchardPickCoatCount = 0
+    private var orchardPickMetalVbo = 0; private var orchardPickMetalCount = 0
+    private var sawmillWheelWoodVbo = 0; private var sawmillWheelWoodCount = 0
+    private var sawmillWheelMetalVbo = 0; private var sawmillWheelMetalCount = 0
+    private var sawmillWorkBodyVbo = 0; private var sawmillWorkBodyCount = 0
+    private var sawmillWorkCoatVbo = 0; private var sawmillWorkCoatCount = 0
+    private var sawmillWorkMetalVbo = 0; private var sawmillWorkMetalCount = 0
+    private var militaryUnitsUploaded = false
+    private var archeryActors: List<ArcheryActor> = emptyList()
+    private var spearmanActors: List<SpearmanActor> = emptyList()
+    private var cavalryActors: List<CavalryActor> = emptyList()
+    private var stableHorseActors: List<StableHorseActor> = emptyList()
+    private var trebuchetActors: List<TrebuchetActor> = emptyList()
+    private var siegeEngineerActors: List<SiegeEngineerActor> = emptyList()
+    private var marketCitizenActors: List<MarketCitizenActor> = emptyList()
+    private var smelterWorkerActors: List<SmelterWorkerActor> = emptyList()
+    private var orchardPickerActors: List<OrchardPickerActor> = emptyList()
+    private var sawmillWorkerActors: List<SawmillWorkerActor> = emptyList()
+
     // Dynamic living village actors & zero-allocation organic locomotion simulators
     private var sheepActors: List<SheepActor> = emptyList()
     private var villagerActors: List<VillagerActor> = emptyList()
@@ -250,10 +320,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private var smoothedDt = 1f / 60f
     private var simTime = 0f
 
-    init {
-        // Kick off or attach to the parallel village + world prewarm immediately upon renderer creation
-        prewarm(appContext)
-    }
+    // Defer background asset building until AFTER Frame #1 presents so SurfaceSyncGroup resolves in <50ms.
 
     private fun startAsyncBuild() {
         if (pendingVillage == null && stagingVillage == null && !villageUploaded) {
@@ -268,16 +335,134 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         }
     }
 
-    private fun startWorldExpansionBuild() {
-        if (pendingWorld == null && !expansionUploaded) {
-            val pre = claimPrewarmedWorld()
-            if (pre != null) {
-                pendingWorld = pre
-                return
+    /**
+     * Builds surrounding 5-continent terrain/ocean/atlas geometry (Stage 0) and borderland woods/farms/24 towns
+     * (Stage 1) IN PARALLEL with the locked central village build so both are ready at the same speed.
+     * Deliberately skips allocating the 24 World PBR bitmaps until village bitmaps finish uploading & recycling.
+     */
+    private fun startConcurrentWorldPrebuild() {
+        val gen = surfaceGen
+        if (prebuildingGen == gen) return
+        if (worldStageUploaded >= 2 || (pendingCoreWorld != null && pendingStage1Batch != null)) return
+        prebuildingGen = gen
+        Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 2)
+            try {
+                if (worldStageUploaded == 0 && pendingCoreWorld == null && (worldStageFailMask and 1) == 0) {
+                    try {
+                        val core = WorldExpansionRenderer.buildCoreGeometryOnly()
+                        if (gen == surfaceGen) {
+                            pendingCoreWorld = core
+                        } else {
+                            if (!core.bathyBitmap.isRecycled) core.bathyBitmap.recycle()
+                        }
+                    } catch (t: Throwable) {
+                        android.util.Log.e("AnnoGlRenderer", "Concurrent world Stage 0 geometry build failed", t)
+                        if (gen == surfaceGen) {
+                            worldStageFailMask = worldStageFailMask or 1
+                        }
+                    }
+                }
+                if (gen == surfaceGen && worldStageUploaded <= 1 && pendingStage1Batch == null &&
+                    (worldStageFailMask and (1 shl 1)) == 0
+                ) {
+                    try {
+                        val stage1 = WorldExpansionRenderer.buildPropsAndSettlementsBatch()
+                        if (gen == surfaceGen) {
+                            pendingStage1Batch = stage1
+                        }
+                    } catch (t: Throwable) {
+                        android.util.Log.e("AnnoGlRenderer", "Concurrent world Stage 1 borderlands build failed", t)
+                        if (gen == surfaceGen) {
+                            worldStageFailMask = worldStageFailMask or (1 shl 1)
+                        }
+                    }
+                }
+            } finally {
+                if (prebuildingGen == gen) {
+                    prebuildingGen = -1
+                }
             }
-            if (!isBuildingWorld) {
-                prewarmWorld(appContext)
+        }, "WorldConcurrentPrebuild").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    /**
+     * Generates the 24 World PBR bitmaps immediately after the village's 64 bitmaps are uploaded & recycled.
+     * Reuses the cached meadow PBR pair from AnnoVillageTextures so generation takes only ~0.35s.
+     */
+    private fun startWorldPbrBuild() {
+        val gen = surfaceGen
+        if (pbrBuildingGen == gen || worldExpansion.hasPbrTextures || pendingWorldPbr != null || worldPbrFailed) return
+        pbrBuildingGen = gen
+        val res = appContext.resources
+        Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 2)
+            try {
+                val bmps = WorldPbrTextures.generateBitmaps(res)
+                if (gen == surfaceGen) {
+                    pendingWorldPbr = bmps
+                } else {
+                    WorldPbrTextures.beginUpload(bmps).recycleRemaining()
+                }
+            } catch (t: Throwable) {
+                android.util.Log.e("AnnoGlRenderer", "World PBR bitmap build failed", t)
+                if (gen == surfaceGen) {
+                    worldPbrFailed = true
+                }
+            } finally {
+                if (pbrBuildingGen == gen) {
+                    pbrBuildingGen = -1
+                }
             }
+        }, "WorldPbrBuilder").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun startNextWorldStage(stage: Int) {
+        val gen = surfaceGen
+        if (stage !in 1..3) return
+        if ((worldStageFailMask and (1 shl stage)) != 0) {
+            worldStageUploaded = max(worldStageUploaded, stage + 1)
+            return
+        }
+        if (worldStageBuildingGen == gen) return
+        if (stage == 1 && pendingStage1Batch != null) return
+        if (stage >= 2 && pendingDetailBatch != null) return
+        worldStageBuildingGen = gen
+        Thread({
+            // Keep in foreground cgroup (nice +2) so Android never throttles world loading to 5% CPU
+            Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 2)
+            try {
+                val batch = when (stage) {
+                    1 -> WorldExpansionRenderer.buildPropsAndSettlementsBatch()
+                    2 -> WorldExpansionRenderer.buildAureliaZonesBatch()
+                    else -> WorldExpansionRenderer.buildOuterZonesBatch()
+                }
+                if (gen == surfaceGen) {
+                    if (stage == 1) {
+                        pendingStage1Batch = batch
+                    } else {
+                        pendingDetailBatch = batch
+                    }
+                }
+            } catch (t: Throwable) {
+                android.util.Log.e("AnnoGlRenderer", "World stage $stage build failed", t)
+                if (gen == surfaceGen) {
+                    worldStageFailMask = worldStageFailMask or (1 shl stage)
+                }
+            } finally {
+                if (worldStageBuildingGen == gen) {
+                    worldStageBuildingGen = -1
+                }
+            }
+        }, "WorldStage${stage}Builder").apply {
+            isDaemon = true
+            start()
         }
     }
 
@@ -457,24 +642,15 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         get() = weatherSim.autoCycle
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES20.glClearColor(0.79f, 0.83f, 0.86f, 1f)
+        GLES20.glClearColor(0.58f, 0.74f, 0.87f, 1f)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glCullFace(GLES20.GL_BACK)
         GLES20.glFrontFace(GLES20.GL_CCW)
 
-        // Compile only the lightweight sky shader first so Frame #1 swaps in <30ms
-        // and satisfies Android's 1000ms SurfaceSyncGroup transaction window cleanly.
-        skyProgram = linkProgram(SKY_VS, SKY_FS)
-        aSkyPos = GLES20.glGetAttribLocation(skyProgram, "aPos2")
-        uSkyForward = GLES20.glGetUniformLocation(skyProgram, "uCamForward")
-        uSkyRight = GLES20.glGetUniformLocation(skyProgram, "uCamRight")
-        uSkyUp = GLES20.glGetUniformLocation(skyProgram, "uCamUp")
-        uSkyAspect = GLES20.glGetUniformLocation(skyProgram, "uAspect")
-        uSkyTanHalfFov = GLES20.glGetUniformLocation(skyProgram, "uTanHalfFov")
-        uSkyTime = GLES20.glGetUniformLocation(skyProgram, "uSkyTime")
-        uSkyWeatherA = GLES20.glGetUniformLocation(skyProgram, "uWeatherA")
-        uSkyWeatherB = GLES20.glGetUniformLocation(skyProgram, "uWeatherB")
-        skyQuadVbo = uploadFloatBuffer(floatArrayOf(-1f, -1f, 1f, -1f, 1f, 1f, -1f, -1f, 1f, 1f, -1f, 1f))
+        // Defer ALL shader compilation (even sky) until after Frame #1 swaps so SurfaceSyncGroup
+        // receives a valid rendered buffer in <10ms on both hardware GPUs and software emulators.
+        skyProgram = 0
+        skyQuadVbo = 0
         weatherRenderer.onSurfaceCreated()
 
         mainProgram = 0
@@ -529,17 +705,93 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         chickenDetailVertCounts = IntArray(0)
         chickenShadowVbo = 0
         chickenMeshesUploaded = false
+        infantryBodyVbo = 0
+        infantryBodyVertCount = 0
+        infantryCoatVbo = 0
+        infantryCoatVertCount = 0
+        infantryMetalVbo = 0
+        infantryMetalVertCount = 0
+        infantryUploaded = false
+        archerBodyVbo = 0; archerBodyCount = 0
+        archerCoatVbo = 0; archerCoatCount = 0
+        archerMetalVbo = 0; archerMetalCount = 0
+        archerArrowVbo = 0; archerArrowCount = 0
+        spearBodyVbo = 0; spearBodyCount = 0
+        spearCoatVbo = 0; spearCoatCount = 0
+        spearMetalVbo = 0; spearMetalCount = 0
+        cavHorseVbo = 0; cavHorseCount = 0
+        cavDetailVbo = 0; cavDetailCount = 0
+        cavCoatVbo = 0; cavCoatCount = 0
+        cavMetalVbo = 0; cavMetalCount = 0
+        stableHorseCoatVbo = 0; stableHorseCoatCount = 0
+        stableHorseDetailVbo = 0; stableHorseDetailCount = 0
+        stableHorseGlintVbo = 0; stableHorseGlintCount = 0
+        trebuchetWoodVbo = 0; trebuchetWoodCount = 0
+        trebuchetMetalVbo = 0; trebuchetMetalCount = 0
+        trebuchetBoulderVbo = 0; trebuchetBoulderCount = 0
+        siegeEngBodyVbo = 0; siegeEngBodyCount = 0
+        siegeEngCoatVbo = 0; siegeEngCoatCount = 0
+        siegeEngMetalVbo = 0; siegeEngMetalCount = 0
+        marketCitBodyVbo = 0; marketCitBodyCount = 0
+        marketCitCoatVbo = 0; marketCitCoatCount = 0
+        marketCitMetalVbo = 0; marketCitMetalCount = 0
+        smelterWorkBodyVbo = 0; smelterWorkBodyCount = 0
+        smelterWorkCoatVbo = 0; smelterWorkCoatCount = 0
+        smelterWorkMetalVbo = 0; smelterWorkMetalCount = 0
+        orchardPickBodyVbo = 0; orchardPickBodyCount = 0
+        orchardPickCoatVbo = 0; orchardPickCoatCount = 0
+        orchardPickMetalVbo = 0; orchardPickMetalCount = 0
+        sawmillWheelWoodVbo = 0; sawmillWheelWoodCount = 0
+        sawmillWheelMetalVbo = 0; sawmillWheelMetalCount = 0
+        sawmillWorkBodyVbo = 0; sawmillWorkBodyCount = 0
+        sawmillWorkCoatVbo = 0; sawmillWorkCoatCount = 0
+        sawmillWorkMetalVbo = 0; sawmillWorkMetalCount = 0
+        militaryUnitsUploaded = false
+        surfaceGen++
         firstFramePresented = false
+        skyShadersReady = false
         villageShadersReady = false
         expansionShadersReady = false
         villageUploaded = false
         expansionUploaded = false
         shadowRendered = false
+        worldStageUploaded = 0
+        worldStageUploadingIndex = -1
+        worldPbrUploading = false
+        worldPbrFailed = false
+        worldStageFailMask = 0
+        pendingCoreWorld?.let { core ->
+            if (!core.bathyBitmap.isRecycled) core.bathyBitmap.recycle()
+            core.pbrBitmaps?.let { WorldPbrTextures.beginUpload(it).recycleRemaining() }
+        }
+        pendingWorldPbr?.let { pbr ->
+            WorldPbrTextures.beginUpload(pbr).recycleRemaining()
+        }
+        pendingCoreWorld = null
+        pendingStage1Batch = null
+        pendingDetailBatch = null
+        pendingWorldPbr = null
+        worldExpansion.cancelUpload()
 
         startTimeNs = System.nanoTime()
         lastFrameNs = startTimeNs
         smoothedDt = 1f / 60f
         simTime = 0f
+    }
+
+    private fun initSkyShader() {
+        skyProgram = linkProgram(SKY_VS, SKY_FS)
+        aSkyPos = GLES20.glGetAttribLocation(skyProgram, "aPos2")
+        uSkyForward = GLES20.glGetUniformLocation(skyProgram, "uCamForward")
+        uSkyRight = GLES20.glGetUniformLocation(skyProgram, "uCamRight")
+        uSkyUp = GLES20.glGetUniformLocation(skyProgram, "uCamUp")
+        uSkyAspect = GLES20.glGetUniformLocation(skyProgram, "uAspect")
+        uSkyTanHalfFov = GLES20.glGetUniformLocation(skyProgram, "uTanHalfFov")
+        uSkyTime = GLES20.glGetUniformLocation(skyProgram, "uSkyTime")
+        uSkyWeatherA = GLES20.glGetUniformLocation(skyProgram, "uWeatherA")
+        uSkyWeatherB = GLES20.glGetUniformLocation(skyProgram, "uWeatherB")
+        skyQuadVbo = uploadFloatBuffer(floatArrayOf(-1f, -1f, 1f, -1f, 1f, 1f, -1f, -1f, 1f, 1f, -1f, 1f))
+        skyShadersReady = true
     }
 
     private fun initVillageShaders() {
@@ -745,6 +997,12 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 smokePuffs.add(SmokePuff(origin, (k / 3f + idx * 0.17f) % 1f, 0.16f + (idx % 4) * 0.025f))
             }
         }
+        // Billowing volumetric foundry smoke plumes rising from the Smelter's twin towering smokestacks & blast furnace!
+        WorldSmelterBuilder.buildSmelterSmokeOrigins().forEachIndexed { idx, origin ->
+            for (k in 0 until 4) {
+                smokePuffs.add(SmokePuff(origin, (k / 4f + idx * 0.21f) % 1f, 0.14f + idx * 0.015f))
+            }
+        }
 
         uploadScratch = null
         stagingVillage = null
@@ -853,35 +1111,66 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         Matrix.setLookAtM(viewMat, 0, camX, camY, camZ, targetX, targetY, targetZ, 0f, 1f, 0f)
         Matrix.multiplyMM(vpMat, 0, projMat, 0, viewMat, 0)
 
-        // Present Frame #1 immediately with only the sky dome so SurfaceSyncGroup completes in <30ms,
-        // while prewarmed village + world builders are already running at full multi-core speed.
+        // Present Frame #1 immediately with a fast sky-blue clear (<2ms) so Android's 1000ms
+        // SurfaceSyncGroup transaction completes instantly before any shader compilation or background threads start.
         if (!firstFramePresented) {
             firstFramePresented = true
-            startAsyncBuild()
-            startWorldExpansionBuild()
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
             GLES20.glViewport(0, 0, viewWidth, viewHeight)
-            GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
-            renderSkyDome(camX, camY, camZ, depthTest = false, elapsed = elapsed, weather = weather)
-            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
             return
         }
 
-        // Claim any prewarmed builds that finished on background threads
+        // Claim any prewarmed village build that finished on background threads
         if (!villageUploaded && stagingVillage == null && pendingVillage == null) {
             claimPrewarmedVillage()?.let { pendingVillage = it }
         }
-        if (!expansionUploaded && pendingWorld == null) {
-            claimPrewarmedWorld()?.let { pendingWorld = it }
+        val villageFullyReady = villageUploaded && (shadowFbo == 0 || shadowRendered)
+
+        // Start World PBR texture generation immediately once village's 64 bitmaps are uploaded & recycled
+        // so village and world bitmaps NEVER overlap in RAM while finishing in ~0.35s.
+        if (villageUploaded && !worldExpansion.hasPbrTextures && pendingWorldPbr == null && !worldPbrFailed) {
+            startWorldPbrBuild()
         }
 
-        // Compile all shaders together on Frame #2, then upload village + shadow pass and world immediately as ready
-        if (!villageShadersReady || !expansionShadersReady) {
-            if (!villageShadersReady) initVillageShaders()
-            if (!expansionShadersReady) {
-                worldExpansion.onSurfaceCreated()
-                expansionShadersReady = true
-            }
+        // Advance past any permanently failed detail stages (1..3) so synchronized reveal can never deadlock.
+        if (worldStageUploaded == 1 && (worldStageFailMask and (1 shl 1)) != 0) {
+            worldStageUploaded = 2
+        }
+        if (worldStageUploaded == 2 && (worldStageFailMask and (1 shl 2)) != 0) {
+            worldStageUploaded = 3
+        }
+        if (worldStageUploaded == 3 && (worldStageFailMask and (1 shl 3)) != 0) {
+            worldStageUploaded = 4
+        }
+
+        // Pre-start Stage 2 (Aurelia mainland zones, 4 cardinal rivers, 6 lakes & landmarks) ONCE as soon as
+        // Stage 0 Core geometry has been uploaded & freed onto GPU so it finishes alongside World PBR.
+        if (villageFullyReady && worldStageUploaded in 1..2 && stage2RequestedGen != surfaceGen &&
+            pendingDetailBatch == null && worldStageBuildingGen != surfaceGen && (worldStageFailMask and (1 shl 2)) == 0
+        ) {
+            stage2RequestedGen = surfaceGen
+            startNextWorldStage(2)
+        }
+
+        val initialStage1Done = worldStageUploaded >= 2 || (worldStageFailMask and (1 shl 1)) != 0
+        val initialStage2Done = worldStageUploaded >= 3 || (worldStageFailMask and (1 shl 2)) != 0
+        val worldFatalFail = (worldStageFailMask and 1) != 0 || worldPbrFailed
+        val initialRevealReady = villageFullyReady && ((expansionUploaded && initialStage1Done && initialStage2Done) || worldFatalFail)
+        val uploadBudgetMs = if (initialRevealReady) 14L else 24L
+
+        // Stagger shader compilation (1 group per frame) to avoid GL thread stalls, kick off BOTH the locked
+        // central village AND surrounding 5-continent terrain/borderlands concurrently on Frame #2, then reveal
+        // the central village and surrounding map together on the exact same frame.
+        if (!skyShadersReady) {
+            initSkyShader()
+            startAsyncBuild()
+            startConcurrentWorldPrebuild()
+        } else if (!villageShadersReady) {
+            initVillageShaders()
+        } else if (!expansionShadersReady) {
+            worldExpansion.onSurfaceCreated()
+            expansionShadersReady = true
         } else if (!villageUploaded && (stagingVillage != null || pendingVillage != null)) {
             if (stagingVillage == null) {
                 stagingVillage = pendingVillage
@@ -889,27 +1178,103 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 stagingMatIdx = 0
             }
             stepUploadPreparedVillage()
-            if (villageUploaded && !shadowRendered && shadowFbo != 0) {
-                renderShadowPass()
-                shadowRendered = true
+            if (villageUploaded) {
+                startWorldPbrBuild()
+                if (!shadowRendered && shadowFbo != 0) {
+                    renderShadowPass()
+                    shadowRendered = true
+                }
             }
         } else if (villageUploaded && !shadowRendered && shadowFbo != 0) {
             renderShadowPass()
             shadowRendered = true
-        } else if (!expansionUploaded && pendingWorld != null) {
-            val readyWorld = pendingWorld
-            if (readyWorld != null) {
-                pendingWorld = null
-                worldExpansion.upload(readyWorld)
-                uploadLivingPigMeshes(readyWorld.pigUnitMeshes)
-                uploadLivingCowMeshes(readyWorld.cowUnitMeshes)
-                uploadWindpumpMesh(readyWorld.windpumpUnitMesh)
-                uploadLivingChickenMeshes(readyWorld.chickenUnitMeshes)
-                expansionUploaded = true
+        } else if (villageFullyReady && worldExpansion.isUploading) {
+            if (worldExpansion.stepUpload(budgetMs = uploadBudgetMs)) {
+                if (worldPbrUploading) {
+                    worldPbrUploading = false
+                } else {
+                    val finishedStage = worldStageUploadingIndex
+                    worldStageUploadingIndex = -1
+                    if (finishedStage >= 0) {
+                        worldStageUploaded = max(worldStageUploaded, finishedStage + 1)
+                    }
+                }
+                if (worldStageUploaded >= 1 && worldExpansion.hasPbrTextures) {
+                    expansionUploaded = true
+                }
             }
-        } else if (!expansionUploaded && !prewarmWorldBuilding) {
-            startWorldExpansionBuild()
+        } else if (villageFullyReady && pendingWorldPbr != null) {
+            val pbr = pendingWorldPbr
+            if (pbr != null) {
+                pendingWorldPbr = null
+                worldExpansion.beginPbrUpload(pbr)
+                worldPbrUploading = true
+                if (worldExpansion.stepUpload(budgetMs = uploadBudgetMs)) {
+                    worldPbrUploading = false
+                    if (worldStageUploaded >= 1 && worldExpansion.hasPbrTextures) {
+                        expansionUploaded = true
+                    }
+                }
+            }
+        } else if (villageFullyReady && worldStageUploaded == 0 && pendingCoreWorld != null) {
+            val core = pendingCoreWorld
+            if (core != null) {
+                pendingCoreWorld = null
+                uploadLivingPigMeshes(core.pigUnitMeshes)
+                uploadLivingCowMeshes(core.cowUnitMeshes)
+                uploadWindpumpMesh(core.windpumpUnitMesh)
+                uploadLivingChickenMeshes(core.chickenUnitMeshes)
+                uploadInfantryMesh(core.infantryUnitMesh)
+                uploadMilitaryUnitMeshes(core.militaryUnitMeshes)
+                worldExpansion.beginCoreUpload(core)
+                worldStageUploadingIndex = 0
+                if (worldExpansion.stepUpload(budgetMs = uploadBudgetMs)) {
+                    worldStageUploadingIndex = -1
+                    worldStageUploaded = 1
+                    if (worldExpansion.hasPbrTextures) {
+                        expansionUploaded = true
+                    }
+                }
+            }
+        } else if (villageFullyReady && worldStageUploaded == 1 && pendingStage1Batch != null) {
+            val batch = pendingStage1Batch
+            if (batch != null) {
+                pendingStage1Batch = null
+                worldExpansion.beginDetailUpload(batch)
+                worldStageUploadingIndex = 1
+                if (worldExpansion.stepUpload(budgetMs = uploadBudgetMs)) {
+                    worldStageUploadingIndex = -1
+                    worldStageUploaded = 2
+                }
+            }
+        } else if (villageFullyReady && worldStageUploaded in 2..3 && pendingDetailBatch != null) {
+            val batch = pendingDetailBatch
+            if (batch != null) {
+                pendingDetailBatch = null
+                worldExpansion.beginDetailUpload(batch)
+                worldStageUploadingIndex = worldStageUploaded
+                if (worldExpansion.stepUpload(budgetMs = uploadBudgetMs)) {
+                    worldStageUploadingIndex = -1
+                    worldStageUploaded++
+                }
+            }
+        } else if (villageFullyReady && worldStageUploaded == 0 && prebuildingGen != surfaceGen && (worldStageFailMask and 1) == 0) {
+            startConcurrentWorldPrebuild()
+        } else if (villageFullyReady && worldStageUploaded == 1 && prebuildingGen != surfaceGen && worldStageBuildingGen != surfaceGen) {
+            startNextWorldStage(1)
+        } else if (villageFullyReady && worldStageUploaded in 2..3 && worldStageBuildingGen != surfaceGen) {
+            startNextWorldStage(worldStageUploaded)
         }
+
+        // Synchronized reveal gate: reveal the locked central village AND the surrounding map
+        // (5-continent terrain, ocean, PBR textures, borderland woods/farms/24 towns, Aurelia zones/rivers)
+        // together on the exact same frame so neither lags behind the other!
+        val villageReady = villageUploaded && (shadowFbo == 0 || shadowRendered)
+        val stage1Ready = worldStageUploaded >= 2 || (worldStageFailMask and (1 shl 1)) != 0
+        val stage2Ready = worldStageUploaded >= 3 || (worldStageFailMask and (1 shl 2)) != 0
+        val worldInitialReady = expansionUploaded && stage1Ready && stage2Ready
+        val syncSceneReady = villageReady && (worldInitialReady || worldFatalFail)
+        val nearVillage = syncSceneReady && distance < 460f && abs(targetX) < 520f && abs(targetZ) < 520f
 
         // Extract 6-plane view frustum ONCE per frame for terrain, props, settlements, village & actors
         worldExpansion.updateFrustum(vpMat)
@@ -919,14 +1284,11 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
 
         // 0. 10,000x Expanded Multi-Continent Opaque PBR Terrain, Landforms & Tree Shadows
-        if (expansionUploaded) {
+        if (syncSceneReady && expansionUploaded) {
             worldExpansion.drawOpaqueAndShadows(vpMat, camX, camY, camZ, elapsed, weather)
         }
 
-        val villageReady = villageUploaded && (shadowFbo == 0 || shadowRendered)
-        val nearVillage = villageReady && distance < 460f && abs(targetX) < 520f && abs(targetZ) < 520f
-
-        if (villageReady) {
+        if (syncSceneReady) {
             // 1. Opaque Anno 1800 village static batches (frustum-culled per batch + minimized GL state switches)
             GLES20.glEnable(GLES20.GL_DEPTH_TEST)
             GLES20.glDepthMask(true)
@@ -1056,14 +1418,24 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 GLES20.glUniform1f(uWindStrength, 0f)
                 renderCattleRanchWindpump(dt, elapsed, weather)
             }
+            // 2c. Real-time 60fps Sword-Swinging Royal Infantrymen training inside the Anno Infantry Barracks!
+            if (expansionUploaded && infantryUploaded) {
+                GLES20.glUniform1f(uWindStrength, 0f)
+                renderBarracksInfantry(elapsed)
+            }
+            // 2d. Real-time 60fps Archers (with flying arrows), Spearmen & Galloping Mounted Cavalry!
+            if (expansionUploaded && militaryUnitsUploaded) {
+                GLES20.glUniform1f(uWindStrength, 0f)
+                renderSpecializedMilitaryUnits(elapsed)
+            }
             disableMainAttribs()
         }
 
         // 3. Deferred Early-Z European afternoon Rayleigh/Mie sky dome + procedural volumetric weather clouds
-        renderSkyDome(camX, camY, camZ, depthTest = expansionUploaded || villageReady, elapsed = elapsed, weather = weather)
+        renderSkyDome(camX, camY, camZ, depthTest = syncSceneReady, elapsed = elapsed, weather = weather)
 
         // 4. Sunlit animated ocean & turquoise lagoons blended cleanly over seafloor and sky horizon
-        if (expansionUploaded) {
+        if (syncSceneReady && expansionUploaded) {
             worldExpansion.drawOcean(vpMat, camX, camY, camZ, elapsed, weather)
         }
 
@@ -1450,6 +1822,2013 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         GLES20.glUniform3f(uActorPos, 0f, 0f, 0f)
         GLES20.glUniform2f(uActorRot, 1f, 0f)
         GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+    }
+
+    private fun uploadInfantryMesh(mesh: InfantryUnitMesh) {
+        if (mesh.bodyVerts.isNotEmpty()) {
+            infantryBodyVbo = uploadFloatBuffer(mesh.bodyVerts)
+            infantryBodyVertCount = mesh.bodyVerts.size / 11
+        }
+        if (mesh.coatVerts.isNotEmpty()) {
+            infantryCoatVbo = uploadFloatBuffer(mesh.coatVerts)
+            infantryCoatVertCount = mesh.coatVerts.size / 11
+        }
+        if (mesh.metalVerts.isNotEmpty()) {
+            infantryMetalVbo = uploadFloatBuffer(mesh.metalVerts)
+            infantryMetalVertCount = mesh.metalVerts.size / 11
+        }
+        barracksInfantry = WorldBarracksBuilder.buildBarracksInfantryActors()
+        infantryUploaded = true
+    }
+
+    /**
+     * Renders all 23 Sword-Only Royal Infantrymen inside the Anno Infantry Barracks with smooth,
+     * martial 60fps GPU sword-swinging training combos (overhead cleave, diagonal forehand cut &
+     * reverse slash), torso twist, forward strike lunge, empty left balance-arm counter-swing,
+     * metallic gleaming broadsword blades & soft grounded contact shadows!
+     */
+    private fun renderBarracksInfantry(elapsed: Float) {
+        val actors = barracksInfantry
+        if (actors.isEmpty() || distance > 540f) return
+        if (!worldExpansion.isSphereVisible(WorldGeography.BARRACKS_X, 2.5f, WorldGeography.BARRACKS_Z, 28f)) return
+
+        val canvasMat = materials[MatId.CANVAS_COLOR] ?: return
+        val n = actors.size
+        // Precompute per-soldier swordsmanship kinematic pose once for all 3 material passes (zero heap alloc!)
+        val swPitch = FloatArray(n)
+        val swCross = FloatArray(n)
+        val swTwist = FloatArray(n)
+        val swLunge = FloatArray(n)
+        val swBreath = FloatArray(n)
+        val swHeadYaw = FloatArray(n)
+        val swRoll = FloatArray(n)
+        val aCos = FloatArray(n)
+        val aSin = FloatArray(n)
+
+        fun smooth01(x: Float): Float {
+            val t = x.coerceIn(0f, 1f)
+            return t * t * (3f - 2f * t)
+        }
+        fun lerpF(a: Float, b: Float, t: Float): Float = a + (b - a) * t
+
+        for (i in 0 until n) {
+            val a = actors[i]
+            aCos[i] = cos(a.yaw)
+            aSin[i] = sin(a.yaw)
+            val breath = sin(elapsed * 2.3f + a.phase * 1.7f)
+            swBreath[i] = breath
+
+            if (!a.isTraining) {
+                // Gatehouse Sentries: alert guard stance holding drawn steel broadsword + gentle head scan & occasional salute
+                val scan = sin(elapsed * 0.65f + a.phase) * 0.24f
+                val saluteCycle = ((elapsed * 0.14f + a.phase * 0.2f) % 1f + 1f) % 1f
+                val salute = if (saluteCycle < 0.22f) {
+                    sin((saluteCycle / 0.22f) * PI.toFloat())
+                } else 0f
+                swPitch[i] = -0.14f - salute * 0.58f + breath * 0.025f
+                swCross[i] = 0.10f * salute
+                swTwist[i] = 0.04f * salute
+                swLunge[i] = 0f
+                swHeadYaw[i] = scan
+                swRoll[i] = -0.06f * salute
+            } else {
+                // Active Sword-Swinging Training Combos (3-beat martial rhythm: Wind-up -> Fast Slash -> Follow-through -> Guard!)
+                val speed = if (a.isOfficer) 0.78f else 0.94f
+                val beatLen = 1.62f / speed
+                val rawT = elapsed + a.phase * 1.35f
+                val beatIdx = (((rawT / beatLen).toInt() + a.comboStyle) % 3 + 3) % 3
+                val u = ((rawT % beatLen) + beatLen) % beatLen / beatLen // 0..1 within single sword cut
+
+                // Asymmetric martial timing curve:
+                // 0.00..0.34: deliberate wind-up coil
+                // 0.34..0.54: explosive high-speed sword slash strike!
+                // 0.54..0.72: crisp impact hold & follow-through
+                // 0.72..1.00: controlled return to ready swordsman guard
+                val pitch: Float
+                val cross: Float
+                val twist: Float
+                val lunge: Float
+                val roll: Float
+
+                when (beatIdx) {
+                    0 -> {
+                        // Cut 1: Powerful Overhead Cleave (high overhead wind-up -> crisp downward strike!)
+                        if (u < 0.34f) {
+                            val k = smooth01(u / 0.34f)
+                            pitch = lerpF(-0.08f, -1.32f, k)
+                            cross = lerpF(0.0f, -0.14f, k)
+                            twist = lerpF(0.0f, -0.26f, k)
+                            lunge = 0f
+                            roll = lerpF(0.0f, -0.16f, k)
+                        } else if (u < 0.54f) {
+                            val k = smooth01((u - 0.34f) / 0.20f)
+                            pitch = lerpF(-1.32f, 0.92f, k)
+                            cross = lerpF(-0.14f, 0.28f, k)
+                            twist = lerpF(-0.26f, 0.34f, k)
+                            lunge = k
+                            roll = lerpF(-0.16f, 0.14f, k)
+                        } else if (u < 0.70f) {
+                            val k = smooth01((u - 0.54f) / 0.16f)
+                            pitch = lerpF(0.92f, 0.84f, k)
+                            cross = lerpF(0.28f, 0.24f, k)
+                            twist = lerpF(0.34f, 0.28f, k)
+                            lunge = lerpF(1.0f, 0.75f, k)
+                            roll = lerpF(0.14f, 0.10f, k)
+                        } else {
+                            val k = smooth01((u - 0.70f) / 0.30f)
+                            pitch = lerpF(0.84f, -0.08f, k)
+                            cross = lerpF(0.24f, 0.0f, k)
+                            twist = lerpF(0.28f, 0.0f, k)
+                            lunge = lerpF(0.75f, 0.0f, k)
+                            roll = lerpF(0.10f, 0.0f, k)
+                        }
+                    }
+                    1 -> {
+                        // Cut 2: Sweeping Diagonal Forehand Slash (high-right shoulder -> low-left hip!)
+                        if (u < 0.34f) {
+                            val k = smooth01(u / 0.34f)
+                            pitch = lerpF(-0.08f, -0.92f, k)
+                            cross = lerpF(0.0f, -0.72f, k)
+                            twist = lerpF(0.0f, -0.42f, k)
+                            lunge = 0f
+                            roll = lerpF(0.0f, -0.52f, k)
+                        } else if (u < 0.54f) {
+                            val k = smooth01((u - 0.34f) / 0.20f)
+                            pitch = lerpF(-0.92f, 0.68f, k)
+                            cross = lerpF(-0.72f, 0.82f, k)
+                            twist = lerpF(-0.42f, 0.46f, k)
+                            lunge = k * 0.92f
+                            roll = lerpF(-0.52f, 0.36f, k)
+                        } else if (u < 0.70f) {
+                            val k = smooth01((u - 0.54f) / 0.16f)
+                            pitch = lerpF(0.68f, 0.60f, k)
+                            cross = lerpF(0.82f, 0.74f, k)
+                            twist = lerpF(0.46f, 0.38f, k)
+                            lunge = lerpF(0.92f, 0.68f, k)
+                            roll = lerpF(0.36f, 0.28f, k)
+                        } else {
+                            val k = smooth01((u - 0.70f) / 0.30f)
+                            pitch = lerpF(0.60f, -0.08f, k)
+                            cross = lerpF(0.74f, 0.0f, k)
+                            twist = lerpF(0.38f, 0.0f, k)
+                            lunge = lerpF(0.68f, 0.0f, k)
+                            roll = lerpF(0.28f, 0.0f, k)
+                        }
+                    }
+                    else -> {
+                        // Cut 3: Reverse Horizontal/Rising Backhand Slash (left-hip coil -> wide right sweep!)
+                        if (u < 0.34f) {
+                            val k = smooth01(u / 0.34f)
+                            pitch = lerpF(-0.08f, 0.42f, k)
+                            cross = lerpF(0.0f, 0.78f, k)
+                            twist = lerpF(0.0f, 0.40f, k)
+                            lunge = 0f
+                            roll = lerpF(0.0f, 0.48f, k)
+                        } else if (u < 0.54f) {
+                            val k = smooth01((u - 0.34f) / 0.20f)
+                            pitch = lerpF(0.42f, -0.52f, k)
+                            cross = lerpF(0.78f, -0.74f, k)
+                            twist = lerpF(0.40f, -0.38f, k)
+                            lunge = k * 0.85f
+                            roll = lerpF(0.48f, -0.44f, k)
+                        } else if (u < 0.70f) {
+                            val k = smooth01((u - 0.54f) / 0.16f)
+                            pitch = lerpF(-0.52f, -0.44f, k)
+                            cross = lerpF(-0.74f, -0.64f, k)
+                            twist = lerpF(-0.38f, -0.30f, k)
+                            lunge = lerpF(0.85f, 0.60f, k)
+                            roll = lerpF(-0.44f, -0.34f, k)
+                        } else {
+                            val k = smooth01((u - 0.70f) / 0.30f)
+                            pitch = lerpF(-0.44f, -0.08f, k)
+                            cross = lerpF(-0.64f, 0.0f, k)
+                            twist = lerpF(-0.30f, 0.0f, k)
+                            lunge = lerpF(0.60f, 0.0f, k)
+                            roll = lerpF(-0.34f, 0.0f, k)
+                        }
+                    }
+                }
+                swPitch[i] = pitch
+                swCross[i] = cross
+                swTwist[i] = twist
+                swLunge[i] = lunge
+                swHeadYaw[i] = -twist * 0.45f // Eyes stay locked onto target/dummy during torso twist!
+                swRoll[i] = roll
+            }
+        }
+
+        // Pass 0: Soft afternoon contact shadows beneath every infantryman (reuses villagerShadowVbo)
+        if (villagerShadowVbo != 0 && distance < 260f) {
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            GLES20.glDepthMask(false)
+            GLES20.glUniform1f(uIsGround, -6f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+            GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+            bindMainVboPointers(villagerShadowVbo)
+            for (i in 0 until n) {
+                val a = actors[i]
+                GLES20.glUniform3f(uActorPos, a.x + 0.08f, a.y + 0.015f, a.z + 0.06f)
+                GLES20.glUniform2f(uActorRot, 1.35f, 0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
+            }
+            GLES20.glDepthMask(true)
+            GLES20.glDisable(GLES20.GL_BLEND)
+        }
+
+        // Pass 1: Boots, breeches, leather belt, head & gauntlets (matte canvas PBR)
+        bindMaterial(canvasMat)
+        GLES20.glUniform1f(uIsGround, 0f)
+        if (infantryBodyVbo != 0 && infantryBodyVertCount > 0) {
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            bindMainVboPointers(infantryBodyVbo)
+            for (i in 0 until n) {
+                val a = actors[i]
+                GLES20.glUniform3f(uActorPos, a.x, a.y, a.z)
+                GLES20.glUniform2f(uActorRot, aCos[i], aSin[i])
+                GLES20.glUniform4f(uActorAnim, swPitch[i], swCross[i], swTwist[i], 19.0f)
+                GLES20.glUniform4f(uActorLook, swLunge[i], swBreath[i], swHeadYaw[i], swRoll[i])
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, infantryBodyVertCount)
+            }
+        }
+
+        // Pass 2: Regimental Surcoat & Sleeves (Royal Crimson for Infantrymen, Royal Navy for Drill Commander!)
+        if (infantryCoatVbo != 0 && infantryCoatVertCount > 0) {
+            bindMainVboPointers(infantryCoatVbo)
+            for (i in 0 until n) {
+                val a = actors[i]
+                if (a.isOfficer) {
+                    GLES20.glUniform3f(uActorTint, 0.14f, 0.24f, 0.50f)
+                } else {
+                    GLES20.glUniform3f(uActorTint, 0.80f, 0.16f, 0.16f)
+                }
+                GLES20.glUniform3f(uActorPos, a.x, a.y, a.z)
+                GLES20.glUniform2f(uActorRot, aCos[i], aSin[i])
+                GLES20.glUniform4f(uActorAnim, swPitch[i], swCross[i], swTwist[i], 19.0f)
+                GLES20.glUniform4f(uActorLook, swLunge[i], swBreath[i], swHeadYaw[i], swRoll[i])
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, infantryCoatVertCount)
+            }
+        }
+
+        // Pass 3: Brushed Steel Helmet, Cuirass, Pauldrons, Gilded Hilt & Gleaming Steel Broadsword (uIsGround = -9f metallic!)
+        if (infantryMetalVbo != 0 && infantryMetalVertCount > 0) {
+            GLES20.glUniform1f(uIsGround, -9f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            bindMainVboPointers(infantryMetalVbo)
+            for (i in 0 until n) {
+                val a = actors[i]
+                GLES20.glUniform3f(uActorPos, a.x, a.y, a.z)
+                GLES20.glUniform2f(uActorRot, aCos[i], aSin[i])
+                GLES20.glUniform4f(uActorAnim, swPitch[i], swCross[i], swTwist[i], 19.0f)
+                GLES20.glUniform4f(uActorLook, swLunge[i], swBreath[i], swHeadYaw[i], swRoll[i])
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, infantryMetalVertCount)
+            }
+        }
+
+        // Restore neutral actor uniforms for subsequent passes
+        GLES20.glUniform1f(uIsGround, 0f)
+        GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+        GLES20.glUniform3f(uActorPos, 0f, 0f, 0f)
+        GLES20.glUniform2f(uActorRot, 1f, 0f)
+        GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+        GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+    }
+
+    private fun uploadMilitaryUnitMeshes(meshes: MilitaryUnitMeshes) {
+        if (meshes.archer.bodyVerts.isNotEmpty()) { archerBodyVbo = uploadFloatBuffer(meshes.archer.bodyVerts); archerBodyCount = meshes.archer.bodyVerts.size / 11 }
+        if (meshes.archer.coatVerts.isNotEmpty()) { archerCoatVbo = uploadFloatBuffer(meshes.archer.coatVerts); archerCoatCount = meshes.archer.coatVerts.size / 11 }
+        if (meshes.archer.metalVerts.isNotEmpty()) { archerMetalVbo = uploadFloatBuffer(meshes.archer.metalVerts); archerMetalCount = meshes.archer.metalVerts.size / 11 }
+        if (meshes.archer.arrowVerts.isNotEmpty()) { archerArrowVbo = uploadFloatBuffer(meshes.archer.arrowVerts); archerArrowCount = meshes.archer.arrowVerts.size / 11 }
+
+        if (meshes.spearman.bodyVerts.isNotEmpty()) { spearBodyVbo = uploadFloatBuffer(meshes.spearman.bodyVerts); spearBodyCount = meshes.spearman.bodyVerts.size / 11 }
+        if (meshes.spearman.coatVerts.isNotEmpty()) { spearCoatVbo = uploadFloatBuffer(meshes.spearman.coatVerts); spearCoatCount = meshes.spearman.coatVerts.size / 11 }
+        if (meshes.spearman.metalVerts.isNotEmpty()) { spearMetalVbo = uploadFloatBuffer(meshes.spearman.metalVerts); spearMetalCount = meshes.spearman.metalVerts.size / 11 }
+
+        if (meshes.cavalry.horseVerts.isNotEmpty()) { cavHorseVbo = uploadFloatBuffer(meshes.cavalry.horseVerts); cavHorseCount = meshes.cavalry.horseVerts.size / 11 }
+        if (meshes.cavalry.detailVerts.isNotEmpty()) { cavDetailVbo = uploadFloatBuffer(meshes.cavalry.detailVerts); cavDetailCount = meshes.cavalry.detailVerts.size / 11 }
+        if (meshes.cavalry.coatVerts.isNotEmpty()) { cavCoatVbo = uploadFloatBuffer(meshes.cavalry.coatVerts); cavCoatCount = meshes.cavalry.coatVerts.size / 11 }
+        if (meshes.cavalry.metalVerts.isNotEmpty()) { cavMetalVbo = uploadFloatBuffer(meshes.cavalry.metalVerts); cavMetalCount = meshes.cavalry.metalVerts.size / 11 }
+
+        if (meshes.stableHorse.coatVerts.isNotEmpty()) { stableHorseCoatVbo = uploadFloatBuffer(meshes.stableHorse.coatVerts); stableHorseCoatCount = meshes.stableHorse.coatVerts.size / 11 }
+        if (meshes.stableHorse.detailVerts.isNotEmpty()) { stableHorseDetailVbo = uploadFloatBuffer(meshes.stableHorse.detailVerts); stableHorseDetailCount = meshes.stableHorse.detailVerts.size / 11 }
+        if (meshes.stableHorse.glintVerts.isNotEmpty()) { stableHorseGlintVbo = uploadFloatBuffer(meshes.stableHorse.glintVerts); stableHorseGlintCount = meshes.stableHorse.glintVerts.size / 11 }
+
+        if (meshes.trebuchet.woodVerts.isNotEmpty()) { trebuchetWoodVbo = uploadFloatBuffer(meshes.trebuchet.woodVerts); trebuchetWoodCount = meshes.trebuchet.woodVerts.size / 11 }
+        if (meshes.trebuchet.metalVerts.isNotEmpty()) { trebuchetMetalVbo = uploadFloatBuffer(meshes.trebuchet.metalVerts); trebuchetMetalCount = meshes.trebuchet.metalVerts.size / 11 }
+        if (meshes.trebuchet.boulderVerts.isNotEmpty()) { trebuchetBoulderVbo = uploadFloatBuffer(meshes.trebuchet.boulderVerts); trebuchetBoulderCount = meshes.trebuchet.boulderVerts.size / 11 }
+
+        if (meshes.siegeEngineer.bodyVerts.isNotEmpty()) { siegeEngBodyVbo = uploadFloatBuffer(meshes.siegeEngineer.bodyVerts); siegeEngBodyCount = meshes.siegeEngineer.bodyVerts.size / 11 }
+        if (meshes.siegeEngineer.coatVerts.isNotEmpty()) { siegeEngCoatVbo = uploadFloatBuffer(meshes.siegeEngineer.coatVerts); siegeEngCoatCount = meshes.siegeEngineer.coatVerts.size / 11 }
+        if (meshes.siegeEngineer.metalVerts.isNotEmpty()) { siegeEngMetalVbo = uploadFloatBuffer(meshes.siegeEngineer.metalVerts); siegeEngMetalCount = meshes.siegeEngineer.metalVerts.size / 11 }
+
+        val marketMesh = WorldMarketplaceBuilder.buildMarketCitizenUnitMesh()
+        if (marketMesh.bodyVerts.isNotEmpty()) { marketCitBodyVbo = uploadFloatBuffer(marketMesh.bodyVerts); marketCitBodyCount = marketMesh.bodyVerts.size / 11 }
+        if (marketMesh.coatVerts.isNotEmpty()) { marketCitCoatVbo = uploadFloatBuffer(marketMesh.coatVerts); marketCitCoatCount = marketMesh.coatVerts.size / 11 }
+        if (marketMesh.metalVerts.isNotEmpty()) { marketCitMetalVbo = uploadFloatBuffer(marketMesh.metalVerts); marketCitMetalCount = marketMesh.metalVerts.size / 11 }
+
+        val smelterMesh = WorldSmelterBuilder.buildSmelterWorkerUnitMesh()
+        if (smelterMesh.bodyVerts.isNotEmpty()) { smelterWorkBodyVbo = uploadFloatBuffer(smelterMesh.bodyVerts); smelterWorkBodyCount = smelterMesh.bodyVerts.size / 11 }
+        if (smelterMesh.coatVerts.isNotEmpty()) { smelterWorkCoatVbo = uploadFloatBuffer(smelterMesh.coatVerts); smelterWorkCoatCount = smelterMesh.coatVerts.size / 11 }
+        if (smelterMesh.metalVerts.isNotEmpty()) { smelterWorkMetalVbo = uploadFloatBuffer(smelterMesh.metalVerts); smelterWorkMetalCount = smelterMesh.metalVerts.size / 11 }
+
+        val orchardMesh = WorldOrchardBuilder.buildOrchardPickerUnitMesh()
+        if (orchardMesh.bodyVerts.isNotEmpty()) { orchardPickBodyVbo = uploadFloatBuffer(orchardMesh.bodyVerts); orchardPickBodyCount = orchardMesh.bodyVerts.size / 11 }
+        if (orchardMesh.coatVerts.isNotEmpty()) { orchardPickCoatVbo = uploadFloatBuffer(orchardMesh.coatVerts); orchardPickCoatCount = orchardMesh.coatVerts.size / 11 }
+        if (orchardMesh.metalVerts.isNotEmpty()) { orchardPickMetalVbo = uploadFloatBuffer(orchardMesh.metalVerts); orchardPickMetalCount = orchardMesh.metalVerts.size / 11 }
+
+        val wheelMesh = WorldSawmillBuilder.buildSawmillWheelMesh()
+        if (wheelMesh.woodVerts.isNotEmpty()) { sawmillWheelWoodVbo = uploadFloatBuffer(wheelMesh.woodVerts); sawmillWheelWoodCount = wheelMesh.woodVerts.size / 11 }
+        if (wheelMesh.metalVerts.isNotEmpty()) { sawmillWheelMetalVbo = uploadFloatBuffer(wheelMesh.metalVerts); sawmillWheelMetalCount = wheelMesh.metalVerts.size / 11 }
+
+        val sawmillMesh = WorldSawmillBuilder.buildSawmillWorkerUnitMesh()
+        if (sawmillMesh.bodyVerts.isNotEmpty()) { sawmillWorkBodyVbo = uploadFloatBuffer(sawmillMesh.bodyVerts); sawmillWorkBodyCount = sawmillMesh.bodyVerts.size / 11 }
+        if (sawmillMesh.coatVerts.isNotEmpty()) { sawmillWorkCoatVbo = uploadFloatBuffer(sawmillMesh.coatVerts); sawmillWorkCoatCount = sawmillMesh.coatVerts.size / 11 }
+        if (sawmillMesh.metalVerts.isNotEmpty()) { sawmillWorkMetalVbo = uploadFloatBuffer(sawmillMesh.metalVerts); sawmillWorkMetalCount = sawmillMesh.metalVerts.size / 11 }
+
+        archeryActors = WorldMilitaryUnitsBuilder.buildArcheryActors()
+        spearmanActors = WorldMilitaryUnitsBuilder.buildSpearmanActors()
+        cavalryActors = WorldMilitaryUnitsBuilder.buildCavalryActors()
+        stableHorseActors = WorldMilitaryUnitsBuilder.buildStableHorseActors()
+        trebuchetActors = WorldMilitaryUnitsBuilder.buildTrebuchetActors()
+        siegeEngineerActors = WorldMilitaryUnitsBuilder.buildSiegeEngineerActors()
+        marketCitizenActors = WorldMarketplaceBuilder.buildMarketCitizenActors()
+        smelterWorkerActors = WorldSmelterBuilder.buildSmelterWorkerActors()
+        orchardPickerActors = WorldOrchardBuilder.buildOrchardPickerActors()
+        sawmillWorkerActors = WorldSawmillBuilder.buildSawmillWorkerActors()
+        militaryUnitsUploaded = true
+    }
+
+    private fun renderSpecializedMilitaryUnits(elapsed: Float) {
+        if (distance > 580f) return
+        val canvasMat = materials[MatId.CANVAS_COLOR] ?: return
+        renderArcheryBarracksUnits(elapsed, canvasMat)
+        renderSpearmanBarracksUnits(elapsed, canvasMat)
+        renderCavalryBarracksUnits(elapsed, canvasMat)
+        renderHorseStableHorses(elapsed, canvasMat)
+        renderSiegeWorkshopUnits(elapsed, canvasMat)
+        renderMarketplaceCrowd(elapsed, canvasMat)
+        renderSmelterFoundryCrew(elapsed, canvasMat)
+        renderOrchardPickers(elapsed, canvasMat)
+        renderSawmillCrewAndWheel(elapsed, canvasMat)
+
+        GLES20.glUniform1f(uIsGround, 0f)
+        GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+        GLES20.glUniform3f(uActorPos, 0f, 0f, 0f)
+        GLES20.glUniform2f(uActorRot, 1f, 0f)
+        GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+        GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+    }
+
+    /** Renders 11 ultra-detailed realistic human Archers drawing bending longbows + live parabolic 3D flying arrows! */
+    private fun renderArcheryBarracksUnits(elapsed: Float, canvasMat: MaterialGl) {
+        val actors = archeryActors
+        if (actors.isEmpty()) return
+        if (!worldExpansion.isSphereVisible(WorldGeography.ARCHERY_BARRACKS_X, 2.5f, WorldGeography.ARCHERY_BARRACKS_Z, 28f)) return
+
+        val n = actors.size
+        val drawArr = FloatArray(n)
+        val pitchArr = FloatArray(n)
+        val recoilArr = FloatArray(n)
+        val breathArr = FloatArray(n)
+        val lookYawArr = FloatArray(n)
+        val nockVisArr = FloatArray(n)
+        val aCos = FloatArray(n)
+        val aSin = FloatArray(n)
+        val arrowActive = BooleanArray(n)
+        val arrowX = FloatArray(n); val arrowY = FloatArray(n); val arrowZ = FloatArray(n); val arrowPitch = FloatArray(n)
+
+        fun smooth01(x: Float): Float { val t = x.coerceIn(0f, 1f); return t * t * (3f - 2f * t) }
+
+        val cycleLen = 2.65f
+        for (i in 0 until n) {
+            val a = actors[i]
+            aCos[i] = cos(a.yaw); aSin[i] = sin(a.yaw)
+            breathArr[i] = sin(elapsed * 2.0f + a.phase * 1.5f)
+            if (!a.isShooting) {
+                drawArr[i] = 0.04f
+                pitchArr[i] = 0.24f + breathArr[i] * 0.025f
+                recoilArr[i] = 0f
+                lookYawArr[i] = sin(elapsed * 0.58f + a.phase * 1.6f) * 0.34f
+                nockVisArr[i] = 1.0f
+            } else {
+                lookYawArr[i] = 0f
+                val u = (((elapsed + a.phase * 1.15f) % cycleLen) + cycleLen) % cycleLen / cycleLen
+                // 0.00..0.38: raise bow & draw string back to jawline anchor
+                // 0.38..0.54: steady sighted aim hold
+                // 0.54..0.74: crisp release follow-through + live arrow streaking to bullseye (nocked arrow hidden!)
+                // 0.74..0.92: arrow embedded in straw bullseye while archer lowers bow to nock next arrow
+                // 0.92..1.00: ready stance with fresh arrow nocked
+                when {
+                    u < 0.38f -> {
+                        val k = smooth01(u / 0.38f)
+                        drawArr[i] = k
+                        pitchArr[i] = 0.24f * (1f - k) - 0.12f * k
+                        recoilArr[i] = 0f
+                        nockVisArr[i] = 1.0f
+                    }
+                    u < 0.54f -> {
+                        drawArr[i] = 1.0f
+                        pitchArr[i] = -0.12f
+                        recoilArr[i] = 0f
+                        nockVisArr[i] = 1.0f
+                    }
+                    u < 0.74f -> {
+                        val f = (u - 0.54f) / 0.20f
+                        drawArr[i] = 0f
+                        pitchArr[i] = -0.12f - sin(f * PI.toFloat()) * 0.11f
+                        recoilArr[i] = (1f - f) * 0.90f
+                        nockVisArr[i] = 0.0f
+                        // Live parabolic arrow streaking from 1.76m archer's bow hand (y + 1.38, z + 0.74) straight into bullseye!
+                        val sx = a.x + 0.072f; val sy = a.y + 1.385f; val sz = a.z + 0.74f
+                        val arcH = 0.58f
+                        arrowActive[i] = true
+                        arrowX[i] = sx + (a.targetX - sx) * f
+                        arrowZ[i] = sz + (a.targetZ - sz) * f
+                        arrowY[i] = sy + (a.targetY - sy) * f + 4f * arcH * f * (1f - f)
+                        val dyDf = (a.targetY - sy) + 4f * arcH * (1f - 2f * f)
+                        val dzDf = (a.targetZ - sz).coerceAtLeast(0.1f)
+                        arrowPitch[i] = -kotlin.math.atan2(dyDf, dzDf)
+                    }
+                    u < 0.92f -> {
+                        val k = smooth01((u - 0.74f) / 0.18f)
+                        drawArr[i] = 0f
+                        pitchArr[i] = -0.12f + 0.36f * k
+                        recoilArr[i] = 0f
+                        nockVisArr[i] = if (k > 0.65f) 1.0f else 0.0f
+                        // Arrow stuck visibly in the straw bullseye target before disappearing!
+                        arrowActive[i] = true
+                        arrowX[i] = a.targetX
+                        arrowY[i] = a.targetY
+                        arrowZ[i] = a.targetZ - 0.12f
+                        arrowPitch[i] = 0.14f
+                    }
+                    else -> {
+                        drawArr[i] = 0f
+                        pitchArr[i] = 0.24f
+                        recoilArr[i] = 0f
+                        nockVisArr[i] = 1.0f
+                    }
+                }
+            }
+        }
+
+        // Soft contact shadows
+        if (villagerShadowVbo != 0 && distance < 260f) {
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            GLES20.glDepthMask(false)
+            GLES20.glUniform1f(uIsGround, -6f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+            GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+            bindMainVboPointers(villagerShadowVbo)
+            for (i in 0 until n) {
+                val a = actors[i]
+                GLES20.glUniform3f(uActorPos, a.x + 0.08f, a.y + 0.015f, a.z + 0.06f)
+                GLES20.glUniform2f(uActorRot, 1.34f, 0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
+            }
+            GLES20.glDepthMask(true)
+            GLES20.glDisable(GLES20.GL_BLEND)
+        }
+
+        bindMaterial(canvasMat)
+        GLES20.glUniform1f(uIsGround, 0f)
+        if (archerBodyVbo != 0 && archerBodyCount > 0) {
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            bindMainVboPointers(archerBodyVbo)
+            for (i in 0 until n) {
+                val a = actors[i]
+                GLES20.glUniform3f(uActorPos, a.x, a.y, a.z)
+                GLES20.glUniform2f(uActorRot, aCos[i], aSin[i])
+                GLES20.glUniform4f(uActorAnim, drawArr[i], pitchArr[i], recoilArr[i], 21.0f)
+                GLES20.glUniform4f(uActorLook, breathArr[i], lookYawArr[i], nockVisArr[i], 0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, archerBodyCount)
+            }
+        }
+        if (archerCoatVbo != 0 && archerCoatCount > 0) {
+            bindMainVboPointers(archerCoatVbo)
+            for (i in 0 until n) {
+                val a = actors[i]
+                if (a.isOfficer) {
+                    GLES20.glUniform3f(uActorTint, 0.13f, 0.42f, 0.24f) // Deep emerald Master Bowyer
+                } else {
+                    when (i % 3) {
+                        0 -> GLES20.glUniform3f(uActorTint, 0.20f, 0.50f, 0.26f) // Sherwood forest green
+                        1 -> GLES20.glUniform3f(uActorTint, 0.24f, 0.46f, 0.22f) // Moss ranger olive
+                        else -> GLES20.glUniform3f(uActorTint, 0.17f, 0.44f, 0.27f) // Deep pine green
+                    }
+                }
+                GLES20.glUniform3f(uActorPos, a.x, a.y, a.z)
+                GLES20.glUniform2f(uActorRot, aCos[i], aSin[i])
+                GLES20.glUniform4f(uActorAnim, drawArr[i], pitchArr[i], recoilArr[i], 21.0f)
+                GLES20.glUniform4f(uActorLook, breathArr[i], lookYawArr[i], nockVisArr[i], 0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, archerCoatCount)
+            }
+        }
+        if (archerMetalVbo != 0 && archerMetalCount > 0) {
+            GLES20.glUniform1f(uIsGround, -9f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            bindMainVboPointers(archerMetalVbo)
+            for (i in 0 until n) {
+                val a = actors[i]
+                GLES20.glUniform3f(uActorPos, a.x, a.y, a.z)
+                GLES20.glUniform2f(uActorRot, aCos[i], aSin[i])
+                GLES20.glUniform4f(uActorAnim, drawArr[i], pitchArr[i], recoilArr[i], 21.0f)
+                GLES20.glUniform4f(uActorLook, breathArr[i], lookYawArr[i], nockVisArr[i], 0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, archerMetalCount)
+            }
+        }
+        // Pass 4: Live 3D Parabolic Flying Arrows streaking into the straw bullseye targets!
+        if (archerArrowVbo != 0 && archerArrowCount > 0) {
+            GLES20.glUniform1f(uIsGround, 0f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            bindMainVboPointers(archerArrowVbo)
+            for (i in 0 until n) {
+                if (!arrowActive[i]) continue
+                GLES20.glUniform3f(uActorPos, arrowX[i], arrowY[i], arrowZ[i])
+                GLES20.glUniform2f(uActorRot, 1f, 0f)
+                GLES20.glUniform4f(uActorAnim, arrowPitch[i], 0f, 0f, 21.0f)
+                GLES20.glUniform4f(uActorLook, 0f, 0f, 1f, 0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, archerArrowCount)
+            }
+        }
+    }
+
+    /** Renders 21 animated Royal Blue Spearmen executing explosive forward spear thrusts & braced pike drills! */
+    private fun renderSpearmanBarracksUnits(elapsed: Float, canvasMat: MaterialGl) {
+        val actors = spearmanActors
+        if (actors.isEmpty()) return
+        if (!worldExpansion.isSphereVisible(WorldGeography.SPEAR_BARRACKS_X, 2.5f, WorldGeography.SPEAR_BARRACKS_Z, 28f)) return
+
+        val n = actors.size
+        val thrustArr = FloatArray(n)
+        val pitchArr = FloatArray(n)
+        val lungeArr = FloatArray(n)
+        val breathArr = FloatArray(n)
+        val lookYawArr = FloatArray(n)
+        val aCos = FloatArray(n)
+        val aSin = FloatArray(n)
+
+        fun smooth01(x: Float): Float { val t = x.coerceIn(0f, 1f); return t * t * (3f - 2f * t) }
+        fun lerpF(a: Float, b: Float, t: Float): Float = a + (b - a) * t
+
+        val beatLen = 1.75f
+        for (i in 0 until n) {
+            val a = actors[i]
+            aCos[i] = cos(a.yaw); aSin[i] = sin(a.yaw)
+            breathArr[i] = sin(elapsed * 2.2f + a.phase * 1.4f)
+            if (!a.isTraining) {
+                thrustArr[i] = 0f
+                pitchArr[i] = -0.68f + breathArr[i] * 0.022f // Upright braced sentinel spear
+                lungeArr[i] = 0f
+                lookYawArr[i] = sin(elapsed * 0.68f + a.phase * 2.1f) * 0.24f // Calm alert sentry scan
+            } else {
+                lookYawArr[i] = sin(elapsed * 1.3f + a.phase) * 0.03f // Eyes locked on target during drills
+                val rawT = elapsed + a.phase * 1.25f
+                val beat = (((rawT / beatLen).toInt() + a.style) % 2 + 2) % 2
+                val u = ((rawT % beatLen) + beatLen) % beatLen / beatLen
+                if (beat == 0) {
+                    // Rapid Forward Two-Handed Spear Thrust: coil back -> explosive drive forward -> retract!
+                    when {
+                        u < 0.30f -> {
+                            val k = smooth01(u / 0.30f)
+                            thrustArr[i] = lerpF(0f, -0.34f, k)
+                            pitchArr[i] = lerpF(0.02f, 0.06f, k)
+                            lungeArr[i] = 0f
+                        }
+                        u < 0.48f -> {
+                            val k = smooth01((u - 0.30f) / 0.18f)
+                            thrustArr[i] = lerpF(-0.34f, 0.62f, k)
+                            pitchArr[i] = lerpF(0.06f, -0.04f, k)
+                            lungeArr[i] = k
+                        }
+                        u < 0.66f -> {
+                            val k = smooth01((u - 0.48f) / 0.18f)
+                            thrustArr[i] = lerpF(0.62f, 0.54f, k)
+                            pitchArr[i] = -0.04f
+                            lungeArr[i] = lerpF(1.0f, 0.72f, k)
+                        }
+                        else -> {
+                            val k = smooth01((u - 0.66f) / 0.34f)
+                            thrustArr[i] = lerpF(0.54f, 0f, k)
+                            pitchArr[i] = lerpF(-0.04f, 0.02f, k)
+                            lungeArr[i] = lerpF(0.72f, 0f, k)
+                        }
+                    }
+                } else {
+                    // High Anti-Cavalry Thrust / Braced Pike Raise & Forward Jab!
+                    when {
+                        u < 0.34f -> {
+                            val k = smooth01(u / 0.34f)
+                            thrustArr[i] = lerpF(0f, -0.26f, k)
+                            pitchArr[i] = lerpF(0.02f, -0.44f, k)
+                            lungeArr[i] = 0f
+                        }
+                        u < 0.54f -> {
+                            val k = smooth01((u - 0.34f) / 0.20f)
+                            thrustArr[i] = lerpF(-0.26f, 0.54f, k)
+                            pitchArr[i] = lerpF(-0.44f, -0.22f, k)
+                            lungeArr[i] = k * 0.90f
+                        }
+                        else -> {
+                            val k = smooth01((u - 0.54f) / 0.46f)
+                            thrustArr[i] = lerpF(0.54f, 0f, k)
+                            pitchArr[i] = lerpF(-0.22f, 0.02f, k)
+                            lungeArr[i] = lerpF(0.90f, 0f, k)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (villagerShadowVbo != 0 && distance < 260f) {
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            GLES20.glDepthMask(false)
+            GLES20.glUniform1f(uIsGround, -6f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+            GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+            bindMainVboPointers(villagerShadowVbo)
+            for (i in 0 until n) {
+                val a = actors[i]
+                GLES20.glUniform3f(uActorPos, a.x + 0.08f, a.y + 0.015f, a.z + 0.06f)
+                GLES20.glUniform2f(uActorRot, 1.38f, 0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
+            }
+            GLES20.glDepthMask(true)
+            GLES20.glDisable(GLES20.GL_BLEND)
+        }
+
+        bindMaterial(canvasMat)
+        GLES20.glUniform1f(uIsGround, 0f)
+        if (spearBodyVbo != 0 && spearBodyCount > 0) {
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            bindMainVboPointers(spearBodyVbo)
+            for (i in 0 until n) {
+                val a = actors[i]
+                GLES20.glUniform3f(uActorPos, a.x, a.y, a.z)
+                GLES20.glUniform2f(uActorRot, aCos[i], aSin[i])
+                GLES20.glUniform4f(uActorAnim, thrustArr[i], pitchArr[i], lungeArr[i], 20.0f)
+                GLES20.glUniform4f(uActorLook, breathArr[i], lookYawArr[i], 0f, 0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, spearBodyCount)
+            }
+        }
+        if (spearCoatVbo != 0 && spearCoatCount > 0) {
+            bindMainVboPointers(spearCoatVbo)
+            for (i in 0 until n) {
+                val a = actors[i]
+                if (a.isOfficer) {
+                    GLES20.glUniform3f(uActorTint, 0.88f, 0.68f, 0.18f) // Burnished Royal Commander Gold
+                } else {
+                    when (a.style % 3) {
+                        0 -> GLES20.glUniform3f(uActorTint, 0.15f, 0.35f, 0.76f) // Royal Cobalt
+                        1 -> GLES20.glUniform3f(uActorTint, 0.12f, 0.28f, 0.64f) // Imperial Sapphire
+                        else -> GLES20.glUniform3f(uActorTint, 0.19f, 0.40f, 0.80f) // Cerulean Guard
+                    }
+                }
+                GLES20.glUniform3f(uActorPos, a.x, a.y, a.z)
+                GLES20.glUniform2f(uActorRot, aCos[i], aSin[i])
+                GLES20.glUniform4f(uActorAnim, thrustArr[i], pitchArr[i], lungeArr[i], 20.0f)
+                GLES20.glUniform4f(uActorLook, breathArr[i], lookYawArr[i], 0f, 0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, spearCoatCount)
+            }
+        }
+        if (spearMetalVbo != 0 && spearMetalCount > 0) {
+            GLES20.glUniform1f(uIsGround, -9f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            bindMainVboPointers(spearMetalVbo)
+            for (i in 0 until n) {
+                val a = actors[i]
+                GLES20.glUniform3f(uActorPos, a.x, a.y, a.z)
+                GLES20.glUniform2f(uActorRot, aCos[i], aSin[i])
+                GLES20.glUniform4f(uActorAnim, thrustArr[i], pitchArr[i], lungeArr[i], 20.0f)
+                GLES20.glUniform4f(uActorLook, breathArr[i], lookYawArr[i], 0f, 0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, spearMetalCount)
+            }
+        }
+    }
+
+    /** Renders 8 Mounted Cavalry Knights: 6 galloping & hurdle-jumping with realistic equine biomechanics + 2 living Mounted Sentries! */
+    private fun renderCavalryBarracksUnits(elapsed: Float, canvasMat: MaterialGl) {
+        val actors = cavalryActors
+        if (actors.isEmpty()) return
+        if (!worldExpansion.isSphereVisible(WorldGeography.CAVALRY_BARRACKS_X, 3.0f, WorldGeography.CAVALRY_BARRACKS_Z, 30f)) return
+
+        val n = actors.size
+        val cx = FloatArray(n); val cy = FloatArray(n); val cz = FloatArray(n)
+        val aCos = FloatArray(n); val aSin = FloatArray(n)
+        val gallopPhi = FloatArray(n); val gallopAmp = FloatArray(n)
+        val bankArr = FloatArray(n); val lanceArr = FloatArray(n)
+        val jumpPitch = FloatArray(n); val jumpArcArr = FloatArray(n); val auxWArr = FloatArray(n)
+
+        val ox = WorldGeography.CAVALRY_BARRACKS_X
+        val oz = WorldGeography.CAVALRY_BARRACKS_Z + 2.2f
+
+        for (i in 0 until n) {
+            val a = actors[i]
+            if (!a.isRiderOnTrack) {
+                cx[i] = a.staticX; cy[i] = a.staticY; cz[i] = a.staticZ
+                aCos[i] = cos(a.staticYaw); aSin[i] = sin(a.staticYaw)
+                gallopPhi[i] = elapsed * 2.1f + a.trackPhase
+                gallopAmp[i] = 0f
+                bankArr[i] = 0f
+                lanceArr[i] = -0.78f + sin(elapsed * 1.35f + a.trackPhase) * 0.035f // Upright parade lance
+                jumpPitch[i] = 0f
+                // Occasional attentive front-right hoof pawing (every ~6.5s) + natural head scanning!
+                val pawCycle = ((elapsed * 0.16f + a.trackPhase * 0.31f) % 1.0f + 1.0f) % 1.0f
+                val pawGate = smoothstepF(0.76f, 0.82f, pawCycle) * (1f - smoothstepF(0.93f, 0.99f, pawCycle))
+                jumpArcArr[i] = pawGate * (0.5f + 0.5f * sin(elapsed * 6.5f + a.trackPhase))
+                auxWArr[i] = sin(elapsed * 0.52f + a.trackPhase * 1.7f) * 0.28f
+            } else {
+                // Smooth oval track galloping with natural straightaway surge & gathered curve cadence!
+                val rx = 9.0f * a.trackRadiusScale
+                val rz = 5.4f * a.trackRadiusScale
+                val baseTh = a.trackPhase + elapsed * a.trackSpeed
+                val th = baseTh + sin(baseTh * 2.0f) * 0.042f
+                val lx = cos(th) * rx
+                val lz = sin(th) * rz
+                // Tangent velocity vector along ellipse: dx/dt = -rx*sin(th), dz/dt = rz*cos(th)
+                val vx = -rx * sin(th)
+                val vz = rz * cos(th)
+                val yaw = kotlin.math.atan2(vx, vz)
+                // Authentic show-jumping bascule over the North & South striped hurdles at lx = 0!
+                val dirSign = if (vx >= 0f) 1f else -1f
+                val uJump = (lx * dirSign) / 2.38f // -1 takeoff -> 0 apex over rail -> +1 landing
+                val inJump = abs(uJump) < 1.0f
+                val jArc = if (inJump) cos(uJump * PI.toFloat() * 0.5f).let { it * it } else 0f
+                val jumpH = jArc * 0.96f
+                // Exact rotX pitch sign: negative = nose UP (takeoff uJump < 0), 0 = level apex, positive = nose DOWN (landing uJump > 0)!
+                jumpPitch[i] = if (inJump) sin(uJump * PI.toFloat()) * 0.34f else 0f
+                jumpArcArr[i] = jArc
+                auxWArr[i] = uJump.coerceIn(-1f, 1f)
+
+                val wx = ox + lx; val wz = oz + lz
+                cx[i] = wx
+                cy[i] = WorldMilitaryBarracksBuilder.renderedTerrainY(wx, wz) + 0.085f + jumpH
+                cz[i] = wz
+                aCos[i] = cos(yaw); aSin[i] = sin(yaw)
+                // True 4-beat thoroughbred gallop cadence (~1.85 strides/sec = 11.6 rad/s)
+                gallopPhi[i] = elapsed * (11.2f + (i % 2) * 0.7f) + a.trackPhase * 2.3f
+                gallopAmp[i] = 1.0f
+                // Lean smoothly inward on tighter East/West oval turns, upright over straightaway hurdles
+                bankArr[i] = abs(cos(th)) * 0.22f * (1f - jArc * 0.85f)
+                // Couch the jousting lance forward on straightaways, elevate slightly on curves & jumps!
+                lanceArr[i] = -0.06f - abs(cos(th)) * 0.34f - jArc * 0.18f
+            }
+        }
+
+        // Elongated equine ground shadows (shrink & soften naturally during hurdle leaps!)
+        if (cowShadowVbo != 0 && distance < 290f) {
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            GLES20.glDepthMask(false)
+            GLES20.glUniform1f(uIsGround, -6f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+            GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+            bindMainVboPointers(cowShadowVbo)
+            for (i in 0 until n) {
+                val gy = WorldMilitaryBarracksBuilder.renderedTerrainY(cx[i], cz[i]) + 0.10f
+                val jumpS = if (gallopAmp[i] > 0.5f) 1.08f - jumpArcArr[i] * 0.22f else 1.06f
+                GLES20.glUniform3f(uActorPos, cx[i] + 0.14f, gy, cz[i] + 0.12f)
+                GLES20.glUniform2f(uActorRot, aCos[i] * jumpS, aSin[i] * jumpS)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
+            }
+            GLES20.glDepthMask(true)
+            GLES20.glDisable(GLES20.GL_BLEND)
+        }
+
+        // Pass 1 & 2: 512x512 silky directional animal-coat PBR diffuse + Sobel hair sheen on warhorse coat, flowing mane, tail & stitched tack!
+        val horseHideMat = worldExpansion.getCowHideMat() ?: canvasMat
+        bindMaterial(horseHideMat)
+        GLES20.glUniform1f(uIsGround, 0f)
+        if (cavHorseVbo != 0 && cavHorseCount > 0) {
+            bindMainVboPointers(cavHorseVbo)
+            for (i in 0 until n) {
+                val a = actors[i]
+                GLES20.glUniform3f(uActorTint, a.horseTintR, a.horseTintG, a.horseTintB)
+                GLES20.glUniform3f(uActorPos, cx[i], cy[i], cz[i])
+                GLES20.glUniform2f(uActorRot, aCos[i], aSin[i])
+                GLES20.glUniform4f(uActorAnim, gallopPhi[i], gallopAmp[i], bankArr[i], 22.0f)
+                GLES20.glUniform4f(uActorLook, lanceArr[i], jumpPitch[i], jumpArcArr[i], auxWArr[i])
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, cavHorseCount)
+            }
+        }
+        if (cavDetailVbo != 0 && cavDetailCount > 0) {
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            bindMainVboPointers(cavDetailVbo)
+            for (i in 0 until n) {
+                GLES20.glUniform3f(uActorPos, cx[i], cy[i], cz[i])
+                GLES20.glUniform2f(uActorRot, aCos[i], aSin[i])
+                GLES20.glUniform4f(uActorAnim, gallopPhi[i], gallopAmp[i], bankArr[i], 22.0f)
+                GLES20.glUniform4f(uActorLook, lanceArr[i], jumpPitch[i], jumpArcArr[i], auxWArr[i])
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, cavDetailCount)
+            }
+        }
+        // Pass 3: Heraldic fabric caparison, knight surcoat, flowing cape & lance pennant!
+        bindMaterial(canvasMat)
+        if (cavCoatVbo != 0 && cavCoatCount > 0) {
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            bindMainVboPointers(cavCoatVbo)
+            for (i in 0 until n) {
+                GLES20.glUniform3f(uActorPos, cx[i], cy[i], cz[i])
+                GLES20.glUniform2f(uActorRot, aCos[i], aSin[i])
+                GLES20.glUniform4f(uActorAnim, gallopPhi[i], gallopAmp[i], bankArr[i], 22.0f)
+                GLES20.glUniform4f(uActorLook, lanceArr[i], jumpPitch[i], jumpArcArr[i], auxWArr[i])
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, cavCoatCount)
+            }
+        }
+        // Pass 4: High-specular glossy pass for expressive dark horse eyes, polished keratin hooves, steel chanfron, brass rings & plate armor!
+        if (cavMetalVbo != 0 && cavMetalCount > 0) {
+            GLES20.glUniform1f(uIsGround, -9f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            bindMainVboPointers(cavMetalVbo)
+            for (i in 0 until n) {
+                GLES20.glUniform3f(uActorPos, cx[i], cy[i], cz[i])
+                GLES20.glUniform2f(uActorRot, aCos[i], aSin[i])
+                GLES20.glUniform4f(uActorAnim, gallopPhi[i], gallopAmp[i], bankArr[i], 22.0f)
+                GLES20.glUniform4f(uActorLook, lanceArr[i], jumpPitch[i], jumpArcArr[i], auxWArr[i])
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, cavMetalCount)
+            }
+        }
+    }
+
+    /** Renders 14 Living Unarmored Horses & Foals inside the Anno Horse Stables ("아노 마구간"). */
+    private fun renderHorseStableHorses(elapsed: Float, canvasMat: MaterialGl) {
+        val actors = stableHorseActors
+        if (actors.isEmpty()) return
+        if (!worldExpansion.isSphereVisible(WorldGeography.HORSE_STABLE_X, 2.5f, WorldGeography.HORSE_STABLE_Z, 28f)) return
+
+        val n = actors.size
+        val cx = FloatArray(n); val cy = FloatArray(n); val cz = FloatArray(n)
+        val aCos = FloatArray(n); val aSin = FloatArray(n)
+        val phiArr = FloatArray(n); val moveArr = FloatArray(n); val dipArr = FloatArray(n)
+        val yawArr = FloatArray(n); val tailArr = FloatArray(n); val bankArr = FloatArray(n)
+
+        for (i in 0 until n) {
+            val a = actors[i]
+            when (a.mode) {
+                StableHorseMode.STALL_PEEK -> {
+                    cx[i] = a.x; cy[i] = a.y; cz[i] = a.z
+                    aCos[i] = cos(a.yaw); aSin[i] = sin(a.yaw)
+                    phiArr[i] = elapsed * 2.1f + a.phase
+                    moveArr[i] = 0f
+                    dipArr[i] = 0.06f + sin(elapsed * 1.15f + a.phase) * 0.08f
+                    yawArr[i] = sin(elapsed * 0.65f + a.phase * 1.7f) * 0.34f
+                    tailArr[i] = sin(elapsed * 2.4f + a.phase) * 0.24f
+                    bankArr[i] = 0f
+                }
+                StableHorseMode.HITCHED_REST -> {
+                    cx[i] = a.x; cy[i] = a.y; cz[i] = a.z
+                    aCos[i] = cos(a.yaw); aSin[i] = sin(a.yaw)
+                    phiArr[i] = elapsed * 1.9f + a.phase
+                    moveArr[i] = 0f
+                    dipArr[i] = 0.14f + sin(elapsed * 0.9f + a.phase) * 0.08f
+                    yawArr[i] = sin(elapsed * 0.55f + a.phase) * 0.22f
+                    tailArr[i] = sin(elapsed * 2.6f + a.phase) * 0.28f
+                    bankArr[i] = 0f
+                }
+                StableHorseMode.DRINKING -> {
+                    cx[i] = a.x; cy[i] = a.y; cz[i] = a.z
+                    aCos[i] = cos(a.yaw); aSin[i] = sin(a.yaw)
+                    val drinkCycle = (sin(elapsed * 0.68f + a.phase) * 0.5f + 0.5f).coerceIn(0f, 1f)
+                    val sip = smoothstepF(0.25f, 0.78f, drinkCycle)
+                    phiArr[i] = elapsed * 2.4f + a.phase
+                    moveArr[i] = 0f
+                    dipArr[i] = sip * 0.62f + sin(elapsed * 4.5f + a.phase) * 0.04f * sip
+                    yawArr[i] = sin(elapsed * 0.45f + a.phase) * 0.14f * (1f - sip)
+                    tailArr[i] = sin(elapsed * 2.5f + a.phase) * 0.26f
+                    bankArr[i] = 0f
+                }
+                StableHorseMode.GRAZING -> {
+                    cx[i] = a.x; cy[i] = a.y; cz[i] = a.z
+                    aCos[i] = cos(a.yaw); aSin[i] = sin(a.yaw)
+                    val grazeCycle = (sin(elapsed * 0.52f + a.phase) * 0.5f + 0.5f).coerceIn(0f, 1f)
+                    val nibble = smoothstepF(0.20f, 0.72f, grazeCycle)
+                    phiArr[i] = elapsed * 2.2f + a.phase
+                    moveArr[i] = 0f
+                    dipArr[i] = nibble * 0.76f + sin(elapsed * 5.2f + a.phase) * 0.05f * nibble
+                    yawArr[i] = sin(elapsed * 0.6f + a.phase * 1.4f) * (0.28f - 0.16f * nibble)
+                    tailArr[i] = sin(elapsed * 2.8f + a.phase) * 0.30f
+                    bankArr[i] = 0f
+                }
+                StableHorseMode.RING_TROT, StableHorseMode.FOAL_PLAY -> {
+                    val th = a.phase + elapsed * a.speed
+                    val wx = a.x + cos(th) * a.orbitRx
+                    val wz = a.z + sin(th) * a.orbitRz
+                    val vx = -a.orbitRx * sin(th)
+                    val vz = a.orbitRz * cos(th)
+                    val yaw = kotlin.math.atan2(vx, vz)
+                    cx[i] = wx
+                    cy[i] = WorldHorseStableBuilder.renderedTerrainY(wx, wz) + 0.085f
+                    cz[i] = wz
+                    aCos[i] = cos(yaw); aSin[i] = sin(yaw)
+                    val isFoal = (a.mode == StableHorseMode.FOAL_PLAY)
+                    phiArr[i] = elapsed * (if (isFoal) 11.2f else 8.8f) + a.phase * 2.0f
+                    moveArr[i] = if (isFoal) 0.92f else 0.82f
+                    dipArr[i] = 0.04f
+                    yawArr[i] = 0.08f
+                    tailArr[i] = sin(elapsed * 4.2f + a.phase) * 0.18f
+                    bankArr[i] = abs(cos(th)) * 0.13f
+                }
+            }
+        }
+
+        // Grounded oval equine contact shadows (reuses cowShadowVbo!)
+        if (cowShadowVbo != 0 && distance < 290f) {
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            GLES20.glDepthMask(false)
+            GLES20.glUniform1f(uIsGround, -6f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+            GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+            bindMainVboPointers(cowShadowVbo)
+            for (i in 0 until n) {
+                val a = actors[i]
+                val gy = WorldHorseStableBuilder.renderedTerrainY(cx[i], cz[i]) + 0.10f
+                val s = a.scale * 0.98f
+                GLES20.glUniform3f(uActorPos, cx[i] + 0.12f, gy, cz[i] + 0.10f)
+                GLES20.glUniform2f(uActorRot, aCos[i] * s, aSin[i] * s)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
+            }
+            GLES20.glDepthMask(true)
+            GLES20.glDisable(GLES20.GL_BLEND)
+        }
+
+        // Bind 512x512 silky directional animal-coat PBR diffuse + Sobel hair bump/sheen!
+        val horseHideMat = worldExpansion.getCowHideMat() ?: canvasMat
+        bindMaterial(horseHideMat)
+        GLES20.glUniform1f(uIsGround, 0f)
+        if (stableHorseCoatVbo != 0 && stableHorseCoatCount > 0) {
+            bindMainVboPointers(stableHorseCoatVbo)
+            for (i in 0 until n) {
+                val a = actors[i]
+                GLES20.glUniform3f(uActorTint, a.coatR, a.coatG, a.coatB)
+                GLES20.glUniform3f(uActorPos, cx[i], cy[i], cz[i])
+                GLES20.glUniform2f(uActorRot, aCos[i], aSin[i])
+                GLES20.glUniform4f(uActorAnim, phiArr[i], moveArr[i], dipArr[i], 23.0f)
+                GLES20.glUniform4f(uActorLook, yawArr[i], tailArr[i], a.scale, bankArr[i])
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, stableHorseCoatCount)
+            }
+        }
+        if (stableHorseDetailVbo != 0 && stableHorseDetailCount > 0) {
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            bindMainVboPointers(stableHorseDetailVbo)
+            for (i in 0 until n) {
+                val a = actors[i]
+                GLES20.glUniform3f(uActorPos, cx[i], cy[i], cz[i])
+                GLES20.glUniform2f(uActorRot, aCos[i], aSin[i])
+                GLES20.glUniform4f(uActorAnim, phiArr[i], moveArr[i], dipArr[i], 23.0f)
+                GLES20.glUniform4f(uActorLook, yawArr[i], tailArr[i], a.scale, bankArr[i])
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, stableHorseDetailCount)
+            }
+        }
+        // High-specular glossy pass for expressive dark horse eyes, polished keratin hooves & brass halter O-rings!
+        if (stableHorseGlintVbo != 0 && stableHorseGlintCount > 0) {
+            bindMaterial(canvasMat)
+            GLES20.glUniform1f(uIsGround, -9f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            bindMainVboPointers(stableHorseGlintVbo)
+            for (i in 0 until n) {
+                val a = actors[i]
+                GLES20.glUniform3f(uActorPos, cx[i], cy[i], cz[i])
+                GLES20.glUniform2f(uActorRot, aCos[i], aSin[i])
+                GLES20.glUniform4f(uActorAnim, phiArr[i], moveArr[i], dipArr[i], 23.0f)
+                GLES20.glUniform4f(uActorLook, yawArr[i], tailArr[i], a.scale, bankArr[i])
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, stableHorseGlintCount)
+            }
+        }
+    }
+
+    /** Renders 2 live-firing Counterweight Trebuchets with soaring 3D stone boulders + 10 ultra-detailed realistic Siege Engineers! */
+    private fun renderSiegeWorkshopUnits(elapsed: Float, canvasMat: MaterialGl) {
+        if (!worldExpansion.isSphereVisible(WorldGeography.SIEGE_WORKSHOP_X, 3.5f, WorldGeography.SIEGE_WORKSHOP_Z, 30f)) return
+
+        fun smooth01(x: Float): Float { val t = x.coerceIn(0f, 1f); return t * t * (3f - 2f * t) }
+        fun lerpF(a: Float, b: Float, t: Float): Float = a + (b - a) * t
+
+        // --- A. TWO LIVE COUNTERWEIGHT TREBUCHETS LAUNCHING 3D LIMESTONE BOULDERS INTO THE STONE TEST WALL ---
+        val trebs = trebuchetActors
+        if (trebs.isNotEmpty() && trebuchetWoodVbo != 0) {
+            val tn = trebs.size
+            val armAngArr = FloatArray(tn)
+            val cwSwingArr = FloatArray(tn)
+            val recoilArr = FloatArray(tn)
+            val tCos = FloatArray(tn); val tSin = FloatArray(tn)
+            val bVis = BooleanArray(tn)
+            val bX = FloatArray(tn); val bY = FloatArray(tn); val bZ = FloatArray(tn); val bSpin = FloatArray(tn)
+
+            val cycle = 5.3f
+            for (i in 0 until tn) {
+                val a = trebs[i]
+                tCos[i] = cos(a.yaw); tSin[i] = sin(a.yaw)
+                val raw = elapsed + a.phase
+                val u = ((raw % cycle) + cycle) % cycle / cycle
+                var armAng: Float
+                var cwSwing: Float
+                var recoil = 0f
+                when {
+                    u < 0.36f -> {
+                        // Winch slowly cranks long throwing arm down & hoists heavy counterweight high!
+                        val k = smooth01(u / 0.36f)
+                        armAng = lerpF(0.18f, -0.82f, k)
+                        cwSwing = sin(k * PI.toFloat()) * 0.08f
+                    }
+                    u < 0.46f -> {
+                        // Tense aim-and-hold at full tension!
+                        val k = (u - 0.36f) / 0.10f
+                        armAng = -0.82f + sin(k * PI.toFloat() * 4f) * 0.006f
+                        cwSwing = sin(k * PI.toFloat() * 2f) * 0.03f
+                    }
+                    u < 0.58f -> {
+                        // EXPLOSIVE RELEASE: Counterweight plunges, throwing arm whips violently overhead!
+                        val k = smooth01((u - 0.46f) / 0.12f)
+                        armAng = lerpF(-0.82f, 1.18f, k)
+                        cwSwing = -sin(k * PI.toFloat()) * 0.22f
+                        recoil = sin(k * PI.toFloat()) * 0.045f
+                    }
+                    u < 0.84f -> {
+                        // Damped pendulum recovery oscillation of throwing beam & hanging ballast hopper!
+                        val k = (u - 0.58f) / 0.26f
+                        val damp = (1f - k) * (1f - k)
+                        armAng = lerpF(1.18f, 0.18f, smooth01(k)) + sin(k * PI.toFloat() * 3.0f) * 0.26f * damp
+                        cwSwing = cos(k * PI.toFloat() * 3.5f) * 0.24f * damp
+                    }
+                    else -> {
+                        // Brief reload pause
+                        armAng = 0.18f
+                        cwSwing = sin((u - 0.84f) * 18f) * 0.015f
+                    }
+                }
+                armAngArr[i] = armAng
+                cwSwingArr[i] = cwSwing
+                recoilArr[i] = recoil
+
+                // Boulder position: rides in leather sling cradle during cock/whip (u < 0.56), then soars in parabolic arc!
+                if (u < 0.56f) {
+                    val ca = cos(armAng); val sa = sin(armAng)
+                    val relY = -0.73f; val relZ = -3.66f
+                    val ly = 3.25f + (relY * ca - relZ * sa)
+                    val lz = relY * sa + relZ * ca
+                    bX[i] = a.x + lz * tSin[i]
+                    bY[i] = a.y + max(0.76f, ly)
+                    bZ[i] = a.z + lz * tCos[i]
+                    bSpin[i] = armAng * 1.5f
+                    bVis[i] = true
+                } else if (u < 0.84f) {
+                    // Parabolic soaring boulder trajectory from overhead sling release straight into Stone Test Wall bullseye!
+                    val ft = ((u - 0.56f) / 0.28f).coerceIn(0f, 1f)
+                    val sx = a.x - 0.55f * tSin[i]
+                    val sy = a.y + 6.35f
+                    val sz = a.z - 0.55f * tCos[i]
+                    bX[i] = sx + (a.targetX - sx) * ft
+                    bZ[i] = sz + (a.targetZ - sz) * ft
+                    bY[i] = sy + (a.targetY - sy) * ft + 4.0f * ft * (1f - ft) * 4.5f
+                    bSpin[i] = ft * 16.5f
+                    bVis[i] = true
+                } else {
+                    bVis[i] = false
+                }
+            }
+
+            if (villagerShadowVbo != 0 && distance < 300f) {
+                GLES20.glEnable(GLES20.GL_BLEND)
+                GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+                GLES20.glDepthMask(false)
+                GLES20.glUniform1f(uIsGround, -6f)
+                GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+                GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+                GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+                bindMainVboPointers(villagerShadowVbo)
+                for (i in 0 until tn) {
+                    val a = trebs[i]
+                    GLES20.glUniform3f(uActorPos, a.x + 0.3f, a.y + 0.02f, a.z + 0.2f)
+                    GLES20.glUniform2f(uActorRot, 4.4f, 0f)
+                    GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
+                }
+                GLES20.glDepthMask(true)
+                GLES20.glDisable(GLES20.GL_BLEND)
+            }
+
+            bindMaterial(canvasMat)
+            GLES20.glUniform1f(uIsGround, 0f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            bindMainVboPointers(trebuchetWoodVbo)
+            for (i in 0 until tn) {
+                val a = trebs[i]
+                GLES20.glUniform3f(uActorPos, a.x, a.y, a.z)
+                GLES20.glUniform2f(uActorRot, tCos[i], tSin[i])
+                GLES20.glUniform4f(uActorAnim, armAngArr[i], cwSwingArr[i], recoilArr[i], 24.0f)
+                GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, trebuchetWoodCount)
+            }
+            if (trebuchetMetalVbo != 0 && trebuchetMetalCount > 0) {
+                GLES20.glUniform1f(uIsGround, -9f)
+                bindMainVboPointers(trebuchetMetalVbo)
+                for (i in 0 until tn) {
+                    val a = trebs[i]
+                    GLES20.glUniform3f(uActorPos, a.x, a.y, a.z)
+                    GLES20.glUniform2f(uActorRot, tCos[i], tSin[i])
+                    GLES20.glUniform4f(uActorAnim, armAngArr[i], cwSwingArr[i], recoilArr[i], 24.0f)
+                    GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+                    GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, trebuchetMetalCount)
+                }
+            }
+            if (trebuchetBoulderVbo != 0 && trebuchetBoulderCount > 0) {
+                GLES20.glUniform1f(uIsGround, 0f)
+                bindMainVboPointers(trebuchetBoulderVbo)
+                for (i in 0 until tn) {
+                    if (!bVis[i]) continue
+                    GLES20.glUniform3f(uActorPos, bX[i], bY[i], bZ[i])
+                    GLES20.glUniform2f(uActorRot, 1f, 0f)
+                    GLES20.glUniform4f(uActorAnim, bSpin[i], 0f, 0f, 24.0f)
+                    GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+                    GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, trebuchetBoulderCount)
+                }
+            }
+        }
+
+        // --- B. TEN ULTRA-DETAILED PHOTOREALISTIC HUMAN SIEGE CRAFTSMEN & BLACKSMITHS ---
+        val engs = siegeEngineerActors
+        if (engs.isEmpty() || siegeEngBodyVbo == 0) return
+        val en = engs.size
+        val rightActArr = FloatArray(en)
+        val leftActArr = FloatArray(en)
+        val leanArr = FloatArray(en)
+        val modeArr = FloatArray(en)
+        val breathArr = FloatArray(en)
+        val headYawArr = FloatArray(en)
+        val headPitchArr = FloatArray(en)
+        val kneeDipArr = FloatArray(en)
+        val eCos = FloatArray(en); val eSin = FloatArray(en)
+
+        for (i in 0 until en) {
+            val a = engs[i]
+            eCos[i] = cos(a.yaw); eSin[i] = sin(a.yaw)
+            breathArr[i] = sin(elapsed * 2.15f + a.phase * 1.4f)
+            modeArr[i] = 25.0f
+            when (a.role) {
+                SiegeEngineerRole.HAMMERING -> {
+                    // 4-phase realistic forge/carpentry strike: wind-up -> accelerating downstroke -> steel impact bounce -> reset!
+                    val cyc = ((elapsed * 0.86f + a.phase) % 1f + 1f) % 1f
+                    if (cyc < 0.42f) {
+                        val k = smooth01(cyc / 0.42f)
+                        rightActArr[i] = lerpF(0.16f, -1.24f, k) // Coiled overhead raise with wrist cock
+                        leftActArr[i] = lerpF(0.08f, -0.06f, k)  // Tongs steady workpiece
+                        leanArr[i] = lerpF(0.13f, -0.07f, k)     // Open chest on wind-up
+                        kneeDipArr[i] = lerpF(0.024f, 0.004f, k)
+                        headPitchArr[i] = 0.25f + 0.04f * k
+                        headYawArr[i] = sin(elapsed * 0.9f + a.phase) * 0.05f
+                    } else if (cyc < 0.56f) {
+                        val u = (cyc - 0.42f) / 0.14f
+                        val k = u * u // Gravity-assisted accelerating hammer downstroke!
+                        rightActArr[i] = lerpF(-1.24f, 0.62f, k)
+                        leftActArr[i] = lerpF(-0.06f, 0.12f, k)
+                        leanArr[i] = lerpF(-0.07f, 0.27f, k)     // Hip-driven forward power lean
+                        kneeDipArr[i] = lerpF(0.004f, 0.072f, k) // Knees drop into the strike!
+                        headPitchArr[i] = 0.31f
+                        headYawArr[i] = -0.03f
+                    } else if (cyc < 0.72f) {
+                        val u = (cyc - 0.56f) / 0.16f
+                        // Authentic metallic double-tap recoil bounce off anvil/iron bracket!
+                        val bounce = sin(u * PI.toFloat() * 2.0f) * (1f - u) * 0.18f
+                        rightActArr[i] = lerpF(0.58f, 0.24f, smooth01(u)) - bounce
+                        leftActArr[i] = 0.12f - 0.08f * smooth01(u) // Slight billet turn with tongs
+                        leanArr[i] = lerpF(0.27f, 0.19f, smooth01(u))
+                        kneeDipArr[i] = lerpF(0.072f, 0.044f, smooth01(u))
+                        headPitchArr[i] = 0.30f - 0.03f * u
+                        headYawArr[i] = -0.03f + 0.05f * u
+                    } else {
+                        val k = smooth01((cyc - 0.72f) / 0.28f)
+                        rightActArr[i] = lerpF(0.24f, 0.16f, k)
+                        leftActArr[i] = lerpF(0.04f, 0.08f, k)
+                        leanArr[i] = lerpF(0.19f, 0.13f, k)
+                        kneeDipArr[i] = lerpF(0.044f, 0.024f, k)
+                        headPitchArr[i] = lerpF(0.27f, 0.25f, k)
+                        headYawArr[i] = sin(elapsed * 0.9f + a.phase) * 0.07f
+                    }
+                }
+                SiegeEngineerRole.SAWING -> {
+                    // Rhythmic linear push-pull timber sawing stroke at the sawhorse bench & battering ram!
+                    modeArr[i] = 25.6f
+                    val ph = elapsed * 4.85f + a.phase * 2.1f
+                    // Asymmetric saw stroke: firm cutting forward push + crisp draw-back
+                    val stroke = sin(ph) + 0.18f * sin(ph * 2f)
+                    rightActArr[i] = stroke // [-1.15..+1.15] linear push-pull amplitude in shader 25.6!
+                    leftActArr[i] = 0.24f + stroke * 0.04f // Left hand bracing heavy oak timber firmly
+                    leanArr[i] = 0.22f + stroke * 0.085f   // Torso rocks forward into every cutting stroke
+                    kneeDipArr[i] = 0.042f + stroke * 0.022f
+                    headPitchArr[i] = 0.34f + stroke * 0.045f // Eyes locked on saw cut line, nodding rhythmically!
+                    headYawArr[i] = 0.08f + sin(elapsed * 0.7f + a.phase) * 0.05f
+                }
+                SiegeEngineerRole.TREBUCHET_CREW -> {
+                    // Synced 1:1 with the 5.3s Counterweight Trebuchet firing cycle!
+                    val u = (((elapsed + a.phase) % 5.3f) + 5.3f) % 5.3f / 5.3f
+                    if (u < 0.36f) {
+                        // Phase 1: Heavy two-handed treadwheel winch cranking!
+                        val crank = elapsed * 5.6f + a.phase
+                        rightActArr[i] = sin(crank) * 0.56f - 0.12f
+                        leftActArr[i] = -sin(crank) * 0.48f - 0.06f
+                        leanArr[i] = 0.20f + cos(crank) * 0.09f
+                        kneeDipArr[i] = 0.045f + abs(sin(crank)) * 0.032f
+                        headPitchArr[i] = 0.16f
+                        headYawArr[i] = -0.22f
+                    } else if (u < 0.46f) {
+                        // Phase 2: Step back & raise right arm high in a crisp "FIRE!" release signal!
+                        val k = smooth01((u - 0.36f) / 0.10f)
+                        rightActArr[i] = lerpF(-0.12f, -1.32f, k)
+                        leftActArr[i] = lerpF(-0.06f, 0.28f, k)
+                        leanArr[i] = lerpF(0.18f, -0.05f, k)
+                        kneeDipArr[i] = lerpF(0.045f, 0.008f, k)
+                        headPitchArr[i] = lerpF(0.16f, -0.18f, k)
+                        headYawArr[i] = lerpF(-0.22f, -0.06f, k)
+                    } else if (u < 0.84f) {
+                        // Phase 3: Pitch head UP & pan East tracking the real 3D soaring limestone boulder across the sky!
+                        val fl = smooth01((u - 0.46f) / 0.38f)
+                        val skyApex = sin(fl * PI.toFloat())
+                        rightActArr[i] = lerpF(-1.32f, -0.28f, smooth01((u - 0.46f) / 0.14f))
+                        leftActArr[i] = 0.26f
+                        leanArr[i] = -0.05f - skyApex * 0.04f
+                        kneeDipArr[i] = 0.010f
+                        headPitchArr[i] = -0.14f - skyApex * 0.36f // Looks high up into the sky at apex!
+                        headYawArr[i] = lerpF(-0.18f, 0.38f, fl)   // Pans smoothly toward Target Impact Wall!
+                    } else {
+                        // Phase 4: Satisfied impact nod & lean back toward winch for next reload!
+                        val k = smooth01((u - 0.84f) / 0.16f)
+                        val nod = sin(k * PI.toFloat()) * 0.14f
+                        rightActArr[i] = lerpF(-0.28f, -0.10f, k)
+                        leftActArr[i] = lerpF(0.26f, -0.04f, k)
+                        leanArr[i] = lerpF(-0.05f, 0.16f, k)
+                        kneeDipArr[i] = lerpF(0.010f, 0.040f, k)
+                        headPitchArr[i] = lerpF(-0.10f, 0.16f, k) + nod
+                        headYawArr[i] = lerpF(0.38f, -0.22f, k)
+                    }
+                }
+                SiegeEngineerRole.ARCHITECT_INSPECT -> {
+                    // Master Siege Architect: traces parchment blueprints, then lifts chin to inspect the Siege Tower & nods!
+                    val cyc = ((elapsed * 0.15f + a.phase) % 1f + 1f) % 1f
+                    if (cyc < 0.54f) {
+                        val scan = sin(elapsed * 1.55f + a.phase)
+                        rightActArr[i] = 0.18f + scan * 0.16f // Hand tracing drafting lines
+                        leftActArr[i] = 0.16f
+                        leanArr[i] = 0.23f + breathArr[i] * 0.015f
+                        kneeDipArr[i] = 0.025f
+                        headPitchArr[i] = 0.34f + sin(elapsed * 0.9f) * 0.03f
+                        headYawArr[i] = scan * 0.22f
+                    } else if (cyc < 0.84f) {
+                        val u = (cyc - 0.54f) / 0.30f
+                        val lift = sin(u * PI.toFloat()).coerceAtLeast(0f)
+                        val nod = sin(u * PI.toFloat() * 4f) * 0.06f * lift
+                        rightActArr[i] = lerpF(0.18f, -0.34f, lift) // Thoughtful appraisal gesture
+                        leftActArr[i] = lerpF(0.16f, 0.24f, lift)
+                        leanArr[i] = lerpF(0.23f, 0.01f, lift)
+                        kneeDipArr[i] = lerpF(0.025f, 0.005f, lift)
+                        headPitchArr[i] = lerpF(0.34f, -0.15f, lift) + nod // Glances up at Siege Tower & nods!
+                        headYawArr[i] = lerpF(0.0f, -0.42f, lift)
+                    } else {
+                        val k = smooth01((cyc - 0.84f) / 0.16f)
+                        rightActArr[i] = lerpF(0.18f, 0.18f, k)
+                        leftActArr[i] = 0.16f
+                        leanArr[i] = 0.23f
+                        kneeDipArr[i] = 0.025f
+                        headPitchArr[i] = 0.34f
+                        headYawArr[i] = sin(elapsed * 1.2f) * 0.14f
+                    }
+                }
+                SiegeEngineerRole.GATE_WARDEN -> {
+                    // Senior Artificer at South Gate: natural relaxed breathing stance, weight-shift & alert scanning!
+                    val wave = sin(elapsed * 0.42f + a.phase)
+                    rightActArr[i] = 0.34f + breathArr[i] * 0.04f // Hammer resting relaxed at side
+                    leftActArr[i] = 0.18f - maxOf(0f, wave - 0.65f) * 1.25f // Occasional calm welcoming hand gesture
+                    leanArr[i] = 0.02f + breathArr[i] * 0.015f
+                    kneeDipArr[i] = 0.012f + (sin(elapsed * 0.55f + a.phase) * 0.5f + 0.5f) * 0.014f
+                    headPitchArr[i] = 0.02f + sin(elapsed * 0.48f + a.phase) * 0.05f
+                    headYawArr[i] = sin(elapsed * 0.58f + a.phase) * 0.42f
+                }
+            }
+        }
+
+        if (villagerShadowVbo != 0 && distance < 260f) {
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            GLES20.glDepthMask(false)
+            GLES20.glUniform1f(uIsGround, -6f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+            GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+            bindMainVboPointers(villagerShadowVbo)
+            for (i in 0 until en) {
+                val a = engs[i]
+                GLES20.glUniform3f(uActorPos, a.x + 0.08f, a.y + 0.015f, a.z + 0.06f)
+                GLES20.glUniform2f(uActorRot, 1.32f, 0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
+            }
+            GLES20.glDepthMask(true)
+            GLES20.glDisable(GLES20.GL_BLEND)
+        }
+
+        bindMaterial(canvasMat)
+        GLES20.glUniform1f(uIsGround, 0f)
+        GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+        bindMainVboPointers(siegeEngBodyVbo)
+        for (i in 0 until en) {
+            val a = engs[i]
+            GLES20.glUniform3f(uActorPos, a.x, a.y, a.z)
+            GLES20.glUniform2f(uActorRot, eCos[i], eSin[i])
+            GLES20.glUniform4f(uActorAnim, rightActArr[i], leftActArr[i], leanArr[i], modeArr[i])
+            GLES20.glUniform4f(uActorLook, breathArr[i], headYawArr[i], headPitchArr[i], kneeDipArr[i])
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, siegeEngBodyCount)
+        }
+        if (siegeEngCoatVbo != 0 && siegeEngCoatCount > 0) {
+            bindMainVboPointers(siegeEngCoatVbo)
+            for (i in 0 until en) {
+                val a = engs[i]
+                GLES20.glUniform3f(uActorTint, a.coatR, a.coatG, a.coatB)
+                GLES20.glUniform3f(uActorPos, a.x, a.y, a.z)
+                GLES20.glUniform2f(uActorRot, eCos[i], eSin[i])
+                GLES20.glUniform4f(uActorAnim, rightActArr[i], leftActArr[i], leanArr[i], modeArr[i])
+                GLES20.glUniform4f(uActorLook, breathArr[i], headYawArr[i], headPitchArr[i], kneeDipArr[i])
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, siegeEngCoatCount)
+            }
+        }
+        if (siegeEngMetalVbo != 0 && siegeEngMetalCount > 0) {
+            GLES20.glUniform1f(uIsGround, -9f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            bindMainVboPointers(siegeEngMetalVbo)
+            for (i in 0 until en) {
+                val a = engs[i]
+                GLES20.glUniform3f(uActorPos, a.x, a.y, a.z)
+                GLES20.glUniform2f(uActorRot, eCos[i], eSin[i])
+                GLES20.glUniform4f(uActorAnim, rightActArr[i], leftActArr[i], leanArr[i], modeArr[i])
+                GLES20.glUniform4f(uActorLook, breathArr[i], headYawArr[i], headPitchArr[i], kneeDipArr[i])
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, siegeEngMetalCount)
+            }
+        }
+    }
+
+    private fun renderMarketplaceCrowd(elapsed: Float, canvasMat: MaterialGl) {
+        val actors = marketCitizenActors
+        if (actors.isEmpty() || marketCitBodyVbo == 0) return
+        val mx = WorldGeography.MARKETPLACE_X
+        val mz = WorldGeography.MARKETPLACE_Z
+        val my = WorldMarketplaceBuilder.renderedTerrainY(mx, mz)
+        if (!worldExpansion.isSphereVisible(mx, my + 2.5f, mz, 32f)) return
+
+        // Two clean cobblestone promenade loops around the central fountain & themed stalls
+        val outerLoop = arrayOf(
+            floatArrayOf(-10.4f, -6.2f),
+            floatArrayOf(-10.4f, 1.4f),
+            floatArrayOf(-10.4f, 9.8f),
+            floatArrayOf(-5.6f, 10.6f),
+            floatArrayOf(5.6f, 10.6f),
+            floatArrayOf(10.4f, 9.8f),
+            floatArrayOf(10.4f, 1.4f),
+            floatArrayOf(10.4f, -6.2f),
+            floatArrayOf(0.0f, -6.4f)
+        )
+        val innerLoop = arrayOf(
+            floatArrayOf(-6.4f, -4.4f),
+            floatArrayOf(-6.4f, 6.8f),
+            floatArrayOf(6.4f, 6.8f),
+            floatArrayOf(6.4f, -4.4f)
+        )
+
+        val n = actors.size
+        val pxArr = FloatArray(n); val pyArr = FloatArray(n); val pzArr = FloatArray(n)
+        val cArr = FloatArray(n); val sArr = FloatArray(n)
+        val phiArr = FloatArray(n); val walkArr = FloatArray(n); val gestArr = FloatArray(n)
+        val breathArr = FloatArray(n); val yawArr = FloatArray(n); val pitchArr = FloatArray(n)
+
+        for (i in 0 until n) {
+            val a = actors[i]
+            val breath = sin(elapsed * 2.0f + a.phaseOffset * 1.7f)
+            breathArr[i] = breath
+            if (a.role == MarketCitizenRole.MERCHANT) {
+                val wx = mx + a.homeLx
+                val wz = mz + a.homeLz
+                pxArr[i] = wx
+                pyArr[i] = WorldMarketplaceBuilder.renderedTerrainY(wx, wz) + 0.065f
+                pzArr[i] = wz
+                val lookSweep = sin(elapsed * 0.72f + a.phaseOffset * 2.1f)
+                val yaw = a.faceYaw + lookSweep * 0.14f
+                cArr[i] = cos(yaw); sArr[i] = sin(yaw)
+                phiArr[i] = 0f
+                walkArr[i] = 0f
+                // Friendly merchant gesturing periodically to greet shoppers & showcase goods!
+                val waveGate = smoothstepF(0.25f, 0.85f, sin(elapsed * 0.58f + a.phaseOffset * 1.9f))
+                gestArr[i] = waveGate * (0.65f + 0.35f * sin(elapsed * 3.4f + a.phaseOffset))
+                yawArr[i] = lookSweep * 0.34f
+                pitchArr[i] = -0.04f + 0.08f * sin(elapsed * 1.1f + a.phaseOffset)
+            } else {
+                val loop = if (a.loopIndex == 0) outerLoop else innerLoop
+                val segCount = loop.size
+                val segDur = if (a.loopIndex == 0) 6.2f else 6.8f
+                val totalT = ((elapsed * (a.walkSpeed / 1.4f) + a.phaseOffset * segDur * 1.3f) % (segCount * segDur))
+                val segIdx = (totalT / segDur).toInt().coerceIn(0, segCount - 1)
+                val segU = (totalT - segIdx * segDur) / segDur
+                // Walk briskly for 0..0.78 of segment, then pause gently 0.78..1.0 to browse stalls/fountain!
+                val moveU = (segU / 0.78f).coerceIn(0f, 1f)
+                val easedU = moveU * moveU * (3f - 2f * moveU)
+                val p0 = loop[segIdx]
+                val p1 = loop[(segIdx + 1) % segCount]
+                val lx = p0[0] + (p1[0] - p0[0]) * easedU
+                val lz = p0[1] + (p1[1] - p0[1]) * easedU
+                val wx = mx + lx
+                val wz = mz + lz
+                pxArr[i] = wx
+                pyArr[i] = WorldMarketplaceBuilder.renderedTerrainY(wx, wz) + 0.068f
+                pzArr[i] = wz
+                val dx = p1[0] - p0[0]; val dz = p1[1] - p0[1]
+                val moveYaw = kotlin.math.atan2(dx.toDouble(), dz.toDouble()).toFloat()
+                val walking = if (segU < 0.76f) {
+                    smoothstepF(0.0f, 0.08f, segU) * (1f - smoothstepF(0.68f, 0.76f, segU))
+                } else 0f
+                // When paused, turn gently toward the nearest stall or central fountain!
+                val browseYaw = if (a.loopIndex == 0) {
+                    if (abs(lx) > 8.5f) (if (lx < 0f) (-PI * 0.5).toFloat() else (PI * 0.5).toFloat())
+                    else if (lz > 8.5f) 0f else PI.toFloat()
+                } else {
+                    kotlin.math.atan2((0f - lx).toDouble(), (1.2f - lz).toDouble()).toFloat()
+                }
+                var dYaw = browseYaw - moveYaw
+                while (dYaw > PI.toFloat()) dYaw -= (PI * 2.0).toFloat()
+                while (dYaw < -PI.toFloat()) dYaw += (PI * 2.0).toFloat()
+                val pauseBlend = 1f - walking
+                val finalYaw = moveYaw + dYaw * pauseBlend * 0.65f
+                cArr[i] = cos(finalYaw); sArr[i] = sin(finalYaw)
+                phiArr[i] = elapsed * 5.6f * (a.walkSpeed / 1.4f) + a.phaseOffset * 3.1f
+                walkArr[i] = walking
+                gestArr[i] = pauseBlend * 0.28f * (0.5f + 0.5f * sin(elapsed * 2.1f + a.phaseOffset))
+                yawArr[i] = sin(elapsed * 1.15f + a.phaseOffset * 2.3f) * (0.16f + 0.24f * pauseBlend)
+                pitchArr[i] = 0.06f * pauseBlend * sin(elapsed * 1.4f + a.phaseOffset)
+            }
+        }
+
+        // Crisp ground contact shadows beneath every merchant & shopper
+        if (villagerShadowVbo != 0 && distance < 260f) {
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            GLES20.glDepthMask(false)
+            GLES20.glUniform1f(uIsGround, -6f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+            GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+            bindMainVboPointers(villagerShadowVbo)
+            for (i in 0 until n) {
+                GLES20.glUniform3f(uActorPos, pxArr[i] + 0.07f, pyArr[i] + 0.015f, pzArr[i] + 0.05f)
+                GLES20.glUniform2f(uActorRot, 1.24f, 0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
+            }
+            GLES20.glDepthMask(true)
+            GLES20.glDisable(GLES20.GL_BLEND)
+        }
+
+        // 1. Body pass (skin, face, trousers, boots, linen apron & collar)
+        bindMaterial(canvasMat)
+        GLES20.glUniform1f(uIsGround, 0f)
+        GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+        bindMainVboPointers(marketCitBodyVbo)
+        for (i in 0 until n) {
+            GLES20.glUniform3f(uActorPos, pxArr[i], pyArr[i], pzArr[i])
+            GLES20.glUniform2f(uActorRot, cArr[i], sArr[i])
+            GLES20.glUniform4f(uActorAnim, phiArr[i], walkArr[i], gestArr[i], 26.0f)
+            GLES20.glUniform4f(uActorLook, breathArr[i], yawArr[i], pitchArr[i], 0f)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, marketCitBodyCount)
+        }
+
+        // 2. Colorful tailored Old World coat & beret pass (distinct color per merchant & shopper!)
+        if (marketCitCoatVbo != 0 && marketCitCoatCount > 0) {
+            bindMainVboPointers(marketCitCoatVbo)
+            for (i in 0 until n) {
+                val a = actors[i]
+                GLES20.glUniform3f(uActorTint, a.coatR, a.coatG, a.coatB)
+                GLES20.glUniform3f(uActorPos, pxArr[i], pyArr[i], pzArr[i])
+                GLES20.glUniform2f(uActorRot, cArr[i], sArr[i])
+                GLES20.glUniform4f(uActorAnim, phiArr[i], walkArr[i], gestArr[i], 26.0f)
+                GLES20.glUniform4f(uActorLook, breathArr[i], yawArr[i], pitchArr[i], 0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, marketCitCoatCount)
+            }
+        }
+
+        // 3. Glossy eyes & gilded brass belt buckle pass
+        if (marketCitMetalVbo != 0 && marketCitMetalCount > 0) {
+            GLES20.glUniform1f(uIsGround, -9f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            bindMainVboPointers(marketCitMetalVbo)
+            for (i in 0 until n) {
+                GLES20.glUniform3f(uActorPos, pxArr[i], pyArr[i], pzArr[i])
+                GLES20.glUniform2f(uActorRot, cArr[i], sArr[i])
+                GLES20.glUniform4f(uActorAnim, phiArr[i], walkArr[i], gestArr[i], 26.0f)
+                GLES20.glUniform4f(uActorLook, breathArr[i], yawArr[i], pitchArr[i], 0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, marketCitMetalCount)
+            }
+        }
+    }
+
+    private fun renderSmelterFoundryCrew(elapsed: Float, canvasMat: MaterialGl) {
+        val workers = smelterWorkerActors
+        if (workers.isEmpty() || smelterWorkBodyVbo == 0) return
+        val sx = WorldGeography.SMELTER_X
+        val sz = WorldGeography.SMELTER_Z
+        val sy = WorldSmelterBuilder.renderedTerrainY(sx, sz)
+        if (!worldExpansion.isSphereVisible(sx, sy + 4.5f, sz, 34f)) return
+
+        val haulerLoopA = arrayOf(
+            floatArrayOf(-11.2f, 2.2f),
+            floatArrayOf(-11.2f, 11.4f),
+            floatArrayOf(2.4f, 11.4f),
+            floatArrayOf(2.4f, 6.2f)
+        )
+        val haulerLoopB = arrayOf(
+            floatArrayOf(11.4f, 7.6f),
+            floatArrayOf(11.8f, 12.8f),
+            floatArrayOf(3.2f, 12.8f),
+            floatArrayOf(3.2f, 7.6f)
+        )
+
+        val n = workers.size
+        val pxArr = FloatArray(n); val pyArr = FloatArray(n); val pzArr = FloatArray(n)
+        val cArr = FloatArray(n); val sArr = FloatArray(n)
+        val aX = FloatArray(n); val aY = FloatArray(n); val aZ = FloatArray(n); val aW = FloatArray(n)
+        val lX = FloatArray(n); val lY = FloatArray(n); val lZ = FloatArray(n); val lW = FloatArray(n)
+
+        for (i in 0 until n) {
+            val w = workers[i]
+            val breath = sin(elapsed * 2.2f + w.phaseOffset * 1.8f)
+            lX[i] = breath
+            when (w.role) {
+                SmelterWorkerRole.FURNACE_STOKER -> {
+                    val wx = sx + w.homeLx
+                    val wz = sz + w.homeLz
+                    pxArr[i] = wx
+                    pyArr[i] = WorldSmelterBuilder.renderedTerrainY(wx, wz) + 0.062f
+                    pzArr[i] = wz
+                    cArr[i] = cos(w.faceYaw); sArr[i] = sin(w.faceYaw)
+                    // Rhythmic linear push-pull stoking & raking of the molten furnace tap arch!
+                    val stoke = sin(elapsed * 3.1f + w.phaseOffset)
+                    aX[i] = stoke
+                    aY[i] = 0.42f + stoke * 0.16f
+                    aZ[i] = 0.08f + stoke * 0.10f
+                    aW[i] = 25.6f
+                    lY[i] = sin(elapsed * 0.9f + w.phaseOffset) * 0.18f
+                    lZ[i] = 0.12f - stoke * 0.06f
+                    lW[i] = 0.025f + (stoke * 0.5f + 0.5f) * 0.035f
+                }
+                SmelterWorkerRole.INGOT_FORGER -> {
+                    val wx = sx + w.homeLx
+                    val wz = sz + w.homeLz
+                    pxArr[i] = wx
+                    pyArr[i] = WorldSmelterBuilder.renderedTerrainY(wx, wz) + 0.062f
+                    pzArr[i] = wz
+                    cArr[i] = cos(w.faceYaw); sArr[i] = sin(w.faceYaw)
+                    // Crisp overhead blacksmith hammer blow onto glowing red-hot ingot on anvil!
+                    val cyc = ((elapsed * 1.45f + w.phaseOffset) % 1.0f)
+                    val strike = if (cyc < 0.42f) {
+                        -1.22f * smoothstepF(0.0f, 0.42f, cyc) // wind-up overhead
+                    } else if (cyc < 0.58f) {
+                        val t = (cyc - 0.42f) / 0.16f
+                        -1.22f + 1.98f * (t * t) // sharp power strike!
+                    } else {
+                        0.76f * (1f - smoothstepF(0.58f, 1.0f, cyc)) // follow-through rebound
+                    }
+                    aX[i] = strike
+                    aY[i] = 0.56f + sin(elapsed * 1.45f + w.phaseOffset) * 0.08f
+                    aZ[i] = 0.14f + maxOf(0f, strike) * 0.18f
+                    aW[i] = 25.0f
+                    lY[i] = sin(elapsed * 1.2f + w.phaseOffset) * 0.10f
+                    lZ[i] = 0.28f + maxOf(0f, strike) * 0.08f
+                    lW[i] = 0.02f + maxOf(0f, strike) * 0.055f
+                }
+                SmelterWorkerRole.YARD_HAULER -> {
+                    val loop = if (w.loopIndex == 0) haulerLoopA else haulerLoopB
+                    val segCount = loop.size
+                    val segDur = 6.4f
+                    val totalT = ((elapsed + w.phaseOffset * segDur * 1.2f) % (segCount * segDur))
+                    val segIdx = (totalT / segDur).toInt().coerceIn(0, segCount - 1)
+                    val segU = (totalT - segIdx * segDur) / segDur
+                    val moveU = (segU / 0.80f).coerceIn(0f, 1f)
+                    val easedU = moveU * moveU * (3f - 2f * moveU)
+                    val p0 = loop[segIdx]
+                    val p1 = loop[(segIdx + 1) % segCount]
+                    val lx = p0[0] + (p1[0] - p0[0]) * easedU
+                    val lz = p0[1] + (p1[1] - p0[1]) * easedU
+                    val wx = sx + lx
+                    val wz = sz + lz
+                    pxArr[i] = wx
+                    pyArr[i] = WorldSmelterBuilder.renderedTerrainY(wx, wz) + 0.062f
+                    pzArr[i] = wz
+                    val moveYaw = kotlin.math.atan2((p1[0] - p0[0]).toDouble(), (p1[1] - p0[1]).toDouble()).toFloat()
+                    cArr[i] = cos(moveYaw); sArr[i] = sin(moveYaw)
+                    val walking = if (segU < 0.78f) {
+                        smoothstepF(0.0f, 0.08f, segU) * (1f - smoothstepF(0.70f, 0.78f, segU))
+                    } else 0f
+                    aX[i] = elapsed * 5.4f + w.phaseOffset * 2.5f
+                    aY[i] = walking
+                    aZ[i] = (1f - walking) * 0.24f * (0.5f + 0.5f * sin(elapsed * 2.4f + w.phaseOffset))
+                    aW[i] = 26.0f
+                    lY[i] = sin(elapsed * 1.1f + w.phaseOffset) * 0.22f
+                    lZ[i] = 0.06f
+                    lW[i] = 0f
+                }
+            }
+        }
+
+        // Ground contact shadow blobs
+        if (villagerShadowVbo != 0 && distance < 260f) {
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            GLES20.glDepthMask(false)
+            GLES20.glUniform1f(uIsGround, -6f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+            GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+            bindMainVboPointers(villagerShadowVbo)
+            for (i in 0 until n) {
+                GLES20.glUniform3f(uActorPos, pxArr[i] + 0.07f, pyArr[i] + 0.015f, pzArr[i] + 0.05f)
+                GLES20.glUniform2f(uActorRot, 1.30f, 0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
+            }
+            GLES20.glDepthMask(true)
+            GLES20.glDisable(GLES20.GL_BLEND)
+        }
+
+        bindMaterial(canvasMat)
+        GLES20.glUniform1f(uIsGround, 0f)
+        GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+        bindMainVboPointers(smelterWorkBodyVbo)
+        for (i in 0 until n) {
+            GLES20.glUniform3f(uActorPos, pxArr[i], pyArr[i], pzArr[i])
+            GLES20.glUniform2f(uActorRot, cArr[i], sArr[i])
+            GLES20.glUniform4f(uActorAnim, aX[i], aY[i], aZ[i], aW[i])
+            GLES20.glUniform4f(uActorLook, lX[i], lY[i], lZ[i], lW[i])
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, smelterWorkBodyCount)
+        }
+
+        if (smelterWorkCoatVbo != 0 && smelterWorkCoatCount > 0) {
+            bindMainVboPointers(smelterWorkCoatVbo)
+            for (i in 0 until n) {
+                val w = workers[i]
+                GLES20.glUniform3f(uActorTint, w.shirtR, w.shirtG, w.shirtB)
+                GLES20.glUniform3f(uActorPos, pxArr[i], pyArr[i], pzArr[i])
+                GLES20.glUniform2f(uActorRot, cArr[i], sArr[i])
+                GLES20.glUniform4f(uActorAnim, aX[i], aY[i], aZ[i], aW[i])
+                GLES20.glUniform4f(uActorLook, lX[i], lY[i], lZ[i], lW[i])
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, smelterWorkCoatCount)
+            }
+        }
+
+        if (smelterWorkMetalVbo != 0 && smelterWorkMetalCount > 0) {
+            GLES20.glUniform1f(uIsGround, -9f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            bindMainVboPointers(smelterWorkMetalVbo)
+            for (i in 0 until n) {
+                GLES20.glUniform3f(uActorPos, pxArr[i], pyArr[i], pzArr[i])
+                GLES20.glUniform2f(uActorRot, cArr[i], sArr[i])
+                GLES20.glUniform4f(uActorAnim, aX[i], aY[i], aZ[i], aW[i])
+                GLES20.glUniform4f(uActorLook, lX[i], lY[i], lZ[i], lW[i])
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, smelterWorkMetalCount)
+            }
+        }
+    }
+
+    /** Renders 6 straw-hatted 1.72m Orchard Pickers sorting fruit & strolling sunlit orchard aisles! */
+    private fun renderOrchardPickers(elapsed: Float, canvasMat: MaterialGl) {
+        val pickers = orchardPickerActors
+        if (pickers.isEmpty() || orchardPickBodyVbo == 0) return
+        val ox = WorldGeography.ORCHARD_X
+        val oz = WorldGeography.ORCHARD_Z
+        val oy = WorldOrchardBuilder.renderedTerrainY(ox, oz)
+        if (!worldExpansion.isSphereVisible(ox, oy + 2.5f, oz, 34f)) return
+
+        val groveLoopA = arrayOf(
+            floatArrayOf(0.0f, -10.5f),
+            floatArrayOf(0.0f, 0.0f),
+            floatArrayOf(14.8f, 0.0f),
+            floatArrayOf(0.0f, 0.0f),
+            floatArrayOf(0.0f, 10.5f),
+            floatArrayOf(0.0f, 0.0f)
+        )
+        val groveLoopB = arrayOf(
+            floatArrayOf(-6.8f, -1.2f),
+            floatArrayOf(0.0f, -1.2f),
+            floatArrayOf(0.0f, 11.2f),
+            floatArrayOf(-4.5f, 11.2f),
+            floatArrayOf(0.0f, 11.2f),
+            floatArrayOf(0.0f, -1.2f)
+        )
+
+        val n = pickers.size
+        val pxArr = FloatArray(n); val pyArr = FloatArray(n); val pzArr = FloatArray(n)
+        val cArr = FloatArray(n); val sArr = FloatArray(n)
+        val phiArr = FloatArray(n); val walkArr = FloatArray(n); val gestArr = FloatArray(n)
+        val breathArr = FloatArray(n); val yawArr = FloatArray(n); val pitchArr = FloatArray(n)
+
+        for (i in 0 until n) {
+            val p = pickers[i]
+            breathArr[i] = sin(elapsed * 2.0f + p.phaseOffset * 1.9f)
+            if (p.role == OrchardPickerRole.HARVEST_PICKER) {
+                val wx = ox + p.homeLx
+                val wz = oz + p.homeLz
+                pxArr[i] = wx
+                pyArr[i] = WorldOrchardBuilder.renderedTerrainY(wx, wz) + 0.056f
+                pzArr[i] = wz
+                val lookSweep = sin(elapsed * 0.78f + p.phaseOffset * 1.7f)
+                val yaw = p.faceYaw + lookSweep * 0.14f
+                cArr[i] = cos(yaw); sArr[i] = sin(yaw)
+                phiArr[i] = 0f
+                walkArr[i] = 0f
+                val pickGate = smoothstepF(0.10f, 0.80f, sin(elapsed * 0.65f + p.phaseOffset * 1.6f) * 0.5f + 0.5f)
+                gestArr[i] = 0.25f + pickGate * (0.55f + 0.22f * sin(elapsed * 3.1f + p.phaseOffset))
+                yawArr[i] = lookSweep * 0.30f
+                pitchArr[i] = -0.10f + 0.12f * sin(elapsed * 1.3f + p.phaseOffset)
+            } else {
+                val loop = if (p.loopIndex == 0) groveLoopA else groveLoopB
+                val segCount = loop.size
+                val segDur = 6.6f
+                val totalT = ((elapsed + p.phaseOffset * segDur * 1.25f) % (segCount * segDur))
+                val segIdx = (totalT / segDur).toInt().coerceIn(0, segCount - 1)
+                val segU = (totalT - segIdx * segDur) / segDur
+                val moveU = (segU / 0.78f).coerceIn(0f, 1f)
+                val easedU = moveU * moveU * (3f - 2f * moveU)
+                val p0 = loop[segIdx]
+                val p1 = loop[(segIdx + 1) % segCount]
+                val lx = p0[0] + (p1[0] - p0[0]) * easedU
+                val lz = p0[1] + (p1[1] - p0[1]) * easedU
+                val wx = ox + lx
+                val wz = oz + lz
+                pxArr[i] = wx
+                pyArr[i] = WorldOrchardBuilder.renderedTerrainY(wx, wz) + 0.056f
+                pzArr[i] = wz
+                val moveYaw = kotlin.math.atan2((p1[0] - p0[0]).toDouble(), (p1[1] - p0[1]).toDouble()).toFloat()
+                cArr[i] = cos(moveYaw); sArr[i] = sin(moveYaw)
+                val walking = if (segU < 0.76f) {
+                    smoothstepF(0.0f, 0.08f, segU) * (1f - smoothstepF(0.68f, 0.76f, segU))
+                } else 0f
+                phiArr[i] = elapsed * 5.2f + p.phaseOffset * 2.8f
+                walkArr[i] = walking
+                gestArr[i] = (1f - walking) * (0.35f + 0.25f * sin(elapsed * 2.4f + p.phaseOffset))
+                yawArr[i] = sin(elapsed * 1.05f + p.phaseOffset * 2.1f) * (0.18f + 0.22f * (1f - walking))
+                pitchArr[i] = -0.04f * (1f - walking)
+            }
+        }
+
+        // Ground contact shadows beneath every orchard picker
+        if (villagerShadowVbo != 0 && distance < 260f) {
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            GLES20.glDepthMask(false)
+            GLES20.glUniform1f(uIsGround, -6f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+            GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+            bindMainVboPointers(villagerShadowVbo)
+            for (i in 0 until n) {
+                GLES20.glUniform3f(uActorPos, pxArr[i] + 0.07f, pyArr[i] + 0.015f, pzArr[i] + 0.05f)
+                GLES20.glUniform2f(uActorRot, 1.24f, 0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
+            }
+            GLES20.glDepthMask(true)
+            GLES20.glDisable(GLES20.GL_BLEND)
+        }
+
+        bindMaterial(canvasMat)
+        GLES20.glUniform1f(uIsGround, 0f)
+        GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+        bindMainVboPointers(orchardPickBodyVbo)
+        for (i in 0 until n) {
+            GLES20.glUniform3f(uActorPos, pxArr[i], pyArr[i], pzArr[i])
+            GLES20.glUniform2f(uActorRot, cArr[i], sArr[i])
+            GLES20.glUniform4f(uActorAnim, phiArr[i], walkArr[i], gestArr[i], 26.0f)
+            GLES20.glUniform4f(uActorLook, breathArr[i], yawArr[i], pitchArr[i], 0f)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, orchardPickBodyCount)
+        }
+
+        if (orchardPickCoatVbo != 0 && orchardPickCoatCount > 0) {
+            bindMainVboPointers(orchardPickCoatVbo)
+            for (i in 0 until n) {
+                val p = pickers[i]
+                GLES20.glUniform3f(uActorTint, p.shirtR, p.shirtG, p.shirtB)
+                GLES20.glUniform3f(uActorPos, pxArr[i], pyArr[i], pzArr[i])
+                GLES20.glUniform2f(uActorRot, cArr[i], sArr[i])
+                GLES20.glUniform4f(uActorAnim, phiArr[i], walkArr[i], gestArr[i], 26.0f)
+                GLES20.glUniform4f(uActorLook, breathArr[i], yawArr[i], pitchArr[i], 0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, orchardPickCoatCount)
+            }
+        }
+
+        if (orchardPickMetalVbo != 0 && orchardPickMetalCount > 0) {
+            GLES20.glUniform1f(uIsGround, -9f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            bindMainVboPointers(orchardPickMetalVbo)
+            for (i in 0 until n) {
+                GLES20.glUniform3f(uActorPos, pxArr[i], pyArr[i], pzArr[i])
+                GLES20.glUniform2f(uActorRot, cArr[i], sArr[i])
+                GLES20.glUniform4f(uActorAnim, phiArr[i], walkArr[i], gestArr[i], 26.0f)
+                GLES20.glUniform4f(uActorLook, breathArr[i], yawArr[i], pitchArr[i], 0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, orchardPickMetalCount)
+            }
+        }
+    }
+
+    /** Renders the real-time spinning Giant 16-Paddle Oak Waterwheel & 6 animated Sawmill Sawyers/Lumberjacks! */
+    private fun renderSawmillCrewAndWheel(elapsed: Float, canvasMat: MaterialGl) {
+        val sx = WorldGeography.SAWMILL_X
+        val sz = WorldGeography.SAWMILL_Z
+        val sy = WorldSawmillBuilder.renderedTerrainY(sx, sz)
+        if (!worldExpansion.isSphereVisible(sx, sy + 3.5f, sz, 34f)) return
+
+        // --- A. REAL-TIME SPINNING GIANT 16-PADDLE OAK WATERWHEEL (MAIN_VS mode 24.0, bone 1 pivot @ y=3.25) ---
+        if (sawmillWheelWoodVbo != 0 && sawmillWheelWoodCount > 0) {
+            val wx = sx + WorldSawmillBuilder.WHEEL_LOCAL_X
+            val wz = sz + WorldSawmillBuilder.WHEEL_LOCAL_Z
+            val wy = WorldSawmillBuilder.renderedTerrainY(wx, wz) + WorldSawmillBuilder.WHEEL_HUB_Y_OFFSET
+            val wheelAngle = -elapsed * 1.15f
+
+            bindMaterial(canvasMat)
+            GLES20.glUniform1f(uIsGround, 0f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            GLES20.glUniform3f(uActorPos, wx, wy - 3.25f, wz)
+            GLES20.glUniform2f(uActorRot, 1f, 0f)
+            GLES20.glUniform4f(uActorAnim, wheelAngle, 0f, 0f, 24.0f)
+            GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+            bindMainVboPointers(sawmillWheelWoodVbo)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, sawmillWheelWoodCount)
+
+            if (sawmillWheelMetalVbo != 0 && sawmillWheelMetalCount > 0) {
+                GLES20.glUniform1f(uIsGround, -9f)
+                bindMainVboPointers(sawmillWheelMetalVbo)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, sawmillWheelMetalCount)
+            }
+        }
+
+        // --- B. 6 ANIMATED SAWYERS, LOG CHOPPERS & LUMBERYARD HAULERS ---
+        val workers = sawmillWorkerActors
+        if (workers.isEmpty() || sawmillWorkBodyVbo == 0) return
+
+        val haulerLoopA = arrayOf(
+            floatArrayOf(1.0f, 1.8f),
+            floatArrayOf(-7.2f, 1.8f),
+            floatArrayOf(-7.2f, 11.5f),
+            floatArrayOf(1.0f, 11.5f)
+        )
+        val haulerLoopB = arrayOf(
+            floatArrayOf(11.5f, 1.8f),
+            floatArrayOf(15.5f, 1.8f),
+            floatArrayOf(15.5f, 11.8f),
+            floatArrayOf(8.2f, 11.8f)
+        )
+
+        val n = workers.size
+        val pxArr = FloatArray(n); val pyArr = FloatArray(n); val pzArr = FloatArray(n)
+        val cArr = FloatArray(n); val sArr = FloatArray(n)
+        val aX = FloatArray(n); val aY = FloatArray(n); val aZ = FloatArray(n); val aW = FloatArray(n)
+        val lX = FloatArray(n); val lY = FloatArray(n); val lZ = FloatArray(n); val lW = FloatArray(n)
+
+        for (i in 0 until n) {
+            val w = workers[i]
+            lX[i] = sin(elapsed * 2.1f + w.phaseOffset * 1.7f)
+            when (w.role) {
+                SawmillWorkerRole.CROSSCUT_SAWYER -> {
+                    val wx = sx + w.homeLx
+                    val wz = sz + w.homeLz
+                    pxArr[i] = wx
+                    pyArr[i] = WorldSawmillBuilder.renderedTerrainY(wx, wz) + 0.062f
+                    pzArr[i] = wz
+                    cArr[i] = cos(w.faceYaw); sArr[i] = sin(w.faceYaw)
+                    // Rhythmic linear back-and-forth crosscut sawing over the pine log on the sawhorse!
+                    val saw = sin(elapsed * 4.2f + w.phaseOffset)
+                    aX[i] = saw
+                    aY[i] = 0.45f + saw * 0.14f
+                    aZ[i] = 0.10f + saw * 0.12f
+                    aW[i] = 25.6f
+                    lY[i] = sin(elapsed * 1.0f + w.phaseOffset) * 0.14f
+                    lZ[i] = 0.18f - saw * 0.05f
+                    lW[i] = 0.025f + (saw * 0.5f + 0.5f) * 0.032f
+                }
+                SawmillWorkerRole.LOG_CHOPPER -> {
+                    val wx = sx + w.homeLx
+                    val wz = sz + w.homeLz
+                    pxArr[i] = wx
+                    pyArr[i] = WorldSawmillBuilder.renderedTerrainY(wx, wz) + 0.062f
+                    pzArr[i] = wz
+                    cArr[i] = cos(w.faceYaw); sArr[i] = sin(w.faceYaw)
+                    // Crisp overhead woodsman hatchet swing trimming bark & splitting timber!
+                    val cyc = ((elapsed * 1.38f + w.phaseOffset) % 1.0f)
+                    val chop = if (cyc < 0.44f) {
+                        -1.18f * smoothstepF(0.0f, 0.44f, cyc)
+                    } else if (cyc < 0.60f) {
+                        val t = (cyc - 0.44f) / 0.16f
+                        -1.18f + 1.94f * (t * t)
+                    } else {
+                        0.76f * (1f - smoothstepF(0.60f, 1.0f, cyc))
+                    }
+                    aX[i] = chop
+                    aY[i] = 0.52f + sin(elapsed * 1.38f + w.phaseOffset) * 0.08f
+                    aZ[i] = 0.14f + maxOf(0f, chop) * 0.18f
+                    aW[i] = 25.0f
+                    lY[i] = sin(elapsed * 1.15f + w.phaseOffset) * 0.12f
+                    lZ[i] = 0.24f + maxOf(0f, chop) * 0.08f
+                    lW[i] = 0.02f + maxOf(0f, chop) * 0.050f
+                }
+                SawmillWorkerRole.LUMBER_HAULER -> {
+                    val loop = if (w.loopIndex == 0) haulerLoopA else haulerLoopB
+                    val segCount = loop.size
+                    val segDur = 6.5f
+                    val totalT = ((elapsed + w.phaseOffset * segDur * 1.2f) % (segCount * segDur))
+                    val segIdx = (totalT / segDur).toInt().coerceIn(0, segCount - 1)
+                    val segU = (totalT - segIdx * segDur) / segDur
+                    val moveU = (segU / 0.80f).coerceIn(0f, 1f)
+                    val easedU = moveU * moveU * (3f - 2f * moveU)
+                    val p0 = loop[segIdx]
+                    val p1 = loop[(segIdx + 1) % segCount]
+                    val lx = p0[0] + (p1[0] - p0[0]) * easedU
+                    val lz = p0[1] + (p1[1] - p0[1]) * easedU
+                    val wx = sx + lx
+                    val wz = sz + lz
+                    pxArr[i] = wx
+                    pyArr[i] = WorldSawmillBuilder.renderedTerrainY(wx, wz) + 0.062f
+                    pzArr[i] = wz
+                    val moveYaw = kotlin.math.atan2((p1[0] - p0[0]).toDouble(), (p1[1] - p0[1]).toDouble()).toFloat()
+                    cArr[i] = cos(moveYaw); sArr[i] = sin(moveYaw)
+                    val walking = if (segU < 0.78f) {
+                        smoothstepF(0.0f, 0.08f, segU) * (1f - smoothstepF(0.70f, 0.78f, segU))
+                    } else 0f
+                    aX[i] = elapsed * 5.4f + w.phaseOffset * 2.5f
+                    aY[i] = walking
+                    aZ[i] = (1f - walking) * 0.22f * (0.5f + 0.5f * sin(elapsed * 2.2f + w.phaseOffset))
+                    aW[i] = 26.0f
+                    lY[i] = sin(elapsed * 1.05f + w.phaseOffset) * 0.20f
+                    lZ[i] = 0.05f
+                    lW[i] = 0f
+                }
+            }
+        }
+
+        // Ground contact shadows beneath every sawmill worker
+        if (villagerShadowVbo != 0 && distance < 260f) {
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            GLES20.glDepthMask(false)
+            GLES20.glUniform1f(uIsGround, -6f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+            GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+            bindMainVboPointers(villagerShadowVbo)
+            for (i in 0 until n) {
+                GLES20.glUniform3f(uActorPos, pxArr[i] + 0.07f, pyArr[i] + 0.015f, pzArr[i] + 0.05f)
+                GLES20.glUniform2f(uActorRot, 1.30f, 0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
+            }
+            GLES20.glDepthMask(true)
+            GLES20.glDisable(GLES20.GL_BLEND)
+        }
+
+        bindMaterial(canvasMat)
+        GLES20.glUniform1f(uIsGround, 0f)
+        GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+        bindMainVboPointers(sawmillWorkBodyVbo)
+        for (i in 0 until n) {
+            GLES20.glUniform3f(uActorPos, pxArr[i], pyArr[i], pzArr[i])
+            GLES20.glUniform2f(uActorRot, cArr[i], sArr[i])
+            GLES20.glUniform4f(uActorAnim, aX[i], aY[i], aZ[i], aW[i])
+            GLES20.glUniform4f(uActorLook, lX[i], lY[i], lZ[i], lW[i])
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, sawmillWorkBodyCount)
+        }
+
+        if (sawmillWorkCoatVbo != 0 && sawmillWorkCoatCount > 0) {
+            bindMainVboPointers(sawmillWorkCoatVbo)
+            for (i in 0 until n) {
+                val w = workers[i]
+                GLES20.glUniform3f(uActorTint, w.shirtR, w.shirtG, w.shirtB)
+                GLES20.glUniform3f(uActorPos, pxArr[i], pyArr[i], pzArr[i])
+                GLES20.glUniform2f(uActorRot, cArr[i], sArr[i])
+                GLES20.glUniform4f(uActorAnim, aX[i], aY[i], aZ[i], aW[i])
+                GLES20.glUniform4f(uActorLook, lX[i], lY[i], lZ[i], lW[i])
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, sawmillWorkCoatCount)
+            }
+        }
+
+        if (sawmillWorkMetalVbo != 0 && sawmillWorkMetalCount > 0) {
+            GLES20.glUniform1f(uIsGround, -9f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            bindMainVboPointers(sawmillWorkMetalVbo)
+            for (i in 0 until n) {
+                GLES20.glUniform3f(uActorPos, pxArr[i], pyArr[i], pzArr[i])
+                GLES20.glUniform2f(uActorRot, cArr[i], sArr[i])
+                GLES20.glUniform4f(uActorAnim, aX[i], aY[i], aZ[i], aW[i])
+                GLES20.glUniform4f(uActorLook, lX[i], lY[i], lZ[i], lW[i])
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, sawmillWorkMetalCount)
+            }
+        }
+    }
+
+    private fun smoothstepF(edge0: Float, edge1: Float, x: Float): Float {
+        val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
     }
 
     private fun renderLivingCows(dt: Float, canvasMat: MaterialGl) {
@@ -1839,6 +4218,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         elapsed: Float,
         weather: WeatherState
     ) {
+        if (skyProgram == 0 || skyQuadVbo == 0) return
         var fx = targetX - camX; var fy = targetY - camY; var fz = targetZ - camZ
         val fl = max(1e-5f, sqrt(fx * fx + fy * fy + fz * fz))
         fx /= fl; fy /= fl; fz /= fl
@@ -2026,11 +4406,13 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         @Volatile private var prewarmWorldData: WorldExpansionData? = null
         @Volatile private var prewarmVillageBuilding = false
         @Volatile private var prewarmWorldBuilding = false
+        @Volatile private var prewarmWorldFailed = false
 
         fun prewarm(context: Context) {
             val appCtx = context.applicationContext
+            // Prewarm ONLY the central village first so texture generation & mesh build never
+            // contend for heap with the 5-continent world expansion.
             prewarmVillage(appCtx)
-            prewarmWorld(appCtx)
         }
 
         private fun prewarmVillage(appCtx: Context) {
@@ -2039,12 +4421,13 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 prewarmVillageBuilding = true
             }
             Thread({
-                Process.setThreadPriority(Process.THREAD_PRIORITY_MORE_FAVORABLE)
+                // Keep in foreground cgroup (nice +2) so village builds quickly without starving UI/GL
+                Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 2)
                 try {
                     var builtVillage: VillageMeshData? = null
                     var meshErr: Throwable? = null
                     val meshThread = Thread({
-                        Process.setThreadPriority(Process.THREAD_PRIORITY_MORE_FAVORABLE)
+                        Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 2)
                         try {
                             builtVillage = AnnoVillageBuilder().buildVillage()
                         } catch (t: Throwable) {
@@ -2077,11 +4460,11 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
 
         private fun prewarmWorld(appCtx: Context) {
             synchronized(prewarmLock) {
-                if (prewarmWorldData != null || prewarmWorldBuilding) return
+                if (prewarmWorldData != null || prewarmWorldBuilding || prewarmWorldFailed) return
                 prewarmWorldBuilding = true
             }
             Thread({
-                Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
+                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND + Process.THREAD_PRIORITY_MORE_FAVORABLE)
                 try {
                     val data = WorldExpansionRenderer.buildWorldData(appCtx.resources)
                     synchronized(prewarmLock) {
@@ -2089,6 +4472,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                     }
                 } catch (t: Throwable) {
                     android.util.Log.e("AnnoGlRenderer", "World expansion build failed", t)
+                    synchronized(prewarmLock) {
+                        prewarmWorldFailed = true
+                    }
                 } finally {
                     synchronized(prewarmLock) {
                         prewarmWorldBuilding = false
@@ -2267,7 +4653,8 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             }
         """
 
-        private const val MAIN_VS = """
+        private val MAIN_VS: String = buildString {
+            append("""
             attribute vec3 aPos;
             attribute vec3 aNormal;
             attribute vec2 aUv;
@@ -2884,7 +5271,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                         } else if (bone > 2.5) {
                             lp.y += pumpStroke * 0.15;
                         }
-                    } else {
+                    } else if (uActorAnim.w < 18.5) {
                         // Living 3D Poultry Flock (16.0 + birdScale): brisk 2-legged avian strut, signature
                         // walking head-bob, rapid grain pecking, shoulder-hinged wing-flapping & cozy sitting!
                         float birdScale = clamp(uActorAnim.w - 16.0, 0.35, 1.85);
@@ -2968,6 +5355,643 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                             lp = bodyPiv + bRel + vec3(0.0, bodyBounce + sitDrop, 0.0);
                         }
                         lp *= birdScale;
+""")
+            append("""
+                    } else if (uActorAnim.w < 19.5) {
+                        // Sword-Only Royal Infantrymen (19.0): martial sword-swinging training slashes,
+                        // torso twist, forward lunge & empty left balance-arm counter-swing!
+                        float bone = floor(aUv.y * 0.1 + 0.05);
+                        float swingPitch = uActorAnim.x;
+                        float swingCross = uActorAnim.y;
+                        float torsoTwist = uActorAnim.z;
+                        float lunge = uActorLook.x;
+                        float breath = uActorLook.y;
+                        float headYaw = uActorLook.z;
+                        float slashRoll = uActorLook.w;
+
+                        vec3 hipPiv = vec3(0.0, 0.72, 0.0);
+                        float torsoLean = lunge * 0.16 + breath * 0.014;
+                        float dipY = -lunge * 0.052 + breath * 0.006;
+                        float shiftZ = lunge * 0.072;
+
+                        if (bone < 0.5) {
+                            float tHip = clamp(lp.y / 0.72, 0.0, 1.0);
+                            lp.y += dipY * tHip;
+                            lp.z += shiftZ * tHip;
+                        } else if (bone < 1.5) {
+                            float headW = smoothstep(1.22, 1.32, lp.y);
+                            if (headW > 0.001) {
+                                vec3 neckPiv = vec3(0.0, 1.24, 0.0);
+                                vec3 hRel = rotY(lp - neckPiv, headYaw * headW);
+                                ln = rotY(ln, headYaw * headW);
+                                lp = neckPiv + hRel;
+                            }
+                            vec3 tRel = lp - hipPiv;
+                            tRel = rotX(tRel, torsoLean); ln = rotX(ln, torsoLean);
+                            tRel = rotY(tRel, torsoTwist); ln = rotY(ln, torsoTwist);
+                            lp = hipPiv + tRel + vec3(0.0, dipY, shiftZ);
+                        } else if (bone < 2.5) {
+                            vec3 lShPiv = vec3(0.21, 1.18, 0.0);
+                            vec3 aRel = lp - lShPiv;
+                            float counterPitch = -swingPitch * 0.28 + lunge * 0.26;
+                            float counterOut = 0.14 + abs(swingCross) * 0.26 + lunge * 0.18;
+                            aRel = rotZ(aRel, counterOut); ln = rotZ(ln, counterOut);
+                            aRel = rotX(aRel, counterPitch); ln = rotX(ln, counterPitch);
+                            lp = lShPiv + aRel;
+
+                            vec3 tRel = lp - hipPiv;
+                            tRel = rotX(tRel, torsoLean); ln = rotX(ln, torsoLean);
+                            tRel = rotY(tRel, torsoTwist); ln = rotY(ln, torsoTwist);
+                            lp = hipPiv + tRel + vec3(0.0, dipY, shiftZ);
+                        } else {
+                            vec3 rShPiv = vec3(-0.21, 1.18, 0.0);
+                            vec3 sRel = lp - rShPiv;
+                            sRel = rotX(sRel, swingPitch); ln = rotX(ln, swingPitch);
+                            sRel = rotZ(sRel, slashRoll); ln = rotZ(ln, slashRoll);
+                            sRel = rotY(sRel, swingCross); ln = rotY(ln, swingCross);
+                            lp = rShPiv + sRel;
+
+                            vec3 tRel = lp - hipPiv;
+                            tRel = rotX(tRel, torsoLean); ln = rotX(ln, torsoLean);
+                            tRel = rotY(tRel, torsoTwist); ln = rotY(ln, torsoTwist);
+                            lp = hipPiv + tRel + vec3(0.0, dipY, shiftZ);
+                        }
+                    } else if (uActorAnim.w < 20.5) {
+                        // Ultra-Detailed Human Royal Spearmen / Pikemen (20.0):
+                        // Braced knee-flex lunge, head counter-stabilization & sentry look, shoulder-anchored pauldrons/arms,
+                        // two-handed sliding ash-spear thrust drive & fluttering spear pennant tassel!
+                        float bone = floor(aUv.y * 0.1 + 0.05);
+                        float thrust = uActorAnim.x;
+                        float spearPitch = uActorAnim.y;
+                        float lunge = uActorAnim.z;
+                        float breath = uActorLook.x;
+                        float idleLook = uActorLook.y;
+
+                        vec3 hipPiv = vec3(0.0, 0.86, 0.0);
+                        vec3 neckPiv = vec3(0.0, 1.49, 0.005);
+                        vec3 gripPiv = vec3(-0.145, 1.112, 0.150);
+                        float torsoLean = lunge * 0.16 + breath * 0.012;
+                        float torsoTwist = -0.20 + lunge * 0.32;
+                        float dipY = -lunge * 0.065 + breath * 0.005;
+                        float shiftZ = lunge * 0.105;
+
+                        if (bone < 0.5) {
+                            // Bone 0: Ground-planted armored boots & greaves with athletic knee-flex lunge
+                            float tHip = smoothstep(0.07, 0.86, lp.y);
+                            float kneeFlex = sin(tHip * 3.14159) * lunge * 0.045;
+                            lp.y += dipY * tHip;
+                            lp.z += shiftZ * tHip + kneeFlex;
+                        } else if (bone < 1.5) {
+                            // Bone 1: Sculpted cuirass, face, glossy eyes & crested Morion helm + counter-stabilized head!
+                            float wHead = smoothstep(1.44, 1.54, lp.y);
+                            if (wHead > 0.001) {
+                                // Subtle plume breeze flutter on trailing Morion feather plume
+                                if (lp.y > 1.80 && lp.z < -0.14) {
+                                    float pW = smoothstep(-0.14, -0.34, lp.z);
+                                    lp.x += sin(uWindTime * 5.2 + lp.z * 8.0) * 0.016 * pW;
+                                    lp.z -= max(lunge, 0.0) * 0.03 * pW;
+                                }
+                                float headYaw = (-torsoTwist * 0.82 + idleLook) * wHead;
+                                float headPitch = (-torsoLean * 0.55 + spearPitch * 0.12) * wHead;
+                                vec3 hRel = lp - neckPiv;
+                                hRel = rotX(hRel, headPitch); ln = rotX(ln, headPitch);
+                                hRel = rotY(hRel, headYaw); ln = rotY(ln, headYaw);
+                                lp = neckPiv + hRel;
+                            }
+                            vec3 tRel = lp - hipPiv;
+                            tRel = rotX(tRel, torsoLean); ln = rotX(ln, torsoLean);
+                            tRel = rotY(tRel, torsoTwist); ln = rotY(ln, torsoTwist);
+                            lp = hipPiv + tRel + vec3(0.0, dipY, shiftZ);
+                        } else if (bone < 2.5) {
+                            // Bone 2: Shoulder-anchored left pauldron & forward guiding arm sliding along the spear shaft!
+                            float wLeft = smoothstep(0.10, 0.42, lp.z) * smoothstep(1.34, 1.16, lp.y);
+                            vec3 aRel = rotX(lp - gripPiv, spearPitch);
+                            vec3 slidePos = gripPiv + aRel + vec3(0.0, -sin(spearPitch) * thrust * 0.26, cos(spearPitch) * thrust * 0.32);
+                            lp = mix(lp, slidePos, wLeft);
+                            ln = rotX(ln, spearPitch * wLeft);
+                            vec3 tRel = lp - hipPiv;
+                            tRel = rotX(tRel, torsoLean); ln = rotX(ln, torsoLean);
+                            tRel = rotY(tRel, torsoTwist); ln = rotY(ln, torsoTwist);
+                            lp = hipPiv + tRel + vec3(0.0, dipY, shiftZ);
+                        } else {
+                            // Bone 3: Shoulder-anchored right pauldron/arm + rigid 2.45m Ash Spear & fluttering Pennant Tassel!
+                            vec3 rShPiv = vec3(-0.21, 1.38, 0.00);
+                            float inArmBox = step(-0.15, lp.z) * step(lp.z, 0.13) * max(step(1.16, lp.y), step(lp.x, -0.185));
+                            float armBlend = smoothstep(0.08, 0.34, length(lp - rShPiv)) * smoothstep(1.32, 1.12, lp.y);
+                            float wDrive = mix(1.0, armBlend, inArmBox);
+
+                            // Organic pennant tassel wind wave + thrust drag trail!
+                            float isPennant = step(1.18, lp.z) * step(lp.z, 1.49) * step(lp.y, 1.28) * step(0.98, lp.y);
+                            if (isPennant > 0.5) {
+                                float tipW = smoothstep(1.28, 1.04, lp.y);
+                                float wave = sin(uWindTime * 7.5 + lp.z * 9.0 + lp.y * 6.0) * (0.018 + abs(thrust) * 0.025);
+                                lp.x += wave * tipW;
+                                lp.z -= (0.04 + max(thrust, 0.0) * 0.10) * tipW;
+                            }
+
+                            vec3 sRel = rotX(lp - gripPiv, spearPitch);
+                            vec3 drivenPos = gripPiv + sRel + vec3(0.0, -sin(spearPitch) * thrust * 0.52, cos(spearPitch) * thrust * 0.62);
+                            lp = mix(lp, drivenPos, wDrive);
+                            ln = rotX(ln, spearPitch * wDrive);
+                            vec3 tRel = lp - hipPiv;
+                            tRel = rotX(tRel, torsoLean); ln = rotX(ln, torsoLean);
+                            tRel = rotY(tRel, torsoTwist); ln = rotY(ln, torsoTwist);
+                            lp = hipPiv + tRel + vec3(0.0, dipY, shiftZ);
+                        }
+                    } else if (uActorAnim.w < 21.5) {
+                        // Ultra-Detailed Human Archers (21.0): Sideways stance twist + head counter-rotation sighting,
+                        // bending yew bow limbs, taut V-bowstring pull, shoulder-anchored right draw arm & flying 3D arrow!
+                        float bone = floor(aUv.y * 0.1 + 0.05);
+                        if (bone > 3.5) {
+                            // Bone 4: Standalone 3D flying arrow pitched smoothly along its parabolic velocity vector!
+                            float aPitch = uActorAnim.x;
+                            lp = rotX(lp, aPitch);
+                            ln = rotX(ln, aPitch);
+                        } else {
+                            float draw = uActorAnim.x;
+                            float bowPitch = uActorAnim.y;
+                            float recoil = uActorAnim.z;
+                            float breath = uActorLook.x;
+                            float idleLook = uActorLook.y;
+                            float nockVis = uActorLook.z;
+                            vec3 hipPiv = vec3(0.0, 0.86, 0.0);
+                            float stanceTwist = -0.42 * draw; // Authentic open sideways archery draw stance!
+                            float braceDip = -0.014 * draw + breath * 0.005;
+
+                            if (bone < 0.5) {
+                                // Bone 0: Grounded athletic legs & folded-cuff boots bracing subtly into the draw
+                                float tHip = smoothstep(0.10, 0.86, aPos.y);
+                                lp.y += braceDip * tHip;
+                                lp.z -= 0.018 * draw * tHip;
+                            } else if (bone < 1.5) {
+                                // Bone 1: Torso twists sideways while Head counter-rotates cleanly to sight down the arrow!
+                                float wHead = smoothstep(1.43, 1.53, aPos.y);
+                                vec3 neckPiv = vec3(0.0, 1.48, 0.005);
+                                float headYaw = -stanceTwist + idleLook;
+                                float headTilt = -0.055 * draw;
+                                vec3 hRel = rotZ(lp - neckPiv, headTilt);
+                                hRel = rotY(hRel, headYaw);
+                                vec3 hNrm = rotY(rotZ(ln, headTilt), headYaw);
+                                lp = mix(lp, neckPiv + hRel, wHead);
+                                ln = normalize(mix(ln, hNrm, wHead));
+
+                                // Subtle chest breathing expansion
+                                float wChest = smoothstep(0.95, 1.24, aPos.y) * (1.0 - wHead);
+                                lp.z += breath * 0.0045 * wChest * sign(aPos.z + 0.001);
+
+                                vec3 tRel = rotY(lp - hipPiv, stanceTwist);
+                                ln = rotY(ln, stanceTwist);
+                                lp = hipPiv + tRel + vec3(0.0, braceDip, -0.018 * draw);
+                            } else if (bone < 2.5) {
+                                // Bone 2: Left extended bow arm + bending 11-ring yew longbow + dynamic V-shaped bowstring!
+                                float dyBow = abs(aPos.y - 1.38);
+                                float isString = step(abs(aPos.z - 0.365), 0.015) * step(abs(aPos.x - 0.08), 0.018);
+                                float isLimb = step(0.378, aPos.z) * step(0.14, dyBow) * (1.0 - isString);
+                                float limbU = clamp((dyBow - 0.14) / 0.62, 0.0, 1.0);
+                                float limbFlex = (0.145 * draw - 0.022 * sin(recoil * 18.0) * recoil) * (limbU * limbU);
+                                float strCenter = max(0.0, 1.0 - dyBow / 0.76);
+                                float strPull = strCenter * (0.31 * draw - 0.024 * sin(recoil * 24.0) * recoil)
+                                    + (1.0 - strCenter) * (0.145 * draw);
+                                lp.z -= isLimb * limbFlex + isString * strPull;
+
+                                vec3 bPiv = vec3(0.20, 1.38, 0.01);
+                                float effPitch = bowPitch - recoil * 0.09;
+                                vec3 bRel = rotX(lp - bPiv, effPitch);
+                                ln = rotX(ln, effPitch);
+                                lp = bPiv + bRel + vec3(0.0, braceDip, -0.018 * draw);
+                            } else {
+                                // Bone 3: Shoulder-anchored right drawing arm + nocked bodkin arrow pulling back to jawline!
+                                // Hide nocked arrow cleanly while live arrow is flying through the air!
+                                float isNockArrow = step(0.352, aPos.z) * step(abs(aPos.x - 0.072), 0.038);
+                                if (isNockArrow > 0.5 && nockVis < 0.5) {
+                                    lp = vec3(0.052, 1.385, 0.35);
+                                }
+                                float wPull = smoothstep(0.02, 0.28, aPos.z);
+                                float wElbow = smoothstep(0.02, 0.18, aPos.z) * (1.0 - smoothstep(0.22, 0.35, aPos.z));
+                                vec3 dPiv = vec3(-0.20, 1.38, 0.0);
+                                vec3 dRel = rotX(lp - dPiv, bowPitch);
+                                ln = rotX(ln, bowPitch);
+                                float pullZ = (-0.31 * draw - 0.11 * recoil) * wPull;
+                                float pullX = (-0.065 * recoil * wPull) - 0.045 * draw * wElbow;
+                                float pullY = 0.025 * draw * wElbow;
+                                // Keep right shoulder root rotating cleanly with torso stanceTwist!
+                                vec3 shOff = rotY(dPiv - hipPiv, stanceTwist) - (dPiv - hipPiv);
+                                lp = dPiv + dRel + shOff * (1.0 - wPull * 0.75) + vec3(pullX, braceDip + pullY, pullZ - 0.018 * draw);
+                            }
+                        }
+                    } else if (uActorAnim.w < 22.5) {
+                        // Imperial Mounted Cavalry (22.0): Realistic Multi-Joint Equine Biomechanics (4-beat gallop, knee/hock/fetlock flexion,
+                        // hurdle bascule, spine gather, independent poll flexion, wind-rippled mane/tail/cape & two-point rider jumping seat!)
+                        float bone = floor(aUv.y * 0.1 + 0.05);
+                        float phi = uActorAnim.x;
+                        float gallop = uActorAnim.y;
+                        float bank = uActorAnim.z;
+                        float lancePitch = uActorLook.x;
+                        float jumpPitch = uActorLook.y;
+                        float jumpArc = uActorLook.z * gallop;
+                        float idlePaw = uActorLook.z * (1.0 - gallop);
+                        float jumpPhase = uActorLook.w;
+
+                        float runMix = gallop * (1.0 - jumpArc * 0.72);
+                        float idleBreath = sin(phi) * 0.012 * (1.0 - gallop);
+                        float bounce = (sin(phi) * 0.092 + sin(phi * 2.0 - 0.6) * 0.022) * runMix + idleBreath;
+                        float bodyPitch = (cos(phi - 0.25) * 0.092 + cos(phi * 2.0) * 0.018) * runMix + jumpPitch;
+                        vec3 bodyPiv = vec3(0.0, 1.08, 0.0);
+
+                        if (bone > 0.5 && bone < 4.5) {
+                            // Bones 1..4: True Asymmetric 4-Beat Transverse Gallop with Hierarchical Fetlock -> Knee/Hock -> Shoulder/Hip FK!
+                            float isFront = (bone < 2.5) ? 1.0 : -1.0;
+                            float isLeft = (bone < 1.5 || (bone > 2.5 && bone < 3.5)) ? 1.0 : -1.0;
+                            float phaseOff = (isFront > 0.0)
+                                ? ((isLeft > 0.0) ? -2.42 : -3.38)
+                                : ((isLeft > 0.0) ? -0.92 :  0.00);
+                            float lpRad = phi + phaseOff;
+                            float rawSwing = sin(lpRad) + 0.22 * sin(lpRad * 2.0 - 0.50);
+
+                            // Takeoff/Apex vs Apex/Landing hurdle leg phases
+                            float takeoffW = clamp(1.0 - jumpPhase * 1.15, 0.0, 1.0) * jumpArc;
+                            float landW = clamp(jumpPhase * 1.35 + 0.15, 0.0, 1.0) * jumpArc;
+                            float pawLift = (bone > 1.5 && bone < 2.5) ? idlePaw : 0.0;
+
+                            // Upper shoulder/hip angle (negative = forward +Z, positive = backward -Z)
+                            float upperAng = (isFront > 0.0)
+                                ? (-rawSwing * 0.56 - 0.05) * runMix - pawLift * 0.48 - takeoffW * 0.88 - landW * 0.42
+                                : (-rawSwing * 0.52 + 0.06) * runMix + takeoffW * 0.62 - landW * 0.68;
+
+                            // Distal Stage 1: Fetlock/Hoof spring flexion & airborne tuck (below y = 0.24)
+                            float wFet = smoothstep(0.24, 0.13, aPos.y);
+                            float fetAng = (max(0.0, cos(lpRad - 0.15)) * 0.44 - max(0.0, -cos(lpRad)) * 0.16) * runMix
+                                + pawLift * 0.45
+                                + ((isFront > 0.0) ? (takeoffW * 0.75 - landW * 0.22) : (landW * 0.55));
+                            vec3 fetPiv = vec3(isLeft * 0.185, 0.21, (isFront > 0.0) ? 0.462 : -0.592);
+                            lp = mix(lp, fetPiv + rotX(lp - fetPiv, fetAng), wFet);
+                            ln = normalize(mix(ln, rotX(ln, fetAng), wFet));
+
+                            // Distal Stage 2: Carpal Knee (front bends BACK +) & Hind Hock (bends FORWARD -) below y = 0.64!
+                            float wJoint = smoothstep(0.64, 0.48, aPos.y);
+                            float jointAng = (isFront > 0.0)
+                                ? (max(0.0, cos(lpRad - 0.22)) * 1.12 * runMix + pawLift * 0.88 + takeoffW * 1.62 + landW * 0.08)
+                                : (-max(0.0, sin(lpRad + 0.35)) * 0.82 * runMix + max(0.0, -sin(lpRad)) * 0.18 * runMix - landW * 0.92 + takeoffW * 0.22);
+                            vec3 jPiv = vec3(isLeft * 0.185, 0.565, (isFront > 0.0) ? 0.482 : -0.645);
+                            lp = mix(lp, jPiv + rotX(lp - jPiv, jointAng), wJoint);
+                            ln = normalize(mix(ln, rotX(ln, jointAng), wJoint));
+
+                            // Proximal Stage 3: Shoulder / Hip rotation
+                            vec3 legPiv = vec3(isLeft * 0.185, 0.98, (isFront > 0.0) ? 0.44 : -0.46);
+                            lp = legPiv + rotX(lp - legPiv, upperAng);
+                            ln = rotX(ln, upperAng);
+
+                            // Blend smoothly into pitching/bouncing torso at the shoulder/hip socket (full pitch while airborne!)
+                            float tTop = smoothstep(0.08, 0.98, aPos.y);
+                            float pitchMix = max(tTop * 0.85, jumpArc);
+                            vec3 bRel = rotX(lp - bodyPiv, bodyPitch * pitchMix); ln = rotX(ln, bodyPitch * pitchMix);
+                            bRel = rotZ(bRel, bank); ln = rotZ(ln, bank);
+                            lp = bodyPiv + bRel + vec3(0.0, bounce * tTop, 0.0);
+                            if (jumpArc < 0.04) { lp.y = max(lp.y, 0.0); }
+                        } else if (bone > 4.5 && bone < 5.5) {
+                            // Bone 5: Two-Stage Neck + Independent Poll/Head Flexion + Wind-Rippled 14-Lock Mane!
+                            float wHead = smoothstep(0.84, 0.98, aPos.z);
+                            vec3 pollPiv = vec3(0.0, 1.76, 0.88);
+                            float pollFlex = 0.13 * gallop + sin(phi + 0.95) * 0.09 * runMix - jumpArc * 0.24 - idlePaw * 0.10;
+                            lp = mix(lp, pollPiv + rotX(lp - pollPiv, pollFlex), wHead);
+                            ln = normalize(mix(ln, rotX(ln, pollFlex), wHead));
+
+                            // Subtle breeze & gallop wind flutter on trailing right-side mane locks
+                            float wMane = smoothstep(-0.04, -0.14, aPos.x) * smoothstep(0.92, 0.68, aPos.z) * gallop;
+                            lp.x += sin(phi * 2.2 - aPos.z * 9.0) * 0.022 * wMane;
+                            lp.y += cos(phi * 2.2 - aPos.z * 9.0) * 0.014 * wMane;
+
+                            // Lower neck counter-nod at withers + natural look into oval curves / idle sentry scan!
+                            vec3 nPiv = vec3(0.0, 1.24, 0.44);
+                            float nod = sin(phi + 0.45) * 0.14 * runMix + 0.10 * gallop + jumpArc * 0.22 + sin(phi * 0.42) * 0.045 * (1.0 - gallop);
+                            float headYaw = (1.0 - gallop) * jumpPhase - bank * 0.55 * gallop;
+                            vec3 nRel = rotX(lp - nPiv, nod); ln = rotX(ln, nod);
+                            nRel = rotY(nRel, headYaw); ln = rotY(ln, headYaw);
+                            lp = nPiv + nRel;
+                            vec3 bRel = rotX(lp - bodyPiv, bodyPitch); ln = rotX(ln, bodyPitch);
+                            bRel = rotZ(bRel, bank); ln = rotZ(ln, bank);
+                            lp = bodyPiv + bRel + vec3(0.0, bounce, 0.0);
+                        } else if (bone > 5.5 && bone < 6.5) {
+                            // Bone 6: 5-Strand Warhorse Tail streaming UP & BACKWARD with traveling wind-whip wave!
+                            vec3 tPiv = vec3(0.0, 1.22, -0.76);
+                            float tailDist = clamp((1.24 - aPos.y) * 1.15, 0.0, 1.0);
+                            float tailLift = 0.54 * gallop + 0.18 * jumpArc + sin(phi * 1.2) * 0.08 * gallop + 0.06 * (1.0 - gallop);
+                            vec3 tRel = rotX(lp - tPiv, tailLift); ln = rotX(ln, tailLift);
+                            tRel.y += sin(phi * 1.9 - tailDist * 4.2) * 0.070 * tailDist * gallop;
+                            tRel.x += sin(phi * 1.15 - tailDist * 3.6) * (0.045 * gallop + 0.13 * (1.0 - gallop)) * tailDist;
+                            lp = tPiv + tRel;
+                            vec3 bRel = rotX(lp - bodyPiv, bodyPitch); ln = rotX(ln, bodyPitch);
+                            bRel = rotZ(bRel, bank); ln = rotZ(ln, bank);
+                            lp = bodyPiv + bRel + vec3(0.0, bounce, 0.0);
+                        } else if (bone > 7.5) {
+                            // Bone 8: Rider Right Arm + Couched Jousting Lance & Fluttering Forked Pennant!
+                            float wPen = smoothstep(2.02, 1.72, aPos.y) * smoothstep(1.42, 1.65, aPos.z);
+                            lp.x += sin(phi * 3.1 + aPos.z * 8.0) * (0.045 * gallop + 0.015) * wPen;
+                            vec3 shPiv = vec3(-0.21, 1.94, 0.0);
+                            float lAng = lancePitch + sin(phi) * 0.035 * runMix;
+                            vec3 rRel = rotX(lp - shPiv, lAng); ln = rotX(ln, lAng);
+                            lp = shPiv + rRel;
+                            float riderPitch = bodyPitch * 0.55 + 0.13 * gallop + 0.24 * jumpArc;
+                            vec3 bRel = rotX(lp - bodyPiv, riderPitch); ln = rotX(ln, riderPitch);
+                            bRel = rotZ(bRel, bank); ln = rotZ(ln, bank);
+                            lp = bodyPiv + bRel + vec3(0.0, bounce * 0.62 + 0.07 * jumpArc, 0.0);
+                        } else if (bone > 6.5) {
+                            // Bone 7: Armored Knight in supple two-point jumping seat + wind-rippling cape!
+                            float wCape = smoothstep(-0.20, -0.56, aPos.z) * gallop;
+                            lp.y += (0.14 + sin(phi * 2.4 - aPos.z * 7.5) * 0.055) * wCape;
+                            lp.x += cos(phi * 1.8 - aPos.z * 6.0) * 0.035 * wCape;
+                            float riderPitch = bodyPitch * 0.55 + 0.13 * gallop + 0.24 * jumpArc;
+                            vec3 bRel = rotX(lp - bodyPiv, riderPitch); ln = rotX(ln, riderPitch);
+                            bRel = rotZ(bRel, bank); ln = rotZ(ln, bank);
+                            lp = bodyPiv + bRel + vec3(0.0, bounce * 0.62 + 0.07 * jumpArc, 0.0);
+                        } else {
+                            // Bone 0: Sculpted Warhorse Torso with subtle lumbar spine flexion & breathing ribcage!
+                            float spineFlex = sin(phi + 0.35) * 0.026 * runMix;
+                            lp.y += spineFlex * (1.0 - clamp(abs(aPos.z) / 0.65, 0.0, 1.0));
+                            lp.x *= (1.0 + idleBreath * 0.9 * (1.0 - clamp(abs(aPos.z - 0.10) / 0.45, 0.0, 1.0)));
+                            vec3 bRel = rotX(lp - bodyPiv, bodyPitch); ln = rotX(ln, bodyPitch);
+                            bRel = rotZ(bRel, bank); ln = rotZ(ln, bank);
+                            lp = bodyPiv + bRel + vec3(0.0, bounce, 0.0);
+                        }
+                    } else if (uActorAnim.w < 23.5) {
+                        // Living Stable Horses & Foals (23.0): Multi-joint articulated trotting, grazing, drinking & streaming tail!
+                        float bone = floor(aUv.y * 0.1 + 0.05);
+                        float phi = uActorAnim.x;
+                        float moveAmp = uActorAnim.y;
+                        float neckDip = uActorAnim.z;
+                        float headYaw = uActorLook.x;
+                        float tailSwish = uActorLook.y;
+                        float horseScale = max(0.35, uActorLook.z);
+                        float bank = uActorLook.w;
+
+                        float breath = sin(phi) * 0.014 * (1.0 - moveAmp);
+                        float bounce = sin(phi * 2.0) * 0.048 * moveAmp + breath;
+                        float bodyPitch = cos(phi) * 0.045 * moveAmp;
+                        vec3 bodyPiv = vec3(0.0, 1.08, 0.0);
+
+                        if (bone > 0.5 && bone < 4.5) {
+                            // Bones 1..4: Smooth Articulated Diagonal Trot (Fetlock -> Knee/Hock -> Shoulder/Hip FK!)
+                            float isFront = (bone < 2.5) ? 1.0 : -1.0;
+                            float isLeft = (bone < 1.5 || (bone > 2.5 && bone < 3.5)) ? 1.0 : -1.0;
+                            float diagPhase = ((isFront * isLeft) > 0.0) ? 0.0 : 3.14159;
+                            float lpRad = phi + diagPhase;
+
+                            float wFet = smoothstep(0.24, 0.13, aPos.y);
+                            float fetAng = max(0.0, cos(lpRad)) * 0.34 * moveAmp;
+                            vec3 fetPiv = vec3(isLeft * 0.18, 0.21, (isFront > 0.0) ? 0.462 : -0.592);
+                            lp = mix(lp, fetPiv + rotX(lp - fetPiv, fetAng), wFet);
+                            ln = normalize(mix(ln, rotX(ln, fetAng), wFet));
+
+                            float wJoint = smoothstep(0.64, 0.48, aPos.y);
+                            float jointAng = (isFront > 0.0)
+                                ? (max(0.0, cos(lpRad - 0.15)) * 0.88 * moveAmp)
+                                : (-max(0.0, sin(lpRad + 0.25)) * 0.68 * moveAmp);
+                            vec3 jPiv = vec3(isLeft * 0.18, 0.565, (isFront > 0.0) ? 0.482 : -0.645);
+                            lp = mix(lp, jPiv + rotX(lp - jPiv, jointAng), wJoint);
+                            ln = normalize(mix(ln, rotX(ln, jointAng), wJoint));
+
+                            float upperAng = -sin(lpRad) * 0.46 * moveAmp;
+                            vec3 legPiv = vec3(isLeft * 0.18, 0.98, (isFront > 0.0) ? 0.44 : -0.46);
+                            lp = legPiv + rotX(lp - legPiv, upperAng);
+                            ln = rotX(ln, upperAng);
+                            float tTop = smoothstep(0.08, 0.98, aPos.y);
+                            lp.y += bounce * tTop;
+                            vec3 bRel = rotZ(lp - bodyPiv, bank); ln = rotZ(ln, bank);
+                            lp = bodyPiv + bRel;
+                            lp.y = max(lp.y, 0.0);
+                        } else if (bone > 4.5 && bone < 5.5) {
+                            // Bone 5: Graceful horse neck + independent poll flexion when grazing/drinking/trotting!
+                            float wHead = smoothstep(0.84, 0.98, aPos.z);
+                            vec3 pollPiv = vec3(0.0, 1.76, 0.88);
+                            float pollFlex = 0.08 * moveAmp - neckDip * 0.18;
+                            lp = mix(lp, pollPiv + rotX(lp - pollPiv, pollFlex), wHead);
+                            ln = normalize(mix(ln, rotX(ln, pollFlex), wHead));
+
+                            vec3 nPiv = vec3(0.0, 1.24, 0.44);
+                            float pitch = neckDip + sin(phi * 2.0 + 0.4) * 0.06 * moveAmp;
+                            vec3 nRel = rotX(lp - nPiv, pitch); ln = rotX(ln, pitch);
+                            nRel = rotY(nRel, headYaw - bank * 0.45 * moveAmp); ln = rotY(ln, headYaw - bank * 0.45 * moveAmp);
+                            lp = nPiv + nRel;
+                            vec3 bRel = rotX(lp - bodyPiv, bodyPitch); ln = rotX(ln, bodyPitch);
+                            bRel = rotZ(bRel, bank); ln = rotZ(ln, bank);
+                            lp = bodyPiv + bRel + vec3(0.0, bounce, 0.0);
+                        } else if (bone > 5.5) {
+                            // Bone 6: Long 5-strand flowing tail swishing naturally & streaming backward during trots!
+                            vec3 tPiv = vec3(0.0, 1.22, -0.76);
+                            float tailDist = clamp((1.24 - aPos.y) * 1.15, 0.0, 1.0);
+                            float lift = 0.36 * moveAmp + sin(phi * 2.0) * 0.06 * moveAmp + 0.05;
+                            vec3 tRel = rotX(lp - tPiv, lift); ln = rotX(ln, lift);
+                            tRel = rotZ(tRel, tailSwish * (0.4 + 0.6 * tailDist)); ln = rotZ(ln, tailSwish * (0.4 + 0.6 * tailDist));
+                            tRel.x += sin(phi * 1.5 - tailDist * 3.5) * 0.05 * tailDist;
+                            lp = tPiv + tRel;
+                            vec3 bRel = rotX(lp - bodyPiv, bodyPitch); ln = rotX(ln, bodyPitch);
+                            bRel = rotZ(bRel, bank); ln = rotZ(ln, bank);
+                            lp = bodyPiv + bRel + vec3(0.0, bounce, 0.0);
+                        } else {
+                            // Bone 0: Sculpted horse barrel & chest breathing softly
+                            lp.x *= (1.0 + breath * 0.9 * (1.0 - clamp(abs(aPos.z - 0.10) / 0.45, 0.0, 1.0)));
+                            vec3 bRel = rotX(lp - bodyPiv, bodyPitch); ln = rotX(ln, bodyPitch);
+                            bRel = rotZ(bRel, bank); ln = rotZ(ln, bank);
+                            lp = bodyPiv + bRel + vec3(0.0, bounce, 0.0);
+                        }
+                        lp *= horseScale;
+                    } else if (uActorAnim.w < 24.5) {
+                        // Master Counterweight Trebuchet (24.0): Pivoting 4.7m throwing arm, gravity-vertical swinging ballast hopper & 3D spinning boulder!
+                        float bone = floor(aUv.y * 0.1 + 0.05);
+                        if (bone > 2.5) {
+                            // Bone 3: Standalone 3D Carved Limestone Boulder tumbling in mid-air parabolic flight!
+                            float spin = uActorAnim.x;
+                            lp = rotX(lp, spin); ln = rotX(ln, spin);
+                            lp = rotY(lp, spin * 0.72); ln = rotY(ln, spin * 0.72);
+                        } else {
+                            float armAng = uActorAnim.x;
+                            float cwSwing = uActorAnim.y;
+                            float recoil = uActorAnim.z;
+                            vec3 armPiv = vec3(0.0, 3.25, 0.0);
+                            if (bone < 0.5) {
+                                // Bone 0: Heavy oak A-frame trestle with crisp subtle launch recoil shudder
+                                lp.z -= recoil * smoothstep(0.35, 3.25, aPos.y);
+                            } else if (bone < 1.5) {
+                                // Bone 1: Massive tapered oak throwing beam + rope sling whipping around main axle!
+                                vec3 aRel = rotX(lp - armPiv, armAng);
+                                ln = rotX(ln, armAng);
+                                lp = armPiv + aRel;
+                                lp.z -= recoil;
+                            } else {
+                                // Bone 2: Gravity-vertical iron-bound counterweight hopper swinging cleanly from front hanger!
+                                vec3 hangerRest = vec3(0.0, 3.25, 1.25);
+                                vec3 hangerNow = armPiv + rotX(vec3(0.0, 0.0, 1.25), armAng);
+                                vec3 cwRel = rotX(lp - hangerRest, cwSwing);
+                                ln = rotX(ln, cwSwing);
+                                lp = hangerNow + cwRel;
+                                lp.z -= recoil;
+                            }
+                        }
+                    } else if (uActorAnim.w < 25.8) {
+                        // Ultra-Detailed Photorealistic Human Siege Craftsmen & Blacksmiths (25.0 General/Hammer/Crew, 25.6 Sawing):
+                        // Full-body biomechanics: knee-flex weight shift, hip-driven torso twist/lean, chest breathing expansion,
+                        // explicit sky-tracking / anvil-locked head pitch & yaw, shoulder-anchored left tongs/bracing arm,
+                        // and right arm with wrist-snap + outward elbow flare (hammering) OR linear push-pull stroke (sawing)!
+                        float bone = floor(aUv.y * 0.1 + 0.05);
+                        float rightAct = uActorAnim.x;
+                        float leftAct = uActorAnim.y;
+                        float lean = uActorAnim.z;
+                        float isSawing = step(25.3, uActorAnim.w);
+                        float breath = uActorLook.x;
+                        float headYawIn = uActorLook.y;
+                        float headPitchIn = uActorLook.z;
+                        float kneeDip = uActorLook.w;
+
+                        vec3 hipPiv = vec3(0.0, 0.86, 0.0);
+                        vec3 neckPiv = vec3(0.0, 1.49, 0.005);
+                        float torsoLean = lean + breath * 0.012;
+                        float torsoTwist = (isSawing > 0.5)
+                            ? (rightAct * 0.14)
+                            : (-rightAct * 0.15 + leftAct * 0.08);
+                        float dipY = -kneeDip + breath * 0.004;
+                        float shiftZ = max(lean, 0.0) * 0.07 + kneeDip * 0.35;
+
+                        if (bone < 0.5) {
+                            // Bone 0: Grounded athletic legs with realistic knee flexion & forward shin drive!
+                            float tHip = smoothstep(0.06, 0.86, lp.y);
+                            float kneeArc = sin(tHip * 3.14159);
+                            lp.y += dipY * tHip;
+                            lp.z += shiftZ * tHip + kneeArc * (kneeDip * 1.15 + max(lean, 0.0) * 0.045);
+                        } else if (bone < 1.5) {
+                            // Bone 1: Torso breathing expansion + counter-stabilized head tracking boulder/anvil/blueprints!
+                            float wHead = smoothstep(1.44, 1.54, lp.y);
+                            float wChest = smoothstep(0.96, 1.28, lp.y) * (1.0 - wHead);
+                            lp.z += breath * 0.0048 * wChest * sign(lp.z + 0.001);
+                            if (wHead > 0.001) {
+                                float effHeadYaw = (-torsoTwist * 0.68 + headYawIn) * wHead;
+                                float effHeadPitch = (-torsoLean * 0.42 + headPitchIn) * wHead;
+                                vec3 hRel = lp - neckPiv;
+                                hRel = rotX(hRel, effHeadPitch); ln = rotX(ln, effHeadPitch);
+                                hRel = rotY(hRel, effHeadYaw); ln = rotY(ln, effHeadYaw);
+                                lp = neckPiv + hRel;
+                            }
+                            vec3 tRel = lp - hipPiv;
+                            tRel = rotX(tRel, torsoLean); ln = rotX(ln, torsoLean);
+                            tRel = rotY(tRel, torsoTwist); ln = rotY(ln, torsoTwist);
+                            lp = hipPiv + tRel + vec3(0.0, dipY, shiftZ);
+                        } else if (bone < 2.5) {
+                            // Bone 2: Shoulder-anchored left arm (holding tongs, bracing timber, cranking winch, gesturing!)
+                            vec3 lShPiv = vec3(0.215, 1.375, 0.005);
+                            float armDist = length(lp - lShPiv);
+                            float wArm = smoothstep(0.05, 0.20, armDist);
+                            float lAng = leftAct * wArm;
+                            lp = lShPiv + rotX(lp - lShPiv, lAng);
+                            ln = rotX(ln, lAng);
+                            vec3 tRel = lp - hipPiv;
+                            tRel = rotX(tRel, torsoLean); ln = rotX(ln, torsoLean);
+                            tRel = rotY(tRel, torsoTwist); ln = rotY(ln, torsoTwist);
+                            lp = hipPiv + tRel + vec3(0.0, dipY, shiftZ);
+                        } else {
+                            // Bone 3: Shoulder-anchored right arm — realistic Hammering wrist-snap/elbow flare OR Linear Sawing!
+                            vec3 rShPiv = vec3(-0.215, 1.375, 0.005);
+                            float armDist = length(lp - rShPiv);
+                            float wArm = smoothstep(0.05, 0.20, armDist);
+                            float wWrist = smoothstep(0.30, 0.48, armDist);
+                            if (isSawing > 0.5) {
+                                // Linear push-pull sawing stroke: forward cutting pitch + planar Z thrust + elbow reach!
+                                float sawPitch = (0.36 + rightAct * 0.14) * wArm;
+                                lp = rShPiv + rotX(lp - rShPiv, sawPitch);
+                                ln = rotX(ln, sawPitch);
+                                lp.z += rightAct * 0.175 * wArm;
+                                lp.y -= rightAct * 0.042 * wArm;
+                                lp.x += (0.04 + rightAct * 0.02) * wWrist;
+                            } else {
+                                // Realistic hammering / cranking / signaling: shoulder swing + outward elbow flare + wrist snap!
+                                float rAng = rightAct * wArm;
+                                float elbowFlare = min(rightAct, 0.0) * 0.14 * wArm; // Natural outward elbow flare on overhead wind-up!
+                                vec3 aRel = lp - rShPiv;
+                                aRel = rotX(aRel, rAng); ln = rotX(ln, rAng);
+                                aRel = rotZ(aRel, elbowFlare); ln = rotZ(ln, elbowFlare);
+                                lp = rShPiv + aRel;
+                                // Crisp wrist-flick accelerating the cross-peen hammer head cleanly through the strike!
+                                vec3 wPiv = rShPiv + rotZ(rotX(vec3(0.050, -0.218, 0.355), rightAct), min(rightAct, 0.0) * 0.14);
+                                float wristFlick = rightAct * 0.28 * wWrist;
+                                lp = wPiv + rotX(lp - wPiv, wristFlick);
+                                ln = rotX(ln, wristFlick);
+                            }
+                            vec3 tRel = lp - hipPiv;
+                            tRel = rotX(tRel, torsoLean); ln = rotX(ln, torsoLean);
+                            tRel = rotY(tRel, torsoTwist); ln = rotY(ln, torsoTwist);
+                            lp = hipPiv + tRel + vec3(0.0, dipY, shiftZ);
+                        }
+                    } else {
+                        // Photorealistic 1.72m Grand Marketplace Citizens & Welcoming Merchants (26.0):
+                        // Smooth bipedal walking stride with knee flexion, torso counter-twist, breathing,
+                        // curious browsing head glances & warm merchant greeting gestures!
+                        float bone = floor(aUv.y * 0.1 + 0.05);
+                        float phi = uActorAnim.x;
+                        float walk = uActorAnim.y;
+                        float gest = uActorAnim.z;
+                        float breath = uActorLook.x;
+                        float headYawIn = uActorLook.y;
+                        float headPitchIn = uActorLook.z;
+
+                        vec3 hipPiv = vec3(0.0, 0.86, 0.0);
+                        vec3 neckPiv = vec3(0.0, 1.46, 0.008);
+                        float stride = sin(phi) * walk;
+                        float gaitBounce = abs(cos(phi)) * 0.028 * walk + breath * 0.005;
+                        float torsoTwist = -stride * 0.11 + gest * 0.08;
+                        float torsoLean = 0.04 * walk + gest * 0.05;
+
+                        if (bone < 0.5) {
+                            // Bone 0: Left (lp.x > 0) & Right (lp.x < 0) swinging legs with natural knee bend!
+                            float side = (aPos.x >= 0.0) ? 1.0 : -1.0;
+                            float legPhase = phi + ((side > 0.0) ? 0.0 : 3.14159);
+                            float hipAng = -sin(legPhase) * 0.44 * walk;
+                            float kneeAng = max(0.0, -cos(legPhase)) * 0.52 * walk;
+                            float wKnee = smoothstep(0.54, 0.40, aPos.y);
+                            vec3 kneePiv = vec3(side * 0.105, 0.48, 0.0);
+                            lp = mix(lp, kneePiv + rotX(lp - kneePiv, kneeAng), wKnee);
+                            ln = normalize(mix(ln, rotX(ln, kneeAng), wKnee));
+                            vec3 lHip = vec3(side * 0.105, 0.86, 0.0);
+                            lp = lHip + rotX(lp - lHip, hipAng);
+                            ln = rotX(ln, hipAng);
+                            lp.y += gaitBounce * smoothstep(0.05, 0.86, aPos.y);
+                            lp.y = max(lp.y, 0.0);
+                        } else if (bone < 1.5) {
+                            // Bone 1: Torso breathing + independent curious head glances
+                            float wHead = smoothstep(1.43, 1.52, lp.y);
+                            if (wHead > 0.001) {
+                                vec3 hRel = lp - neckPiv;
+                                hRel = rotX(hRel, headPitchIn * wHead); ln = rotX(ln, headPitchIn * wHead);
+                                hRel = rotY(hRel, headYawIn * wHead); ln = rotY(ln, headYawIn * wHead);
+                                lp = neckPiv + hRel;
+                            }
+                            vec3 tRel = lp - hipPiv;
+                            tRel = rotX(tRel, torsoLean); ln = rotX(ln, torsoLean);
+                            tRel = rotY(tRel, torsoTwist); ln = rotY(ln, torsoTwist);
+                            lp = hipPiv + tRel + vec3(0.0, gaitBounce, 0.0);
+                        } else if (bone < 2.5) {
+                            // Bone 2: Left arm counter-swinging during walk or resting naturally
+                            vec3 lShPiv = vec3(0.222, 1.355, 0.004);
+                            float wArm = smoothstep(0.04, 0.18, length(lp - lShPiv));
+                            float lAng = (stride * 0.46 - gest * 0.14) * wArm;
+                            lp = lShPiv + rotX(lp - lShPiv, lAng);
+                            ln = rotX(ln, lAng);
+                            vec3 tRel = lp - hipPiv;
+                            tRel = rotX(tRel, torsoLean); ln = rotX(ln, torsoLean);
+                            tRel = rotY(tRel, torsoTwist); ln = rotY(ln, torsoTwist);
+                            lp = hipPiv + tRel + vec3(0.0, gaitBounce, 0.0);
+                        } else {
+                            // Bone 3: Right arm counter-swinging during walk OR welcoming merchant gesture!
+                            vec3 rShPiv = vec3(-0.222, 1.355, 0.004);
+                            float wArm = smoothstep(0.04, 0.18, length(lp - rShPiv));
+                            float rAng = (-stride * 0.46 - gest * 0.92) * wArm;
+                            float rFlare = -gest * 0.22 * wArm;
+                            vec3 aRel = lp - rShPiv;
+                            aRel = rotX(aRel, rAng); ln = rotX(ln, rAng);
+                            aRel = rotZ(aRel, rFlare); ln = rotZ(ln, rFlare);
+                            lp = rShPiv + aRel;
+                            vec3 tRel = lp - hipPiv;
+                            tRel = rotX(tRel, torsoLean); ln = rotX(ln, torsoLean);
+                            tRel = rotY(tRel, torsoTwist); ln = rotY(ln, torsoTwist);
+                            lp = hipPiv + tRel + vec3(0.0, gaitBounce, 0.0);
+                        }
                     }
                 }
 
@@ -3017,7 +6041,8 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 vLightPos = uLightVP * vec4(wp, 1.0);
                 gl_Position = uVP * vec4(wp, 1.0);
             }
-        """
+        """)
+        }
 
         private const val MAIN_FS = """
             precision highp float;

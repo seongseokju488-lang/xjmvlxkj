@@ -65,7 +65,8 @@ data class WorldPbrGl(
     val palaceMansardMat: MaterialGl,
     val pigMudGroundMat: MaterialGl,
     val pigSkinMat: MaterialGl,
-    val cowHideMat: MaterialGl
+    val cowHideMat: MaterialGl,
+    val stableSandMat: MaterialGl
 )
 
 /**
@@ -189,109 +190,159 @@ object WorldPbrTextures {
         }
     }
 
-    fun uploadAndRecycle(bmps: WorldPbrBitmaps): WorldPbrGl {
-        val maxAniso = queryMaxAnisotropy()
-        val plowedDiffTex = uploadSeamlessTexture(bmps.plowedSoilDiff, maxAniso)
-        val plowedBrTex = uploadSeamlessTexture(bmps.plowedSoilBr, maxAniso)
-        val gl = WorldPbrGl(
-            grassDiffTex = uploadSeamlessTexture(bmps.grassDiff, maxAniso),
-            grassBrTex = uploadSeamlessTexture(bmps.grassBr, maxAniso),
-            rockDiffTex = uploadSeamlessTexture(bmps.rockDiff, maxAniso),
-            rockBrTex = uploadSeamlessTexture(bmps.rockBr, maxAniso),
-            sandSnowDiffTex = uploadSeamlessTexture(bmps.sandSnowDiff, maxAniso),
-            sandSnowBrTex = uploadSeamlessTexture(bmps.sandSnowBr, maxAniso),
-            foliageDiffTex = uploadSeamlessTexture(bmps.foliageDiff, maxAniso),
-            foliageBrTex = uploadSeamlessTexture(bmps.foliageBr, maxAniso),
-            plowedSoilMat = MaterialGl(
-                diffuseTex = plowedDiffTex,
-                bumpRoughTex = plowedBrTex,
-                roughnessBase = 0.90f,
-                bumpStrength = 0.48f,
-                metalness = 0.01f,
-                translucency = 0f
-            ),
-            palaceLimestoneMat = MaterialGl(
-                diffuseTex = uploadSeamlessTexture(bmps.palaceLimestoneDiff, maxAniso),
-                bumpRoughTex = uploadSeamlessTexture(bmps.palaceLimestoneBr, maxAniso),
-                roughnessBase = 0.62f,
-                bumpStrength = 0.40f,
-                metalness = 0.03f,
-                translucency = 0f
-            ),
-            palaceFacadeMat = MaterialGl(
-                diffuseTex = uploadSeamlessTexture(bmps.palaceFacadeDiff, maxAniso),
-                bumpRoughTex = uploadSeamlessTexture(bmps.palaceFacadeBr, maxAniso),
-                roughnessBase = 0.54f,
-                bumpStrength = 0.48f,
-                metalness = 0.10f,
-                translucency = 0f
-            ),
-            palaceGoldMat = MaterialGl(
-                diffuseTex = uploadSeamlessTexture(bmps.palaceGoldDiff, maxAniso),
-                bumpRoughTex = uploadSeamlessTexture(bmps.palaceGoldBr, maxAniso),
-                roughnessBase = 0.24f,
-                bumpStrength = 0.34f,
-                metalness = 0.88f,
-                translucency = 0f
-            ),
-            palaceMansardMat = MaterialGl(
-                diffuseTex = uploadSeamlessTexture(bmps.palaceMansardDiff, maxAniso),
-                bumpRoughTex = uploadSeamlessTexture(bmps.palaceMansardBr, maxAniso),
-                roughnessBase = 0.46f,
-                bumpStrength = 0.46f,
-                metalness = 0.14f,
-                translucency = 0f
-            ),
-            pigMudGroundMat = MaterialGl(
-                diffuseTex = uploadSeamlessTexture(bmps.pigMudGroundDiff, maxAniso),
-                bumpRoughTex = uploadSeamlessTexture(bmps.pigMudGroundBr, maxAniso),
-                roughnessBase = 0.42f,
-                bumpStrength = 0.56f,
-                metalness = 0.04f,
-                translucency = 0f
-            ),
-            pigSkinMat = MaterialGl(
-                diffuseTex = uploadSeamlessTexture(bmps.pigSkinDiff, maxAniso),
-                bumpRoughTex = uploadSeamlessTexture(bmps.pigSkinBr, maxAniso),
-                roughnessBase = 0.58f,
-                bumpStrength = 0.24f,
-                metalness = 0.01f,
-                translucency = 0.12f
-            ),
-            cowHideMat = MaterialGl(
-                diffuseTex = uploadSeamlessTexture(bmps.cowHideDiff, maxAniso),
-                bumpRoughTex = uploadSeamlessTexture(bmps.cowHideBr, maxAniso),
-                roughnessBase = 0.48f,
-                bumpStrength = 0.34f,
-                metalness = 0.02f,
-                translucency = 0.08f
+    class PbrUploadSession(private val bmps: WorldPbrBitmaps) {
+        private val maxAniso = queryMaxAnisotropy()
+        private var step = 0
+        private var grassDiffTex = 0; private var grassBrTex = 0
+        private var rockDiffTex = 0; private var rockBrTex = 0
+        private var sandSnowDiffTex = 0; private var sandSnowBrTex = 0
+        private var foliageDiffTex = 0; private var foliageBrTex = 0
+        private var plowedSoilMat: MaterialGl? = null
+        private var palaceLimestoneMat: MaterialGl? = null
+        private var palaceFacadeMat: MaterialGl? = null
+        private var palaceGoldMat: MaterialGl? = null
+        private var palaceMansardMat: MaterialGl? = null
+        private var pigMudGroundMat: MaterialGl? = null
+        private var pigSkinMat: MaterialGl? = null
+        private var cowHideMat: MaterialGl? = null
+
+        var result: WorldPbrGl? = null
+            private set
+
+        private fun uploadAndFree(bmp: Bitmap): Int {
+            val id = uploadSeamlessTexture(bmp, maxAniso)
+            if (!bmp.isRecycled) bmp.recycle()
+            return id
+        }
+
+        /** Uploads one PBR material pair and immediately recycles its bitmaps. Returns true when all 12 pairs are done. */
+        fun stepNext(): Boolean {
+            if (result != null) return true
+            when (step++) {
+                0 -> {
+                    grassDiffTex = uploadAndFree(bmps.grassDiff)
+                    grassBrTex = uploadAndFree(bmps.grassBr)
+                }
+                1 -> {
+                    rockDiffTex = uploadAndFree(bmps.rockDiff)
+                    rockBrTex = uploadAndFree(bmps.rockBr)
+                }
+                2 -> {
+                    sandSnowDiffTex = uploadAndFree(bmps.sandSnowDiff)
+                    sandSnowBrTex = uploadAndFree(bmps.sandSnowBr)
+                }
+                3 -> {
+                    foliageDiffTex = uploadAndFree(bmps.foliageDiff)
+                    foliageBrTex = uploadAndFree(bmps.foliageBr)
+                }
+                4 -> {
+                    plowedSoilMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.plowedSoilDiff),
+                        bumpRoughTex = uploadAndFree(bmps.plowedSoilBr),
+                        roughnessBase = 0.90f, bumpStrength = 0.48f, metalness = 0.01f, translucency = 0f
+                    )
+                }
+                5 -> {
+                    palaceLimestoneMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.palaceLimestoneDiff),
+                        bumpRoughTex = uploadAndFree(bmps.palaceLimestoneBr),
+                        roughnessBase = 0.62f, bumpStrength = 0.40f, metalness = 0.03f, translucency = 0f
+                    )
+                }
+                6 -> {
+                    palaceFacadeMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.palaceFacadeDiff),
+                        bumpRoughTex = uploadAndFree(bmps.palaceFacadeBr),
+                        roughnessBase = 0.54f, bumpStrength = 0.48f, metalness = 0.10f, translucency = 0f
+                    )
+                }
+                7 -> {
+                    palaceGoldMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.palaceGoldDiff),
+                        bumpRoughTex = uploadAndFree(bmps.palaceGoldBr),
+                        roughnessBase = 0.24f, bumpStrength = 0.34f, metalness = 0.88f, translucency = 0f
+                    )
+                }
+                8 -> {
+                    palaceMansardMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.palaceMansardDiff),
+                        bumpRoughTex = uploadAndFree(bmps.palaceMansardBr),
+                        roughnessBase = 0.46f, bumpStrength = 0.46f, metalness = 0.14f, translucency = 0f
+                    )
+                }
+                9 -> {
+                    pigMudGroundMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.pigMudGroundDiff),
+                        bumpRoughTex = uploadAndFree(bmps.pigMudGroundBr),
+                        roughnessBase = 0.42f, bumpStrength = 0.56f, metalness = 0.04f, translucency = 0f
+                    )
+                }
+                10 -> {
+                    pigSkinMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.pigSkinDiff),
+                        bumpRoughTex = uploadAndFree(bmps.pigSkinBr),
+                        roughnessBase = 0.58f, bumpStrength = 0.24f, metalness = 0.01f, translucency = 0.12f
+                    )
+                }
+                else -> {
+                    cowHideMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.cowHideDiff),
+                        bumpRoughTex = uploadAndFree(bmps.cowHideBr),
+                        roughnessBase = 0.48f, bumpStrength = 0.34f, metalness = 0.02f, translucency = 0.08f
+                    )
+                    val stableSandMat = MaterialGl(
+                        diffuseTex = sandSnowDiffTex,
+                        bumpRoughTex = sandSnowBrTex,
+                        roughnessBase = 0.80f, bumpStrength = 0.52f, metalness = 0.0f, translucency = 0f
+                    )
+                    result = WorldPbrGl(
+                        grassDiffTex = grassDiffTex,
+                        grassBrTex = grassBrTex,
+                        rockDiffTex = rockDiffTex,
+                        rockBrTex = rockBrTex,
+                        sandSnowDiffTex = sandSnowDiffTex,
+                        sandSnowBrTex = sandSnowBrTex,
+                        foliageDiffTex = foliageDiffTex,
+                        foliageBrTex = foliageBrTex,
+                        plowedSoilMat = plowedSoilMat!!,
+                        palaceLimestoneMat = palaceLimestoneMat!!,
+                        palaceFacadeMat = palaceFacadeMat!!,
+                        palaceGoldMat = palaceGoldMat!!,
+                        palaceMansardMat = palaceMansardMat!!,
+                        pigMudGroundMat = pigMudGroundMat!!,
+                        pigSkinMat = pigSkinMat!!,
+                        cowHideMat = cowHideMat!!,
+                        stableSandMat = stableSandMat
+                    )
+                    return true
+                }
+            }
+            return false
+        }
+
+        fun recycleRemaining() {
+            val all = arrayOf(
+                bmps.grassDiff, bmps.grassBr, bmps.rockDiff, bmps.rockBr,
+                bmps.sandSnowDiff, bmps.sandSnowBr, bmps.foliageDiff, bmps.foliageBr,
+                bmps.plowedSoilDiff, bmps.plowedSoilBr, bmps.palaceLimestoneDiff, bmps.palaceLimestoneBr,
+                bmps.palaceFacadeDiff, bmps.palaceFacadeBr, bmps.palaceGoldDiff, bmps.palaceGoldBr,
+                bmps.palaceMansardDiff, bmps.palaceMansardBr, bmps.pigMudGroundDiff, bmps.pigMudGroundBr,
+                bmps.pigSkinDiff, bmps.pigSkinBr, bmps.cowHideDiff, bmps.cowHideBr
             )
-        )
-        bmps.grassDiff.recycle()
-        bmps.grassBr.recycle()
-        bmps.rockDiff.recycle()
-        bmps.rockBr.recycle()
-        bmps.sandSnowDiff.recycle()
-        bmps.sandSnowBr.recycle()
-        bmps.foliageDiff.recycle()
-        bmps.foliageBr.recycle()
-        bmps.plowedSoilDiff.recycle()
-        bmps.plowedSoilBr.recycle()
-        bmps.palaceLimestoneDiff.recycle()
-        bmps.palaceLimestoneBr.recycle()
-        bmps.palaceFacadeDiff.recycle()
-        bmps.palaceFacadeBr.recycle()
-        bmps.palaceGoldDiff.recycle()
-        bmps.palaceGoldBr.recycle()
-        bmps.palaceMansardDiff.recycle()
-        bmps.palaceMansardBr.recycle()
-        bmps.pigMudGroundDiff.recycle()
-        bmps.pigMudGroundBr.recycle()
-        bmps.pigSkinDiff.recycle()
-        bmps.pigSkinBr.recycle()
-        bmps.cowHideDiff.recycle()
-        bmps.cowHideBr.recycle()
-        return gl
+            for (b in all) {
+                if (!b.isRecycled) b.recycle()
+            }
+        }
+    }
+
+    fun beginUpload(bmps: WorldPbrBitmaps): PbrUploadSession = PbrUploadSession(bmps)
+
+    fun uploadAndRecycle(bmps: WorldPbrBitmaps): WorldPbrGl {
+        val session = beginUpload(bmps)
+        while (!session.stepNext()) {
+            // Upload all pairs synchronously
+        }
+        return session.result!!
     }
 
     private fun queryMaxAnisotropy(): Float {

@@ -64,9 +64,9 @@ object WorldTerrainZonesBuilder {
     // =========================================================================
     private class ZoneMeshBuilder {
         private class Bucket(val mat: MatId, val custom: CustomWorldMat) {
-            var verts = FloatArray(1024 * VERTEX_FLOATS)
+            var verts = FloatArray(256 * VERTEX_FLOATS)
             var vertCount = 0
-            var indices = ShortArray(2048)
+            var indices = ShortArray(512)
             var idxCount = 0
             var minX = Float.POSITIVE_INFINITY; var maxX = Float.NEGATIVE_INFINITY
             var minY = Float.POSITIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY
@@ -503,9 +503,9 @@ object WorldTerrainZonesBuilder {
             rotY: Float,
             seed: Int,
             r: Float, g: Float, b: Float,
-            mat: MatId = MatId.STONE_LIGHT
+            mat: MatId = MatId.STONE_LIGHT,
+            sides: Int = 9
         ) {
-            val sides = 9
             val rRng = FastRng(seed * 9187 + 13)
             val c = cos(rotY); val s = sin(rotY)
 
@@ -624,13 +624,13 @@ object WorldTerrainZonesBuilder {
             tintR: Float = 1f,
             tintG: Float = 1f,
             tintB: Float = 1f,
-            rustVeins: Float = 0f
+            rustVeins: Float = 0f,
+            cols: Int = 5
         ) {
             val rRng = FastRng(seed * 7919 + 31)
             fun wx(u: Float, v: Float) = cx + u * fx + v * rx
             fun wz(u: Float, v: Float) = cz + u * fz + v * rz
 
-            val cols = 5
             val tiers = 2
             val halfW = faceW * 0.5f
             val uBack = depth
@@ -779,7 +779,9 @@ object WorldTerrainZonesBuilder {
             tintR: Float = 1f,
             tintG: Float = 1f,
             tintB: Float = 1f,
-            rustAccent: Float = 0f
+            rustAccent: Float = 0f,
+            ribs: Int = 4,
+            cragSides: Int = 9
         ) {
             val rRng = FastRng(seed * 6133 + 17)
             // 1. Broad, grounded central mountain massif core (natural wide-shouldered geological aspect!)
@@ -787,10 +789,10 @@ object WorldTerrainZonesBuilder {
                 cx, yBase - 4.4f, cz,
                 radius * 0.86f, height * 0.95f, radius * 0.78f,
                 rotY, seed + 1,
-                baseShade * 1.02f * tintR, baseShade * 1.01f * tintG, baseShade * 0.94f * tintB
+                baseShade * 1.02f * tintR, baseShade * 1.01f * tintG, baseShade * 0.94f * tintB,
+                sides = cragSides
             )
-            // 2. 4 interlocking broad buttress ridges fanning solidly around the mountain core
-            val ribs = 4
+            // 2. Interlocking broad buttress ridges fanning solidly around the mountain core
             for (k in 0 until ribs) {
                 val a = rotY + (k.toFloat() / ribs) * TWO_PI + (rRng.nextFloat() - 0.5f) * 0.42f
                 val off = radius * (0.42f + rRng.nextFloat() * 0.24f)
@@ -808,7 +810,8 @@ object WorldTerrainZonesBuilder {
                     rx, yBase - 3.6f, rz,
                     ribW, ribH, ribD,
                     a + (rRng.nextFloat() - 0.5f) * 0.5f, seed + 29 + k * 13,
-                    rr, rg, rb
+                    rr, rg, rb,
+                    sides = cragSides
                 )
             }
             // 3. Broad spreading lower talus shoulder buttresses anchoring the cliff gently into the slope
@@ -931,38 +934,52 @@ object WorldTerrainZonesBuilder {
     )
 
     // =========================================================================
-    // MAIN ENTRYPOINT (FULL MULTI-CORE PARALLEL BUILD WITH DETERMINISTIC MERGE)
+    // MAIN ENTRYPOINT (STREAMABLE BY PHASE: AURELIA MAINLAND vs OUTER CONTINENTS)
     // =========================================================================
-    fun submitAllZones(pool: ExecutorService): () -> WorldTerrainZonesData {
-        val partFutures = ArrayList<Future<ZonePartResult>>(42)
+    private fun isAureliaCoord(x: Float, z: Float): Boolean = abs(x) < 6600f && abs(z) < 5400f
+
+    fun submitAllZones(pool: ExecutorService): () -> WorldTerrainZonesData =
+        submitZonePhase(pool, includeAurelia = true, includeOuter = true)
+
+    fun submitZonePhase(
+        pool: ExecutorService,
+        includeAurelia: Boolean,
+        includeOuter: Boolean
+    ): () -> WorldTerrainZonesData {
+        val partFutures = ArrayList<Future<ZonePartResult>>(32)
 
         // 1. Locked 6 inner Aurelia zones
-        partFutures.add(pool.submit(Callable {
-            val mesh = ZoneMeshBuilder()
-            val forest = WorldForestBuilder()
-            val shadows = ZoneShadowBuilder()
+        if (includeAurelia) {
+            partFutures.add(pool.submit(Callable {
+                val mesh = ZoneMeshBuilder()
+                val forest = WorldForestBuilder()
+                val shadows = ZoneShadowBuilder()
 
-            buildForestZone(mesh, forest, shadows)
-            mesh.flushZone()
-            buildIronMineZone(mesh, forest, shadows)
-            mesh.flushZone()
-            buildWildflowerMeadowZone(mesh, forest, shadows)
-            mesh.flushZone()
-            buildEmeraldLakeZone(mesh, forest, shadows)
-            mesh.flushZone()
-            buildGraniteQuarryZone(mesh, forest, shadows)
-            mesh.flushZone()
+                buildForestZone(mesh, forest, shadows)
+                mesh.flushZone()
+                buildIronMineZone(mesh, forest, shadows)
+                mesh.flushZone()
+                buildWildflowerMeadowZone(mesh, forest, shadows)
+                mesh.flushZone()
+                buildEmeraldLakeZone(mesh, forest, shadows)
+                mesh.flushZone()
+                buildGraniteQuarryZone(mesh, forest, shadows)
+                mesh.flushZone()
 
-            ZonePartResult(mesh.build(), forest.build(), shadows.toArray())
-        }))
+                ZonePartResult(mesh.build(), forest.build(), shadows.toArray())
+            }))
+        }
 
         // 2. 115 Strategically Balanced Zones across Aurelia & All 4 Outer Continents (spatially grouped into sectors)
-        val sectorGroups = LinkedHashMap<Long, MutableList<ExpandedZoneSpec>>(48)
+        val sectorGroups = LinkedHashMap<Long, MutableList<ExpandedZoneSpec>>(24)
         for (ez in WorldGeography.allExpandedZones) {
-            val sx = floor(ez.x / 2600f).toInt()
-            val sz = floor(ez.z / 2200f).toInt()
+            val inAurelia = isAureliaCoord(ez.x, ez.z)
+            if (inAurelia && !includeAurelia) continue
+            if (!inAurelia && !includeOuter) continue
+            val sx = floor(ez.x / 4600f).toInt()
+            val sz = floor(ez.z / 3800f).toInt()
             val sKey = (sx.toLong() shl 32) xor (sz.toLong() and 0xFFFFFFFFL)
-            sectorGroups.getOrPut(sKey) { ArrayList(6) }.add(ez)
+            sectorGroups.getOrPut(sKey) { ArrayList(8) }.add(ez)
         }
         for (group in sectorGroups.values) {
             partFutures.add(pool.submit(Callable {
@@ -982,10 +999,10 @@ object WorldTerrainZonesBuilder {
                                 zoneR = ez.radius,
                                 rngSeed = ez.rngSeed,
                                 seedStart = ez.baseSeed,
-                                coreTreeTarget = 64,
-                                totalTreeTarget = 88,
-                                undergrowthCount = 34,
-                                treeScaleMul = 1.62f,
+                                coreTreeTarget = 16,
+                                totalTreeTarget = 22,
+                                undergrowthCount = 4,
+                                treeScaleMul = 2.25f,
                                 biomeStyle = forestBiomeStyleFor(ez.x, ez.z)
                             )
                         }
@@ -1020,8 +1037,11 @@ object WorldTerrainZonesBuilder {
             }))
         }
 
-        // 3. 4 Grand Winding Cardinal Rivers flowing from the Central Mountain to the North/East/South/West Oceans
+        // 3. Winding Rivers (4 on Aurelia + 8 across Nordheim/Solaris/Saharania/Verdantia)
         for (river in WorldGeography.expandedRivers) {
+            val inAurelia = isAureliaCoord(river.pointXAt(0.5f), river.pointZAt(0.5f))
+            if (inAurelia && !includeAurelia) continue
+            if (!inAurelia && !includeOuter) continue
             partFutures.add(pool.submit(Callable {
                 val mesh = ZoneMeshBuilder()
                 val forest = WorldForestBuilder()
@@ -1032,8 +1052,11 @@ object WorldTerrainZonesBuilder {
             }))
         }
 
-        // 4. 6 Scenic Expanded Emerald Lakes across Aurelia
+        // 4. Scenic Lakes (6 on Aurelia + 8 across outer continents)
         for (lake in WorldGeography.expandedLakes) {
+            val inAurelia = isAureliaCoord(lake.x, lake.z)
+            if (inAurelia && !includeAurelia) continue
+            if (!inAurelia && !includeOuter) continue
             partFutures.add(pool.submit(Callable {
                 val mesh = ZoneMeshBuilder()
                 val forest = WorldForestBuilder()
@@ -1044,12 +1067,23 @@ object WorldTerrainZonesBuilder {
             }))
         }
 
-        // 5. Landmark buildings & inland freshwater mesh concurrently
-        val cattleRanchF = pool.submit(Callable { WorldCattleRanchBuilder.buildCattleRanch() })
-        val townHallF = pool.submit(Callable { WorldTownHallBuilder.buildTownHall() })
-        val pigFarmF = pool.submit(Callable { WorldPigFarmBuilder.buildPigFarm() })
-        val poultryFarmF = pool.submit(Callable { WorldPoultryFarmBuilder.buildPoultryFarm() })
-        val baseWaterF = pool.submit(Callable { buildInlandFreshwaterMesh() })
+        // 5. Landmark buildings (Aurelia only) & inland freshwater mesh concurrently
+        val cattleRanchF = if (includeAurelia) pool.submit(Callable { WorldCattleRanchBuilder.buildCattleRanch() }) else null
+        val townHallF = if (includeAurelia) pool.submit(Callable { WorldTownHallBuilder.buildTownHall() }) else null
+        val pigFarmF = if (includeAurelia) pool.submit(Callable { WorldPigFarmBuilder.buildPigFarm() }) else null
+        val poultryFarmF = if (includeAurelia) pool.submit(Callable { WorldPoultryFarmBuilder.buildPoultryFarm() }) else null
+        val barracksF = if (includeAurelia) pool.submit(Callable { WorldBarracksBuilder.buildBarracks() }) else null
+        val archeryBarracksF = if (includeAurelia) pool.submit(Callable { WorldMilitaryBarracksBuilder.buildArcheryBarracks() }) else null
+        val spearBarracksF = if (includeAurelia) pool.submit(Callable { WorldMilitaryBarracksBuilder.buildSpearmanBarracks() }) else null
+        val cavalryBarracksF = if (includeAurelia) pool.submit(Callable { WorldMilitaryBarracksBuilder.buildCavalryBarracks() }) else null
+        val horseStableF = if (includeAurelia) pool.submit(Callable { WorldHorseStableBuilder.buildHorseStable() }) else null
+        val siegeWorkshopF = if (includeAurelia) pool.submit(Callable { WorldSiegeWorkshopBuilder.buildSiegeWorkshop() }) else null
+        val rallyPointF = if (includeAurelia) pool.submit(Callable { WorldRallyPointBuilder.buildRallyPoint() }) else null
+        val marketplaceF = if (includeAurelia) pool.submit(Callable { WorldMarketplaceBuilder.buildMarketplace() }) else null
+        val smelterF = if (includeAurelia) pool.submit(Callable { WorldSmelterBuilder.buildSmelter() }) else null
+        val orchardF = if (includeAurelia) pool.submit(Callable { WorldOrchardBuilder.buildOrchard() }) else null
+        val sawmillF = if (includeAurelia) pool.submit(Callable { WorldSawmillBuilder.buildSawmill() }) else null
+        val baseWaterF = pool.submit(Callable { buildInlandFreshwaterMesh(includeAurelia, includeOuter) })
 
         return {
             val parts = ArrayList<ZonePartResult>(partFutures.size)
@@ -1059,23 +1093,59 @@ object WorldTerrainZonesBuilder {
                 parts.add(p)
                 totalShadowFloats += p.shadowVerts.size
             }
-            val cattleRanch = cattleRanchF.get()
-            val townHall = townHallF.get()
-            val pigFarm = pigFarmF.get()
-            val poultryFarm = poultryFarmF.get()
+            val cattleRanch = cattleRanchF?.get()
+            val townHall = townHallF?.get()
+            val pigFarm = pigFarmF?.get()
+            val poultryFarm = poultryFarmF?.get()
+            val barracks = barracksF?.get()
+            val archeryBarracks = archeryBarracksF?.get()
+            val spearBarracks = spearBarracksF?.get()
+            val cavalryBarracks = cavalryBarracksF?.get()
+            val horseStable = horseStableF?.get()
+            val siegeWorkshop = siegeWorkshopF?.get()
+            val rallyPoint = rallyPointF?.get()
+            val marketplace = marketplaceF?.get()
+            val smelter = smelterF?.get()
+            val orchard = orchardF?.get()
+            val sawmill = sawmillF?.get()
             val baseWater = baseWaterF.get()
 
-            val allChunks = ArrayList<WorldMatChunk>(980)
+            val allChunks = ArrayList<WorldMatChunk>(parts.size * 12 + 140)
             for (p in parts) allChunks.addAll(p.meshChunks)
             for (p in parts) allChunks.addAll(p.forestChunks)
-            allChunks.addAll(cattleRanch.matChunks)
-            allChunks.addAll(townHall.matChunks)
-            allChunks.addAll(pigFarm.matChunks)
-            allChunks.addAll(poultryFarm.matChunks)
+            cattleRanch?.let { allChunks.addAll(it.matChunks) }
+            townHall?.let { allChunks.addAll(it.matChunks) }
+            pigFarm?.let { allChunks.addAll(it.matChunks) }
+            poultryFarm?.let { allChunks.addAll(it.matChunks) }
+            barracks?.let { allChunks.addAll(it.matChunks) }
+            archeryBarracks?.let { allChunks.addAll(it.matChunks) }
+            spearBarracks?.let { allChunks.addAll(it.matChunks) }
+            cavalryBarracks?.let { allChunks.addAll(it.matChunks) }
+            horseStable?.let { allChunks.addAll(it.matChunks) }
+            siegeWorkshop?.let { allChunks.addAll(it.matChunks) }
+            rallyPoint?.let { allChunks.addAll(it.matChunks) }
+            marketplace?.let { allChunks.addAll(it.matChunks) }
+            smelter?.let { allChunks.addAll(it.matChunks) }
+            orchard?.let { allChunks.addAll(it.matChunks) }
+            sawmill?.let { allChunks.addAll(it.matChunks) }
 
             val combinedShadows = FloatArray(
-                totalShadowFloats + cattleRanch.shadowVerts.size + townHall.shadowVerts.size +
-                    pigFarm.shadowVerts.size + poultryFarm.shadowVerts.size
+                totalShadowFloats +
+                    (cattleRanch?.shadowVerts?.size ?: 0) +
+                    (townHall?.shadowVerts?.size ?: 0) +
+                    (pigFarm?.shadowVerts?.size ?: 0) +
+                    (poultryFarm?.shadowVerts?.size ?: 0) +
+                    (barracks?.shadowVerts?.size ?: 0) +
+                    (archeryBarracks?.shadowVerts?.size ?: 0) +
+                    (spearBarracks?.shadowVerts?.size ?: 0) +
+                    (cavalryBarracks?.shadowVerts?.size ?: 0) +
+                    (horseStable?.shadowVerts?.size ?: 0) +
+                    (siegeWorkshop?.shadowVerts?.size ?: 0) +
+                    (rallyPoint?.shadowVerts?.size ?: 0) +
+                    (marketplace?.shadowVerts?.size ?: 0) +
+                    (smelter?.shadowVerts?.size ?: 0) +
+                    (orchard?.shadowVerts?.size ?: 0) +
+                    (sawmill?.shadowVerts?.size ?: 0)
             )
             var sOff = 0
             for (p in parts) {
@@ -1085,38 +1155,69 @@ object WorldTerrainZonesBuilder {
                     sOff += sv.size
                 }
             }
-            System.arraycopy(cattleRanch.shadowVerts, 0, combinedShadows, sOff, cattleRanch.shadowVerts.size); sOff += cattleRanch.shadowVerts.size
-            System.arraycopy(townHall.shadowVerts, 0, combinedShadows, sOff, townHall.shadowVerts.size); sOff += townHall.shadowVerts.size
-            System.arraycopy(pigFarm.shadowVerts, 0, combinedShadows, sOff, pigFarm.shadowVerts.size); sOff += pigFarm.shadowVerts.size
-            System.arraycopy(poultryFarm.shadowVerts, 0, combinedShadows, sOff, poultryFarm.shadowVerts.size)
+            cattleRanch?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            townHall?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            pigFarm?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            poultryFarm?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            barracks?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            archeryBarracks?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            spearBarracks?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            cavalryBarracks?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            horseStable?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            siegeWorkshop?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            rallyPoint?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            marketplace?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            smelter?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            orchard?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            sawmill?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size) }
 
             val combinedWater = FloatArray(
-                baseWater.size + cattleRanch.waterVerts.size + pigFarm.waterVerts.size + poultryFarm.waterVerts.size
+                baseWater.size +
+                    (cattleRanch?.waterVerts?.size ?: 0) +
+                    (pigFarm?.waterVerts?.size ?: 0) +
+                    (poultryFarm?.waterVerts?.size ?: 0) +
+                    (horseStable?.waterVerts?.size ?: 0) +
+                    (siegeWorkshop?.waterVerts?.size ?: 0) +
+                    (rallyPoint?.waterVerts?.size ?: 0) +
+                    (marketplace?.waterVerts?.size ?: 0) +
+                    (smelter?.waterVerts?.size ?: 0) +
+                    (orchard?.waterVerts?.size ?: 0) +
+                    (sawmill?.waterVerts?.size ?: 0)
             )
             var wOff = 0
             System.arraycopy(baseWater, 0, combinedWater, wOff, baseWater.size); wOff += baseWater.size
-            System.arraycopy(cattleRanch.waterVerts, 0, combinedWater, wOff, cattleRanch.waterVerts.size); wOff += cattleRanch.waterVerts.size
-            System.arraycopy(pigFarm.waterVerts, 0, combinedWater, wOff, pigFarm.waterVerts.size); wOff += pigFarm.waterVerts.size
-            System.arraycopy(poultryFarm.waterVerts, 0, combinedWater, wOff, poultryFarm.waterVerts.size)
+            cattleRanch?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            pigFarm?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            poultryFarm?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            horseStable?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            siegeWorkshop?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            rallyPoint?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            marketplace?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            smelter?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            orchard?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            sawmill?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size) }
 
             WorldTerrainZonesData(allChunks, combinedShadows, combinedWater)
         }
     }
 
-    fun buildAllZones(): WorldTerrainZonesData {
-        val workers = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
+    fun buildZonePhase(includeAurelia: Boolean, includeOuter: Boolean): WorldTerrainZonesData {
+        val workers = Runtime.getRuntime().availableProcessors().coerceIn(2, 3)
         val pool = Executors.newFixedThreadPool(workers) { r ->
             Thread(r, "TerrainZoneWorker").apply {
                 isDaemon = true
-                priority = Thread.NORM_PRIORITY
+                priority = Thread.NORM_PRIORITY - 1
             }
         }
         return try {
-            submitAllZones(pool).invoke()
+            submitZonePhase(pool, includeAurelia, includeOuter).invoke()
         } finally {
             pool.shutdownNow()
         }
     }
+
+    fun buildAllZones(): WorldTerrainZonesData =
+        buildZonePhase(includeAurelia = true, includeOuter = true)
 
     private enum class ForestBiomeStyle {
         TEMPERATE, NORDIC, CANYON, OASIS, TROPICAL
@@ -1176,42 +1277,50 @@ object WorldTerrainZonesBuilder {
         shadows.addShadow(cabX, cabZ, 7.5f, 1.32f)
 
         // 1B. Stacked cut timber log piles, chopping tree stumps & fallen mossy ancient logs
-        val logPiles = arrayOf(
-            floatArrayOf(cabX - 11f, cabZ + 6f, 0.25f),
-            floatArrayOf(cabX - 13f, cabZ - 1f, 0.42f),
-            floatArrayOf(cabX + 11f, cabZ + 6f, -0.50f),
-            floatArrayOf(cabX + 10f, cabZ - 7f, 0.85f),
-            floatArrayOf(cabX - 2f, cabZ + 11f, -0.15f)
-        )
+        val isRegionalForest = (abs(cx) >= 600f || abs(cz) >= 600f)
+        val logPiles = if (isRegionalForest) {
+            arrayOf(floatArrayOf(cabX - 11f, cabZ + 6f, 0.25f))
+        } else {
+            arrayOf(
+                floatArrayOf(cabX - 11f, cabZ + 6f, 0.25f),
+                floatArrayOf(cabX - 13f, cabZ - 1f, 0.42f),
+                floatArrayOf(cabX + 11f, cabZ + 6f, -0.50f),
+                floatArrayOf(cabX + 10f, cabZ - 7f, 0.85f),
+                floatArrayOf(cabX - 2f, cabZ + 11f, -0.15f)
+            )
+        }
         for (lp in logPiles) {
             val lx = lp[0]; val lz = lp[1]; val lRot = lp[2]
             val ly = terrainY(lx, lz)
             val nx = -sin(lRot); val nz = cos(lRot)
-            for (row in 0..2) {
-                val count = 4 - row
+            val maxRow = if (isRegionalForest) 1 else 2
+            for (row in 0..maxRow) {
+                val count = (if (isRegionalForest) 3 else 4) - row
                 val yLog = ly + 0.34f + row * 0.54f
                 for (k in 0 until count) {
                     val off = (k - (count - 1) * 0.5f) * 0.68f
                     mesh.addHorizontalCylinder(
                         MatId.TREE_BARK, lx + nx * off, yLog, lz + nz * off,
-                        0.34f, 4.4f, lRot, 7, 0.90f, 0.82f, 0.72f
+                        0.34f, 4.4f, lRot, if (isRegionalForest) 5 else 7, 0.90f, 0.82f, 0.72f
                     )
                 }
             }
             shadows.addShadow(lx, lz, 3.0f, 1.25f)
         }
         // Chopping stumps & fallen ancient mossy timber scattered beneath the deep forest canopy
-        for (i in 0 until 20) {
-            val a = rng.nextFloat() * TWO_PI
-            val rad = if (i < 6) 11f + rng.nextFloat() * 14f else 18f + rng.nextFloat() * (68f * radiusRatio)
-            val sx = cx + cos(a) * rad
-            val sz = cz + sin(a) * rad
-            if (hypot(sx - cabX, sz - cabZ) < 10.5f) continue
-            val sy = terrainY(sx, sz)
-            if (i < 8) {
-                mesh.addCylinder(MatId.TREE_BARK, sx, sy - 0.15f, sz, 0.62f, 0.50f, 0.90f, 8, 0.88f, 0.80f, 0.70f)
-            } else {
-                mesh.addHorizontalCylinder(MatId.TREE_BARK, sx, sy + 0.36f, sz, 0.48f, 5.6f + rng.nextFloat() * 3.4f, rng.nextFloat() * TWO_PI, 7, 0.72f, 0.80f, 0.62f)
+        if (!isRegionalForest) {
+            for (i in 0 until 20) {
+                val a = rng.nextFloat() * TWO_PI
+                val rad = if (i < 6) 11f + rng.nextFloat() * 14f else 18f + rng.nextFloat() * (68f * radiusRatio)
+                val sx = cx + cos(a) * rad
+                val sz = cz + sin(a) * rad
+                if (hypot(sx - cabX, sz - cabZ) < 10.5f) continue
+                val sy = terrainY(sx, sz)
+                if (i < 8) {
+                    mesh.addCylinder(MatId.TREE_BARK, sx, sy - 0.15f, sz, 0.62f, 0.50f, 0.90f, 8, 0.88f, 0.80f, 0.70f)
+                } else {
+                    mesh.addHorizontalCylinder(MatId.TREE_BARK, sx, sy + 0.36f, sz, 0.48f, 5.6f + rng.nextFloat() * 3.4f, rng.nextFloat() * TWO_PI, 7, 0.72f, 0.80f, 0.62f)
+                }
             }
         }
 
@@ -1322,7 +1431,7 @@ object WorldTerrainZonesBuilder {
             // Towering ancient woodland canopy (1.75 .. 2.85x scale!) so the forest immediately towers above open plains
             val sc = (1.75f + rng.nextFloat() * 1.12f) * (1.06f - coreT * 0.16f) * treeScaleMul
             val rot = rng.nextFloat() * TWO_PI
-            val isHero = if (radiusRatio > 1.25f) (placed.size % 5 == 0) else ((placed.size % 3 == 0) || rad < 38f)
+            val isHero = if (radiusRatio > 1.25f) false else ((placed.size % 3 == 0) || rad < 38f)
             addBiomeForestTree(tx, ty, tz, sc, rot, isHero = isHero, isCore = true)
         }
 
@@ -1382,7 +1491,7 @@ object WorldTerrainZonesBuilder {
                         ForestBiomeStyle.NORDIC -> Triple(0.50f, 0.54f, 0.58f)
                         else -> Triple(0.44f, 0.50f, 0.38f)
                     }
-                    mesh.addSculptedCrag(ux, uy - 0.25f, uz, s * 1.25f, s * 0.85f, s * 1.05f, rng.nextFloat() * TWO_PI, seed++, cr, cg, cb)
+                    mesh.addSculptedCrag(ux, uy - 0.25f, uz, s * 1.25f, s * 0.85f, s * 1.05f, rng.nextFloat() * TWO_PI, seed++, cr, cg, cb, sides = if (isRegionalForest) 4 else 9)
                 }
             }
         }
@@ -1409,6 +1518,9 @@ object WorldTerrainZonesBuilder {
     ) {
         val rng = FastRng(rngSeed)
         var seed = seedStart
+        val isRegional = (abs(cx) >= 600f || abs(cz) >= 600f)
+        val cragSides = if (isRegional) 4 else 9
+        val benchCols = if (isRegional) 2 else 5
 
         // Mine local coordinate frame: +U climbs into the iron-ore massif; +V runs along the curved cliff face
         // (rx = -fz, rz = fx guarantees exact outward CCW winding on every stepped bench!)
@@ -1423,13 +1535,10 @@ object WorldTerrainZonesBuilder {
 
         // -------------------------------------------------------------------------
         // 2A. 2-TIER CURVED STEPPED IRON-SLATE & RUST-HEMATITE AMPHITHEATER BENCHES
-        // Mirrors the Granite Quarry's semi-weathered stepped cliff silhouette while
-        // showcasing stratified charcoal-slate & oxidized ochre-rust iron-ore veins!
         // -------------------------------------------------------------------------
-        // Tier 1: Lower Opencast Iron-Ore Working Bench (center segment slightly recessed to frame Main Adit Portal)
         val tier1H = 7.2f
         val tier2H = 13.8f
-        val tier1Segs = 5
+        val tier1Segs = if (isRegional) 3 else 5
         for (i in 0 until tier1Segs) {
             val t = (i.toFloat() / (tier1Segs - 1)) * 2f - 1f // -1 .. +1
             val vCenter = t * 26f
@@ -1448,16 +1557,17 @@ object WorldTerrainZonesBuilder {
                 fx = sfx, fz = sfz, rx = srx, rz = srz,
                 seed = seed++,
                 baseShade = 0.62f + (i % 2) * 0.05f,
-                addDrillGrooves = (i != 2),
+                addDrillGrooves = !isRegional && (i != 2),
                 tintR = if (isRustSeg) 1.06f else 0.84f,
                 tintG = if (isRustSeg) 0.78f else 0.80f,
                 tintB = if (isRustSeg) 0.62f else 0.78f,
-                rustVeins = if (isRustSeg) 0.65f else 0.34f
+                rustVeins = if (isRustSeg) 0.65f else 0.34f,
+                cols = benchCols
             )
         }
 
         // Tier 2: Upper Stepped Hematite Bench rising cleanly into the broad iron-mountain massif behind
-        val tier2Segs = 6
+        val tier2Segs = if (isRegional) 4 else 6
         for (i in 0 until tier2Segs) {
             val t = (i.toFloat() / (tier2Segs - 1)) * 2f - 1f
             val vCenter = t * 33f
@@ -1471,15 +1581,16 @@ object WorldTerrainZonesBuilder {
             val isRustSeg = (i % 2 == 0)
             mesh.addQuarryBenchBlock(
                 bx, localBase, bz,
-                faceW = 15.4f, height = topTarget - localBase, depth = 17.2f,
+                faceW = if (isRegional) 22.0f else 15.4f, height = topTarget - localBase, depth = 17.2f,
                 fx = sfx, fz = sfz, rx = srx, rz = srz,
                 seed = seed++,
                 baseShade = 0.58f + (i % 3) * 0.04f,
-                addDrillGrooves = (i == 1 || i == 4),
+                addDrillGrooves = !isRegional && (i == 1 || i == 4),
                 tintR = if (isRustSeg) 1.04f else 0.82f,
                 tintG = if (isRustSeg) 0.76f else 0.79f,
                 tintB = if (isRustSeg) 0.60f else 0.77f,
-                rustVeins = if (isRustSeg) 0.70f else 0.38f
+                rustVeins = if (isRustSeg) 0.70f else 0.38f,
+                cols = benchCols
             )
         }
 
@@ -1491,7 +1602,9 @@ object WorldTerrainZonesBuilder {
             floatArrayOf(25.2f, -19.0f, yardRefY + 7.8f, 3.8f, 3.6f, 3.2f, 0f),
             floatArrayOf(24.2f, 2.5f, yardRefY + 8.4f, 3.8f, 3.6f, 3.2f, 1f)
         )
-        for (ov in oreVeinCoords) {
+        val oreVeinLimit = if (isRegional) 2 else oreVeinCoords.size
+        for (oi in 0 until oreVeinLimit) {
+            val ov = oreVeinCoords[oi]
             val isRust = ov[6] > 0.5f
             mesh.addSculptedCrag(
                 mwx(ov[0], ov[1]), ov[2], mwz(ov[0], ov[1]),
@@ -1499,16 +1612,15 @@ object WorldTerrainZonesBuilder {
                 mRot + rng.nextFloat() * 1.4f, seed++,
                 if (isRust) 0.58f else 0.30f,
                 if (isRust) 0.30f else 0.30f,
-                if (isRust) 0.21f else 0.33f
+                if (isRust) 0.21f else 0.33f,
+                sides = cragSides
             )
         }
 
         // -------------------------------------------------------------------------
         // 2B. BROAD, GROUNDED FRACTURED IRON-MOUNTAIN MASSIF & FLANKING SHOULDERS
-        // Wide-shouldered natural European iron-mountain ridges wrapping smoothly behind Tier 2!
         // -------------------------------------------------------------------------
         val ironSummits = arrayOf(
-            // Broad iron-ore mountain massif crowning the ridge behind Tier 2 (wider footprint, realistic height!)
             floatArrayOf(40f, -5f, 25f, 16.5f, 0.58f, 0.58f),
             floatArrayOf(44f, 17f, 24f, 15.0f, 0.55f, 0.42f),
             floatArrayOf(38f, -25f, 23f, 14.5f, 0.59f, 0.65f),
@@ -1517,7 +1629,6 @@ object WorldTerrainZonesBuilder {
             floatArrayOf(50f, 34f, 21f, 12.8f, 0.56f, 0.52f),
             floatArrayOf(46f, -42f, 20f, 12.2f, 0.58f, 0.60f),
             floatArrayOf(66f, 2f, 22f, 12.0f, 0.52f, 0.42f),
-            // Broad flanking weathered ironstone shoulders wrapping smoothly around Tier 1 & Tier 2 corners
             floatArrayOf(24f, -38f, 17f, 10.5f, 0.57f, 0.56f),
             floatArrayOf(24f, 38f, 17f, 10.2f, 0.56f, 0.44f),
             floatArrayOf(14f, -34f, 15f, 8.2f, 0.60f, 0.62f),
@@ -1525,32 +1636,35 @@ object WorldTerrainZonesBuilder {
             floatArrayOf(26f, -51f, 16f, 8.2f, 0.55f, 0.46f),
             floatArrayOf(26f, 51f, 16f, 7.8f, 0.54f, 0.40f)
         )
-        for ((idx, pk) in ironSummits.withIndex()) {
+        val peakLimit = if (isRegional) 4 else ironSummits.size
+        val peakRibs = if (isRegional) 1 else 4
+        for (idx in 0 until peakLimit) {
+            val pk = ironSummits[idx]
             val px = mwx(pk[0], pk[1]); val pz = mwz(pk[0], pk[1])
             val py = terrainY(px, pz)
             val warmRust = (idx % 2 == 0)
             mesh.addFracturedGranitePeak(
-                px, py, pz, pk[2], pk[3],
+                px, py, pz, pk[2] * if (isRegional) 1.22f else 1.0f, pk[3],
                 mRot + rng.nextFloat() * 0.8f, seed++,
                 baseShade = pk[4],
                 tintR = if (warmRust) 1.04f else 0.86f,
                 tintG = if (warmRust) 0.82f else 0.84f,
                 tintB = if (warmRust) 0.70f else 0.82f,
-                rustAccent = pk[5]
+                rustAccent = pk[5],
+                ribs = peakRibs,
+                cragSides = cragSides
             )
         }
 
         // -------------------------------------------------------------------------
         // 2C. DENSE ANGULAR IRONSTONE TALUS, HEMATITE SCREE & BENCH ORE ROCKFALLS
         // -------------------------------------------------------------------------
-        // Foot-of-cliff ironstone & hematite talus aprons along Tier 1 & flanking spurs
-        for (i in 0 until 48) {
+        val talusCount = if (isRegional) 6 else 48
+        for (i in 0 until talusCount) {
             val t = (rng.nextFloat() * 2f - 1f)
             val vPos = t * 44f
             val uPos = (6.8f + t * t * 7.5f) + (rng.nextFloat() - 0.35f) * 7.2f
-            // Keep main adit portal mouth & railway corridor clean
             if (abs(vPos) < 6.8f && uPos < 14.5f) continue
-            // Keep ore-chute receiving crib & shaft collar clear
             if (abs(vPos + 8.5f) < 4.5f && uPos < 12.0f) continue
             if (hypot(uPos - 1.5f, vPos - 16.5f) < 7.5f) continue
             val rxP = mwx(uPos, vPos); val rzP = mwz(uPos, vPos)
@@ -1561,14 +1675,14 @@ object WorldTerrainZonesBuilder {
             val rr = when { isHematite -> 0.56f; isMagnetite -> 0.34f; else -> 0.46f }
             val rg = when { isHematite -> 0.32f; isMagnetite -> 0.34f; else -> 0.42f }
             val rb = when { isHematite -> 0.23f; isMagnetite -> 0.36f; else -> 0.37f }
-            mesh.addSculptedCrag(rxP, ryP - 0.35f, rzP, s * 1.32f, s * 0.66f, s * 1.00f, rng.nextFloat() * TWO_PI, seed++, rr, rg, rb)
+            mesh.addSculptedCrag(rxP, ryP - 0.35f, rzP, s * 1.32f, s * 0.66f, s * 1.00f, rng.nextFloat() * TWO_PI, seed++, rr, rg, rb, sides = cragSides)
         }
-        // Loose blasted iron-ore boulders resting on Tier 1 & Tier 2 stepped ledges
-        for (i in 0 until 24) {
-            val isUpper = (i >= 14)
+        val shelfCount = if (isRegional) 2 else 24
+        for (i in 0 until shelfCount) {
+            val isUpper = (i >= shelfCount / 2)
             val t = (rng.nextFloat() * 2f - 1f) * 0.82f
             val vPos = t * 30f
-            if (!isUpper && abs(vPos + 8.5f) < 4.5f) continue // keep upper adit chute clear
+            if (!isUpper && abs(vPos + 8.5f) < 4.5f) continue
             val uPos = (if (isUpper) 27.5f else 16.0f) + t * t * 7.5f + (rng.nextFloat() - 0.5f) * 2.8f
             val bx = mwx(uPos, vPos); val bz = mwz(uPos, vPos)
             val by = yardRefY + (if (isUpper) tier2H else tier1H)
@@ -1580,7 +1694,8 @@ object WorldTerrainZonesBuilder {
                 rng.nextFloat() * TWO_PI, seed++,
                 if (isHematite) 0.56f else 0.36f,
                 if (isHematite) 0.33f else 0.35f,
-                if (isHematite) 0.24f else 0.36f
+                if (isHematite) 0.24f else 0.36f,
+                sides = cragSides
             )
         }
 
@@ -1597,121 +1712,121 @@ object WorldTerrainZonesBuilder {
         mesh.addRotBox(MatId.STONE_LIGHT, mwx(9.4f, 0f), mainPortY + 5.45f, mwz(9.4f, 0f), 1.4f, 0.72f, 8.8f, mRot, 0.62f, 0.56f, 0.50f)
         // Pitch-black recessed tunnel mouth interior
         mesh.addRotBox(MatId.TIMBER_DARK, mwx(11.8f, 0f), mainPortY - 1.8f, mwz(11.8f, 0f), 4.6f, 6.8f, 5.8f, mRot, 0.07f, 0.06f, 0.06f)
-        // 4 sequential heavy oak pit-prop arch sets jutting outward from the mountain face
-        for (k in 0..3) {
-            val uOff = 10.2f - k * 2.15f
+        // 4 sequential heavy oak pit-prop arch sets jutting outward from the mountain face (2 on regional mines)
+        val propFrames = if (isRegional) 2 else 4
+        for (k in 0 until propFrames) {
+            val uOff = 10.2f - k * (if (isRegional) 4.2f else 2.15f)
             mesh.addRotBox(MatId.TIMBER_DARK, mwx(uOff, -3.05f), mainPortY - 3.0f, mwz(uOff, -3.05f), 0.68f, 7.9f, 0.68f, mRot, 0.80f, 0.72f, 0.62f)
             mesh.addRotBox(MatId.TIMBER_DARK, mwx(uOff, 3.05f), mainPortY - 3.0f, mwz(uOff, 3.05f), 0.68f, 7.9f, 0.68f, mRot, 0.80f, 0.72f, 0.62f)
             mesh.addRotBox(MatId.TIMBER_DARK, mwx(uOff, 0f), mainPortY + 4.75f, mwz(uOff, 0f), 0.74f, 0.72f, 7.4f, mRot, 0.84f, 0.76f, 0.66f)
-            // Angled oak knee braces supporting the heavy cap beam
-            mesh.addBeam(MatId.TIMBER_DARK, mwx(uOff, -2.8f), mainPortY + 3.25f, mwz(uOff, -2.8f), mwx(uOff, -1.35f), mainPortY + 4.70f, mwz(uOff, -1.35f), 0.34f, 0.76f, 0.68f, 0.58f)
-            mesh.addBeam(MatId.TIMBER_DARK, mwx(uOff, 2.8f), mainPortY + 3.25f, mwz(uOff, 2.8f), mwx(uOff, 1.35f), mainPortY + 4.70f, mwz(uOff, 1.35f), 0.34f, 0.76f, 0.68f, 0.58f)
+            if (!isRegional) {
+                mesh.addBeam(MatId.TIMBER_DARK, mwx(uOff, -2.8f), mainPortY + 3.25f, mwz(uOff, -2.8f), mwx(uOff, -1.35f), mainPortY + 4.70f, mwz(uOff, -1.35f), 0.34f, 0.76f, 0.68f, 0.58f)
+                mesh.addBeam(MatId.TIMBER_DARK, mwx(uOff, 2.8f), mainPortY + 3.25f, mwz(uOff, 2.8f), mwx(uOff, 1.35f), mainPortY + 4.70f, mwz(uOff, 1.35f), 0.34f, 0.76f, 0.68f, 0.58f)
+            }
         }
         // Longitudinal timber roof eaves planking, side lagging boards & riveted iron ventilation pipe
         mesh.addRotBox(MatId.TIMBER_BARN, mwx(7.0f, 0f), mainPortY + 5.42f, mwz(7.0f, 0f), 7.6f, 0.34f, 8.0f, mRot, 0.76f, 0.68f, 0.56f)
-        for (side in floatArrayOf(-3.35f, 3.35f)) {
-            mesh.addRotBox(MatId.TIMBER_BARN, mwx(7.2f, side), mainPortY + 2.8f, mwz(7.2f, side), 7.0f, 2.3f, 0.24f, mRot, 0.74f, 0.66f, 0.56f)
-        }
-        mesh.addHorizontalCylinder(MatId.STONE_LIGHT, mwx(7.2f, 2.25f), mainPortY + 4.25f, mwz(7.2f, 2.25f), 0.30f, 7.6f, mRot, 8, 0.34f, 0.35f, 0.38f)
-        // Twin warm glowing hanging mine lanterns flanking the tunnel mouth
-        for (lSide in floatArrayOf(-2.45f, 2.45f)) {
-            mesh.addBeam(MatId.TIMBER_DARK, mwx(3.75f, lSide), mainPortY + 4.75f, mwz(3.75f, lSide), mwx(3.75f, lSide), mainPortY + 4.20f, mwz(3.75f, lSide), 0.09f, 0.32f, 0.30f, 0.28f)
-            mesh.addRotBox(MatId.CANVAS_COLOR, mwx(3.75f, lSide), mainPortY + 3.70f, mwz(3.75f, lSide), 0.38f, 0.54f, 0.38f, mRot, 1.0f, 0.78f, 0.28f)
-        }
+        if (!isRegional) {
+            for (side in floatArrayOf(-3.35f, 3.35f)) {
+                mesh.addRotBox(MatId.TIMBER_BARN, mwx(7.2f, side), mainPortY + 2.8f, mwz(7.2f, side), 7.0f, 2.3f, 0.24f, mRot, 0.74f, 0.66f, 0.56f)
+            }
+            mesh.addHorizontalCylinder(MatId.STONE_LIGHT, mwx(7.2f, 2.25f), mainPortY + 4.25f, mwz(7.2f, 2.25f), 0.30f, 7.6f, mRot, 8, 0.34f, 0.35f, 0.38f)
+            for (lSide in floatArrayOf(-2.45f, 2.45f)) {
+                mesh.addBeam(MatId.TIMBER_DARK, mwx(3.75f, lSide), mainPortY + 4.75f, mwz(3.75f, lSide), mwx(3.75f, lSide), mainPortY + 4.20f, mwz(3.75f, lSide), 0.09f, 0.32f, 0.30f, 0.28f)
+                mesh.addRotBox(MatId.CANVAS_COLOR, mwx(3.75f, lSide), mainPortY + 3.70f, mwz(3.75f, lSide), 0.38f, 0.54f, 0.38f, mRot, 1.0f, 0.78f, 0.28f)
+            }
 
-        // 2) Secondary Upper-Bench Adit Portal perched on Tier 1 terrace (v = -8.5f) + Inclined Timber Ore Chute!
-        val upPortY = yardRefY + tier1H
-        val upV = -8.5f
-        mesh.addRotBox(MatId.STONE_LIGHT, mwx(24.0f, upV - 2.9f), upPortY - 1.2f, mwz(24.0f, upV - 2.9f), 3.4f, 5.2f, 2.2f, mRot, 0.50f, 0.44f, 0.40f)
-        mesh.addRotBox(MatId.STONE_LIGHT, mwx(24.0f, upV + 2.9f), upPortY - 1.2f, mwz(24.0f, upV + 2.9f), 3.4f, 5.2f, 2.2f, mRot, 0.50f, 0.44f, 0.40f)
-        mesh.addRotBox(MatId.TIMBER_DARK, mwx(24.2f, upV), upPortY - 0.4f, mwz(24.2f, upV), 3.2f, 4.3f, 4.0f, mRot, 0.08f, 0.07f, 0.07f)
-        for (uOff in floatArrayOf(23.0f, 21.0f)) {
-            mesh.addRotBox(MatId.TIMBER_DARK, mwx(uOff, upV - 2.0f), upPortY - 0.6f, mwz(uOff, upV - 2.0f), 0.48f, 4.5f, 0.48f, mRot, 0.80f, 0.72f, 0.62f)
-            mesh.addRotBox(MatId.TIMBER_DARK, mwx(uOff, upV + 2.0f), upPortY - 0.6f, mwz(uOff, upV + 2.0f), 0.48f, 4.5f, 0.48f, mRot, 0.80f, 0.72f, 0.62f)
-            mesh.addRotBox(MatId.TIMBER_DARK, mwx(uOff, upV), upPortY + 3.75f, mwz(uOff, upV), 0.54f, 0.54f, 4.8f, mRot, 0.82f, 0.74f, 0.64f)
-        }
-        mesh.addRotBox(MatId.TIMBER_BARN, mwx(22.0f, upV), upPortY + 4.25f, mwz(22.0f, upV), 3.4f, 0.26f, 5.2f, mRot, 0.76f, 0.68f, 0.58f)
-        mesh.addRotBox(MatId.CANVAS_COLOR, mwx(20.9f, upV), upPortY + 3.15f, mwz(20.9f, upV), 0.34f, 0.48f, 0.34f, mRot, 1.0f, 0.76f, 0.28f)
-        // Inclined heavy wooden Ore Gravity Chute sliding ore from Tier 1 terrace down to a timber ore bin in the yard!
-        val binX = mwx(6.2f, upV); val binZ = mwz(6.2f, upV)
-        val binY = terrainY(binX, binZ)
-        val chuteTopY = upPortY + 0.5f
-        val chuteBotY = binY + 2.4f
-        for (cSide in floatArrayOf(-0.85f, 0f, 0.85f)) {
-            mesh.addBeam(
-                MatId.TIMBER_BARN,
-                mwx(19.6f, upV + cSide), chuteTopY, mwz(19.6f, upV + cSide),
-                mwx(6.8f, upV + cSide), chuteBotY, mwz(6.8f, upV + cSide),
-                if (cSide == 0f) 0.42f else 0.26f, 0.78f, 0.68f, 0.56f
-            )
-            if (cSide != 0f) {
-                mesh.addBeam(
-                    MatId.TIMBER_DARK,
-                    mwx(19.6f, upV + cSide), chuteTopY + 0.52f, mwz(19.6f, upV + cSide),
-                    mwx(6.8f, upV + cSide), chuteBotY + 0.52f, mwz(6.8f, upV + cSide),
-                    0.22f, 0.72f, 0.62f, 0.50f
-                )
+            // 2) Secondary Upper-Bench Adit Portal perched on Tier 1 terrace (v = -8.5f) + Inclined Timber Ore Chute!
+            val upPortY = yardRefY + tier1H
+            val upV = -8.5f
+            mesh.addRotBox(MatId.STONE_LIGHT, mwx(24.0f, upV - 2.9f), upPortY - 1.2f, mwz(24.0f, upV - 2.9f), 3.4f, 5.2f, 2.2f, mRot, 0.50f, 0.44f, 0.40f)
+            mesh.addRotBox(MatId.STONE_LIGHT, mwx(24.0f, upV + 2.9f), upPortY - 1.2f, mwz(24.0f, upV + 2.9f), 3.4f, 5.2f, 2.2f, mRot, 0.50f, 0.44f, 0.40f)
+            mesh.addRotBox(MatId.TIMBER_DARK, mwx(24.2f, upV), upPortY - 0.4f, mwz(24.2f, upV), 3.2f, 4.3f, 4.0f, mRot, 0.08f, 0.07f, 0.07f)
+            for (uOff in floatArrayOf(23.0f, 21.0f)) {
+                mesh.addRotBox(MatId.TIMBER_DARK, mwx(uOff, upV - 2.0f), upPortY - 0.6f, mwz(uOff, upV - 2.0f), 0.48f, 4.5f, 0.48f, mRot, 0.80f, 0.72f, 0.62f)
+                mesh.addRotBox(MatId.TIMBER_DARK, mwx(uOff, upV + 2.0f), upPortY - 0.6f, mwz(uOff, upV + 2.0f), 0.48f, 4.5f, 0.48f, mRot, 0.80f, 0.72f, 0.62f)
+                mesh.addRotBox(MatId.TIMBER_DARK, mwx(uOff, upV), upPortY + 3.75f, mwz(uOff, upV), 0.54f, 0.54f, 4.8f, mRot, 0.82f, 0.74f, 0.64f)
             }
-        }
-        // Timber trestle stilts supporting the inclined ore chute + wooden receiving ore crib full of hematite!
-        for (su in floatArrayOf(10.5f, 14.5f)) {
-            val frac = (su - 6.8f) / (19.6f - 6.8f)
-            val cy = chuteBotY + (chuteTopY - chuteBotY) * frac
-            for (cSide in floatArrayOf(-0.95f, 0.95f)) {
-                val px = mwx(su, upV + cSide); val pz = mwz(su, upV + cSide)
-                val py = terrainY(px, pz) - 0.6f
-                mesh.addRotBox(MatId.TIMBER_DARK, px, py, pz, 0.34f, max(1.0f, cy - py), 0.34f, mRot, 0.76f, 0.68f, 0.58f)
-            }
-        }
-        mesh.addRotBox(MatId.TIMBER_DARK, binX, binY - 2.6f, binZ, 5.2f, 4.6f, 5.4f, mRot, 0.74f, 0.64f, 0.52f)
-        mesh.addSculptedCrag(binX, binY + 1.8f, binZ, 2.4f, 1.9f, 2.3f, mRot + 0.4f, seed++, 0.54f, 0.27f, 0.19f)
-        mesh.addSculptedCrag(mwx(4.0f, upV + 1.2f), binY - 0.3f, mwz(4.0f, upV + 1.2f), 2.1f, 1.35f, 2.0f, mRot - 0.5f, seed++, 0.34f, 0.31f, 0.33f)
-        shadows.addShadow(binX, binZ, 4.2f, 1.28f)
-
-        // -------------------------------------------------------------------------
-        // 2E. CLIFFSIDE TIMBER MINE SCAFFOLDING, CATWALKS & LADDERS
-        // -------------------------------------------------------------------------
-        val scaffConfigs = arrayOf(
-            floatArrayOf(13.8f, 17.5f, yardRefY, tier1H - 0.3f),
-            floatArrayOf(14.0f, -18.5f, yardRefY, tier1H - 0.3f),
-            floatArrayOf(24.2f, 9.5f, yardRefY + tier1H, tier2H - tier1H - 0.2f)
-        )
-        for (sc in scaffConfigs) {
-            val su = sc[0]; val sv = sc[1]; val sy0 = sc[2]; val sh = sc[3]
-            val scaffW = 7.4f
-            for (dv in floatArrayOf(-scaffW * 0.5f, 0f, scaffW * 0.5f)) {
-                val p1x = mwx(su - 1.7f, sv + dv); val p1z = mwz(su - 1.7f, sv + dv)
-                val p2x = mwx(su + 0.3f, sv + dv); val p2z = mwz(su + 0.3f, sv + dv)
-                val g1 = min(sy0 - 0.6f, terrainY(p1x, p1z) - 0.8f)
-                mesh.addRotBox(MatId.TIMBER_DARK, p1x, g1, p1z, 0.30f, (sy0 + sh + 0.9f) - g1, 0.30f, mRot, 0.76f, 0.68f, 0.58f)
-                mesh.addRotBox(MatId.TIMBER_DARK, p2x, sy0 - 0.5f, p2z, 0.28f, sh + 1.2f, 0.28f, mRot, 0.74f, 0.66f, 0.56f)
-            }
-            for (deckFrac in floatArrayOf(0.50f, 0.96f)) {
-                val dy = sy0 + sh * deckFrac
-                mesh.addRotBox(MatId.TIMBER_BARN, mwx(su - 0.7f, sv), dy, mwz(su - 0.7f, sv), 2.3f, 0.20f, scaffW + 0.8f, mRot, 0.84f, 0.74f, 0.62f)
-                mesh.addBeam(
-                    MatId.TIMBER_DARK,
-                    mwx(su - 1.7f, sv - scaffW * 0.5f), dy + 1.0f, mwz(su - 1.7f, sv - scaffW * 0.5f),
-                    mwx(su - 1.7f, sv + scaffW * 0.5f), dy + 1.0f, mwz(su - 1.7f, sv + scaffW * 0.5f),
-                    0.14f, 0.78f, 0.70f, 0.58f
-                )
-            }
-            // Diagonal cross bracing + climbing ladder + warm mine lantern
-            mesh.addBeam(
-                MatId.TIMBER_DARK,
-                mwx(su - 1.7f, sv - scaffW * 0.5f), sy0 + 0.5f, mwz(su - 1.7f, sv - scaffW * 0.5f),
-                mwx(su - 1.7f, sv + scaffW * 0.5f), sy0 + sh * 0.95f, mwz(su - 1.7f, sv + scaffW * 0.5f),
-                0.16f, 0.72f, 0.64f, 0.54f
-            )
-            for (side in floatArrayOf(-0.36f, 0.36f)) {
+            mesh.addRotBox(MatId.TIMBER_BARN, mwx(22.0f, upV), upPortY + 4.25f, mwz(22.0f, upV), 3.4f, 0.26f, 5.2f, mRot, 0.76f, 0.68f, 0.58f)
+            mesh.addRotBox(MatId.CANVAS_COLOR, mwx(20.9f, upV), upPortY + 3.15f, mwz(20.9f, upV), 0.34f, 0.48f, 0.34f, mRot, 1.0f, 0.76f, 0.28f)
+            val binX = mwx(6.2f, upV); val binZ = mwz(6.2f, upV)
+            val binY = terrainY(binX, binZ)
+            val chuteTopY = upPortY + 0.5f
+            val chuteBotY = binY + 2.4f
+            for (cSide in floatArrayOf(-0.85f, 0f, 0.85f)) {
                 mesh.addBeam(
                     MatId.TIMBER_BARN,
-                    mwx(su - 3.1f, sv + 1.4f + side), sy0 - 0.2f, mwz(su - 3.1f, sv + 1.4f + side),
-                    mwx(su - 1.6f, sv + 1.4f + side), sy0 + sh + 0.6f, mwz(su - 1.6f, sv + 1.4f + side),
-                    0.12f, 0.88f, 0.78f, 0.66f
+                    mwx(19.6f, upV + cSide), chuteTopY, mwz(19.6f, upV + cSide),
+                    mwx(6.8f, upV + cSide), chuteBotY, mwz(6.8f, upV + cSide),
+                    if (cSide == 0f) 0.42f else 0.26f, 0.78f, 0.68f, 0.56f
                 )
+                if (cSide != 0f) {
+                    mesh.addBeam(
+                        MatId.TIMBER_DARK,
+                        mwx(19.6f, upV + cSide), chuteTopY + 0.52f, mwz(19.6f, upV + cSide),
+                        mwx(6.8f, upV + cSide), chuteBotY + 0.52f, mwz(6.8f, upV + cSide),
+                        0.22f, 0.72f, 0.62f, 0.50f
+                    )
+                }
             }
-            mesh.addRotBox(MatId.CANVAS_COLOR, mwx(su - 1.85f, sv - scaffW * 0.45f), sy0 + sh * 0.96f + 0.85f, mwz(su - 1.85f, sv - scaffW * 0.45f), 0.34f, 0.48f, 0.34f, mRot, 1.0f, 0.78f, 0.28f)
+            for (su in floatArrayOf(10.5f, 14.5f)) {
+                val frac = (su - 6.8f) / (19.6f - 6.8f)
+                val cy = chuteBotY + (chuteTopY - chuteBotY) * frac
+                for (cSide in floatArrayOf(-0.95f, 0.95f)) {
+                    val px = mwx(su, upV + cSide); val pz = mwz(su, upV + cSide)
+                    val py = terrainY(px, pz) - 0.6f
+                    mesh.addRotBox(MatId.TIMBER_DARK, px, py, pz, 0.34f, max(1.0f, cy - py), 0.34f, mRot, 0.76f, 0.68f, 0.58f)
+                }
+            }
+            mesh.addRotBox(MatId.TIMBER_DARK, binX, binY - 2.6f, binZ, 5.2f, 4.6f, 5.4f, mRot, 0.74f, 0.64f, 0.52f)
+            mesh.addSculptedCrag(binX, binY + 1.8f, binZ, 2.4f, 1.9f, 2.3f, mRot + 0.4f, seed++, 0.54f, 0.27f, 0.19f)
+            mesh.addSculptedCrag(mwx(4.0f, upV + 1.2f), binY - 0.3f, mwz(4.0f, upV + 1.2f), 2.1f, 1.35f, 2.0f, mRot - 0.5f, seed++, 0.34f, 0.31f, 0.33f)
+            shadows.addShadow(binX, binZ, 4.2f, 1.28f)
+
+            // -------------------------------------------------------------------------
+            // 2E. CLIFFSIDE TIMBER MINE SCAFFOLDING, CATWALKS & LADDERS
+            // -------------------------------------------------------------------------
+            val scaffConfigs = arrayOf(
+                floatArrayOf(13.8f, 17.5f, yardRefY, tier1H - 0.3f),
+                floatArrayOf(14.0f, -18.5f, yardRefY, tier1H - 0.3f),
+                floatArrayOf(24.2f, 9.5f, yardRefY + tier1H, tier2H - tier1H - 0.2f)
+            )
+            for (sc in scaffConfigs) {
+                val su = sc[0]; val sv = sc[1]; val sy0 = sc[2]; val sh = sc[3]
+                val scaffW = 7.4f
+                for (dv in floatArrayOf(-scaffW * 0.5f, 0f, scaffW * 0.5f)) {
+                    val p1x = mwx(su - 1.7f, sv + dv); val p1z = mwz(su - 1.7f, sv + dv)
+                    val p2x = mwx(su + 0.3f, sv + dv); val p2z = mwz(su + 0.3f, sv + dv)
+                    val g1 = min(sy0 - 0.6f, terrainY(p1x, p1z) - 0.8f)
+                    mesh.addRotBox(MatId.TIMBER_DARK, p1x, g1, p1z, 0.30f, (sy0 + sh + 0.9f) - g1, 0.30f, mRot, 0.76f, 0.68f, 0.58f)
+                    mesh.addRotBox(MatId.TIMBER_DARK, p2x, sy0 - 0.5f, p2z, 0.28f, sh + 1.2f, 0.28f, mRot, 0.74f, 0.66f, 0.56f)
+                }
+                for (deckFrac in floatArrayOf(0.50f, 0.96f)) {
+                    val dy = sy0 + sh * deckFrac
+                    mesh.addRotBox(MatId.TIMBER_BARN, mwx(su - 0.7f, sv), dy, mwz(su - 0.7f, sv), 2.3f, 0.20f, scaffW + 0.8f, mRot, 0.84f, 0.74f, 0.62f)
+                    mesh.addBeam(
+                        MatId.TIMBER_DARK,
+                        mwx(su - 1.7f, sv - scaffW * 0.5f), dy + 1.0f, mwz(su - 1.7f, sv - scaffW * 0.5f),
+                        mwx(su - 1.7f, sv + scaffW * 0.5f), dy + 1.0f, mwz(su - 1.7f, sv + scaffW * 0.5f),
+                        0.14f, 0.78f, 0.70f, 0.58f
+                    )
+                }
+                mesh.addBeam(
+                    MatId.TIMBER_DARK,
+                    mwx(su - 1.7f, sv - scaffW * 0.5f), sy0 + 0.5f, mwz(su - 1.7f, sv - scaffW * 0.5f),
+                    mwx(su - 1.7f, sv + scaffW * 0.5f), sy0 + sh * 0.95f, mwz(su - 1.7f, sv + scaffW * 0.5f),
+                    0.16f, 0.72f, 0.64f, 0.54f
+                )
+                for (side in floatArrayOf(-0.36f, 0.36f)) {
+                    mesh.addBeam(
+                        MatId.TIMBER_BARN,
+                        mwx(su - 3.1f, sv + 1.4f + side), sy0 - 0.2f, mwz(su - 3.1f, sv + 1.4f + side),
+                        mwx(su - 1.6f, sv + 1.4f + side), sy0 + sh + 0.6f, mwz(su - 1.6f, sv + 1.4f + side),
+                        0.12f, 0.88f, 0.78f, 0.66f
+                    )
+                }
+                mesh.addRotBox(MatId.CANVAS_COLOR, mwx(su - 1.85f, sv - scaffW * 0.45f), sy0 + sh * 0.96f + 0.85f, mwz(su - 1.85f, sv - scaffW * 0.45f), 0.34f, 0.48f, 0.34f, mRot, 1.0f, 0.78f, 0.28f)
+            }
         }
 
         // -------------------------------------------------------------------------
@@ -1719,91 +1834,92 @@ object WorldTerrainZonesBuilder {
         // -------------------------------------------------------------------------
         // Main track emerging from Main Adit Portal (u = 10.2 -> -32.0 along v = 0)
         val mainStartU = 10.2f; val mainEndU = -32.0f
-        val mainSleepers = 32
+        val mainSleepers = if (isRegional) 8 else 32
         for (s in 0..mainSleepers) {
             val uPos = mainStartU + (mainEndU - mainStartU) * (s.toFloat() / mainSleepers)
             val tx = mwx(uPos, 0f); val tz = mwz(uPos, 0f)
             val ty = terrainY(tx, tz)
             mesh.addRotBox(MatId.TIMBER_DARK, tx, ty - 0.04f, tz, 0.34f, 0.16f, 2.65f, mRot, 0.66f, 0.58f, 0.50f)
         }
+        val railSegs = if (isRegional) 2 else 9
         for (railV in floatArrayOf(-0.90f, 0.90f)) {
-            for (seg in 0 until 9) {
-                val uA = mainStartU + (mainEndU - mainStartU) * (seg / 9f)
-                val uB = mainStartU + (mainEndU - mainStartU) * ((seg + 1) / 9f)
+            for (seg in 0 until railSegs) {
+                val uA = mainStartU + (mainEndU - mainStartU) * (seg.toFloat() / railSegs)
+                val uB = mainStartU + (mainEndU - mainStartU) * ((seg + 1).toFloat() / railSegs)
                 val xA = mwx(uA, railV); val zA = mwz(uA, railV); val yA = terrainY(xA, zA) + 0.17f
                 val xB = mwx(uB, railV); val zB = mwz(uB, railV); val yB = terrainY(xB, zB) + 0.17f
                 mesh.addBeam(MatId.STONE_LIGHT, xA, yA, zA, xB, yB, zB, 0.14f, 0.44f, 0.46f, 0.50f)
             }
         }
-        // Timber end-of-track rail bumper stop
         val endStopX = mwx(mainEndU, 0f); val endStopZ = mwz(mainEndU, 0f); val endStopY = terrainY(endStopX, endStopZ)
         mesh.addRotBox(MatId.TIMBER_DARK, endStopX, endStopY + 0.1f, endStopZ, 0.55f, 1.35f, 2.8f, mRot, 0.72f, 0.62f, 0.50f)
 
-        // Smelter Spur Track branching SE from (u = -2.0, v = 0.0) to Blast Furnace yard (u = -20.5, v = -13.0)
-        val spX0 = mwx(-2.0f, 0f); val spZ0 = mwz(-2.0f, 0f)
-        val spX1 = mwx(-20.5f, -13.0f); val spZ1 = mwz(-20.5f, -13.0f)
-        val spDx = spX1 - spX0; val spDz = spZ1 - spZ0
-        val spLen = hypot(spDx, spDz)
-        val spFx = spDx / spLen; val spFz = spDz / spLen
-        val spRx = -spFz; val spRz = spFx
-        val spAng = atan2(spFz, spFx)
-        for (s in 1..16) {
-            val frac = s / 16f
-            val tx = spX0 + spDx * frac; val tz = spZ0 + spDz * frac
-            val ty = terrainY(tx, tz)
-            mesh.addRotBox(MatId.TIMBER_DARK, tx, ty - 0.04f, tz, 0.34f, 0.16f, 2.55f, spAng, 0.66f, 0.58f, 0.50f)
-        }
-        for (side in floatArrayOf(-0.90f, 0.90f)) {
-            for (seg in 0 until 5) {
-                val f0 = seg / 5f; val f1 = (seg + 1) / 5f
-                val xA = spX0 + spDx * f0 + spRx * side; val zA = spZ0 + spDz * f0 + spRz * side; val yA = terrainY(xA, zA) + 0.17f
-                val xB = spX0 + spDx * f1 + spRx * side; val zB = spZ0 + spDz * f1 + spRz * side; val yB = terrainY(xB, zB) + 0.17f
-                mesh.addBeam(MatId.STONE_LIGHT, xA, yA, zA, xB, yB, zB, 0.14f, 0.44f, 0.46f, 0.50f)
+        val mainCartRot = mRot + (PI * 0.5).toFloat()
+        if (!isRegional) {
+            val spX0 = mwx(-2.0f, 0f); val spZ0 = mwz(-2.0f, 0f)
+            val spX1 = mwx(-20.5f, -13.0f); val spZ1 = mwz(-20.5f, -13.0f)
+            val spDx = spX1 - spX0; val spDz = spZ1 - spZ0
+            val spLen = hypot(spDx, spDz)
+            val spFx = spDx / spLen; val spFz = spDz / spLen
+            val spRx = -spFz; val spRz = spFx
+            val spAng = atan2(spFz, spFx)
+            for (s in 1..16) {
+                val frac = s / 16f
+                val tx = spX0 + spDx * frac; val tz = spZ0 + spDz * frac
+                val ty = terrainY(tx, tz)
+                mesh.addRotBox(MatId.TIMBER_DARK, tx, ty - 0.04f, tz, 0.34f, 0.16f, 2.55f, spAng, 0.66f, 0.58f, 0.50f)
             }
-        }
+            for (side in floatArrayOf(-0.90f, 0.90f)) {
+                for (seg in 0 until 5) {
+                    val f0 = seg / 5f; val f1 = (seg + 1) / 5f
+                    val xA = spX0 + spDx * f0 + spRx * side; val zA = spZ0 + spDz * f0 + spRz * side; val yA = terrainY(xA, zA) + 0.17f
+                    val xB = spX0 + spDx * f1 + spRx * side; val zB = spZ0 + spDz * f1 + spRz * side; val yB = terrainY(xB, zB) + 0.17f
+                    mesh.addBeam(MatId.STONE_LIGHT, xA, yA, zA, xB, yB, zB, 0.14f, 0.44f, 0.46f, 0.50f)
+                }
+            }
 
-        // Elevated Timber Ore Crusher & Sorting Tipple straddling the main track at u = -13.5f, v = 0f!
-        val tipU = -13.5f
-        val tipX = mwx(tipU, 0f); val tipZ = mwz(tipU, 0f)
-        val tipY = terrainY(tipX, tipZ)
-        for (du in floatArrayOf(-2.8f, 2.8f)) {
+            val tipU = -13.5f
+            val tipX = mwx(tipU, 0f); val tipZ = mwz(tipU, 0f)
+            val tipY = terrainY(tipX, tipZ)
+            for (du in floatArrayOf(-2.8f, 2.8f)) {
+                for (dv in floatArrayOf(-2.4f, 2.4f)) {
+                    val px = mwx(tipU + du, dv); val pz = mwz(tipU + du, dv)
+                    val py = min(tipY - 0.8f, terrainY(px, pz) - 1.0f)
+                    mesh.addRotBox(MatId.STONE_LIGHT, px, py - 1.2f, pz, 1.05f, 1.9f, 1.05f, mRot, 0.58f, 0.54f, 0.50f)
+                    mesh.addRotBox(MatId.TIMBER_DARK, px, py + 0.5f, pz, 0.44f, (tipY + 4.8f) - (py + 0.5f), 0.44f, mRot, 0.78f, 0.70f, 0.58f)
+                }
+            }
             for (dv in floatArrayOf(-2.4f, 2.4f)) {
-                val px = mwx(tipU + du, dv); val pz = mwz(tipU + du, dv)
-                val py = min(tipY - 0.8f, terrainY(px, pz) - 1.0f)
-                mesh.addRotBox(MatId.STONE_LIGHT, px, py - 1.2f, pz, 1.05f, 1.9f, 1.05f, mRot, 0.58f, 0.54f, 0.50f)
-                mesh.addRotBox(MatId.TIMBER_DARK, px, py + 0.5f, pz, 0.44f, (tipY + 4.8f) - (py + 0.5f), 0.44f, mRot, 0.78f, 0.70f, 0.58f)
+                mesh.addBeam(MatId.TIMBER_DARK, mwx(tipU - 2.8f, dv), tipY + 0.6f, mwz(tipU - 2.8f, dv), mwx(tipU + 2.8f, dv), tipY + 4.4f, mwz(tipU + 2.8f, dv), 0.22f, 0.74f, 0.66f, 0.54f)
+                mesh.addBeam(MatId.TIMBER_DARK, mwx(tipU + 2.8f, dv), tipY + 0.6f, mwz(tipU + 2.8f, dv), mwx(tipU - 2.8f, dv), tipY + 4.4f, mwz(tipU - 2.8f, dv), 0.22f, 0.74f, 0.66f, 0.54f)
             }
-        }
-        // Cross-bracing on outer side bents (leaving central rail tunnel clearance open!)
-        for (dv in floatArrayOf(-2.4f, 2.4f)) {
-            mesh.addBeam(MatId.TIMBER_DARK, mwx(tipU - 2.8f, dv), tipY + 0.6f, mwz(tipU - 2.8f, dv), mwx(tipU + 2.8f, dv), tipY + 4.4f, mwz(tipU + 2.8f, dv), 0.22f, 0.74f, 0.66f, 0.54f)
-            mesh.addBeam(MatId.TIMBER_DARK, mwx(tipU + 2.8f, dv), tipY + 0.6f, mwz(tipU + 2.8f, dv), mwx(tipU - 2.8f, dv), tipY + 4.4f, mwz(tipU - 2.8f, dv), 0.22f, 0.74f, 0.66f, 0.54f)
-        }
-        // Covered upper ore-crushing hopper house straddling the rail + funnel chute beneath
-        mesh.addRotBox(MatId.TIMBER_DARK, tipX, tipY + 4.6f, tipZ, 6.4f, 0.42f, 5.8f, mRot, 0.74f, 0.64f, 0.54f)
-        mesh.addRotBox(MatId.TIMBER_BARN, tipX, tipY + 5.0f, tipZ, 5.8f, 3.0f, 5.2f, mRot, 0.84f, 0.74f, 0.62f)
-        mesh.addPitchedRoof(MatId.ROOF_SLATE, MatId.TIMBER_BARN, tipX, tipY + 7.95f, tipZ, 6.2f, 5.5f, 2.4f, mRot, 0.68f, 0.70f, 0.74f)
-        // Tapered wooden hopper chute funneling down above minecarts
-        mesh.addRotBox(MatId.TIMBER_DARK, tipX, tipY + 3.45f, tipZ, 2.6f, 1.25f, 2.4f, mRot, 0.66f, 0.58f, 0.48f)
-        mesh.addRotBox(MatId.STONE_LIGHT, tipX, tipY + 3.15f, tipZ, 1.6f, 0.45f, 1.6f, mRot, 0.36f, 0.36f, 0.38f)
-        // Side timber stair ramp climbing to the tipple sorting deck
-        for (sOff in floatArrayOf(-0.45f, 0.45f)) {
-            mesh.addBeam(MatId.TIMBER_DARK, mwx(tipU + sOff, 7.2f), terrainY(mwx(tipU, 7.2f), mwz(tipU, 7.2f)) - 0.1f, mwz(tipU + sOff, 7.2f), mwx(tipU + sOff, 2.5f), tipY + 4.9f, mwz(tipU + sOff, 2.5f), 0.18f, 0.80f, 0.72f, 0.60f)
-        }
-        shadows.addShadow(tipX, tipZ, 5.6f, 1.35f)
+            mesh.addRotBox(MatId.TIMBER_DARK, tipX, tipY + 4.6f, tipZ, 6.4f, 0.42f, 5.8f, mRot, 0.74f, 0.64f, 0.54f)
+            mesh.addRotBox(MatId.TIMBER_BARN, tipX, tipY + 5.0f, tipZ, 5.8f, 3.0f, 5.2f, mRot, 0.84f, 0.74f, 0.62f)
+            mesh.addPitchedRoof(MatId.ROOF_SLATE, MatId.TIMBER_BARN, tipX, tipY + 7.95f, tipZ, 6.2f, 5.5f, 2.4f, mRot, 0.68f, 0.70f, 0.74f)
+            mesh.addRotBox(MatId.TIMBER_DARK, tipX, tipY + 3.45f, tipZ, 2.6f, 1.25f, 2.4f, mRot, 0.66f, 0.58f, 0.48f)
+            mesh.addRotBox(MatId.STONE_LIGHT, tipX, tipY + 3.15f, tipZ, 1.6f, 0.45f, 1.6f, mRot, 0.36f, 0.36f, 0.38f)
+            for (sOff in floatArrayOf(-0.45f, 0.45f)) {
+                mesh.addBeam(MatId.TIMBER_DARK, mwx(tipU + sOff, 7.2f), terrainY(mwx(tipU, 7.2f), mwz(tipU, 7.2f)) - 0.1f, mwz(tipU + sOff, 7.2f), mwx(tipU + sOff, 2.5f), tipY + 4.9f, mwz(tipU + sOff, 2.5f), 0.18f, 0.80f, 0.72f, 0.60f)
+            }
+            shadows.addShadow(tipX, tipZ, 5.6f, 1.35f)
 
-        // 4 Detailed 3D Loaded Ore Minecarts (3 along main line + 1 delivering ore on the furnace spur!)
-        val mainCartRot = mRot + (PI * 0.5).toFloat() // aligns local +Z straight along -U rail travel!
-        for (cartU in floatArrayOf(1.5f, -13.5f, -25.5f)) {
-            val mx = mwx(cartU, 0f); val mz = mwz(cartU, 0f)
+            for (cartU in floatArrayOf(1.5f, -13.5f, -25.5f)) {
+                val mx = mwx(cartU, 0f); val mz = mwz(cartU, 0f)
+                val my = terrainY(mx, mz) + 0.24f
+                addMinecart(mesh, mx, my, mz, mainCartRot, seed++)
+                shadows.addShadow(mx, mz, 2.4f, 1.25f)
+            }
+            val spCartX = spX0 + spDx * 0.64f; val spCartZ = spZ0 + spDz * 0.64f
+            val spCartY = terrainY(spCartX, spCartZ) + 0.24f
+            addMinecart(mesh, spCartX, spCartY, spCartZ, spAng - (PI * 0.5).toFloat(), seed++)
+            shadows.addShadow(spCartX, spCartZ, 2.4f, 1.25f)
+        } else {
+            val mx = mwx(-10.5f, 0f); val mz = mwz(-10.5f, 0f)
             val my = terrainY(mx, mz) + 0.24f
-            addMinecart(mesh, mx, my, mz, mainCartRot, seed++)
+            mesh.addRotBox(MatId.TIMBER_BARN, mx, my + 0.52f, mz, 2.0f, 1.2f, 2.9f, mainCartRot, 0.84f, 0.72f, 0.58f)
+            mesh.addSculptedCrag(mx, my + 1.55f, mz, 0.95f, 0.85f, 1.10f, mainCartRot + 0.4f, seed++, 0.52f, 0.25f, 0.18f, sides = cragSides)
             shadows.addShadow(mx, mz, 2.4f, 1.25f)
         }
-        val spCartX = spX0 + spDx * 0.64f; val spCartZ = spZ0 + spDz * 0.64f
-        val spCartY = terrainY(spCartX, spCartZ) + 0.24f
-        addMinecart(mesh, spCartX, spCartY, spCartZ, spAng - (PI * 0.5).toFloat(), seed++)
-        shadows.addShadow(spCartX, spCartZ, 2.4f, 1.25f)
 
         // -------------------------------------------------------------------------
         // 2G. MONUMENTAL TIMBER SHAFT HEADFRAME, SPOKED SHEAVE WHEELS & WINDING HOUSE
@@ -1814,15 +1930,8 @@ object WorldTerrainZonesBuilder {
         val hfH = 12.6f
         val legOff = 3.55f
         val topOff = 1.25f
-        // Deep dressed-stone shaft collar plinth + recessed dark vertical mine shaft opening
         mesh.addRotBox(MatId.STONE_LIGHT, hfX, hfY - 4.8f, hfZ, 8.2f, 5.5f, 8.2f, mRot, 0.58f, 0.54f, 0.50f)
         mesh.addRotBox(MatId.TIMBER_DARK, hfX, hfY + 0.68f, hfZ, 5.0f, 0.18f, 5.0f, mRot, 0.06f, 0.06f, 0.06f)
-        // Safety timber collar railing around shaft mouth
-        for (s in floatArrayOf(-2.9f, 2.9f)) {
-            mesh.addRotBox(MatId.TIMBER_BARN, mwx(hfU + s, hfV), hfY + 1.35f, mwz(hfU + s, hfV), 0.18f, 0.20f, 5.9f, mRot, 0.84f, 0.74f, 0.62f)
-            mesh.addRotBox(MatId.TIMBER_BARN, mwx(hfU, hfV + s), hfY + 1.35f, mwz(hfU, hfV + s), 5.9f, 0.20f, 0.18f, mRot, 0.84f, 0.74f, 0.62f)
-        }
-        // 4 heavy battered oak corner legs + 2 horizontal collar frames + X-truss diagonal bracing
         val cSigns = arrayOf(-1f to -1f, 1f to -1f, 1f to 1f, -1f to 1f)
         for ((su, sv) in cSigns) {
             val bx = mwx(hfU + su * legOff, hfV + sv * legOff)
@@ -1831,62 +1940,64 @@ object WorldTerrainZonesBuilder {
             val tz = mwz(hfU + su * topOff, hfV + sv * topOff)
             mesh.addBeam(MatId.TIMBER_DARK, bx, hfY + 0.4f, bz, tx, hfY + hfH, tz, 0.50f, 0.82f, 0.74f, 0.62f)
         }
-        // Two mid-level structural collar frames & X-braces on all 4 faces
-        for (frac in floatArrayOf(0.36f, 0.68f)) {
-            val fy = hfY + hfH * frac
-            val span = (legOff + (topOff - legOff) * frac) * 2.04f
-            mesh.addRotBox(MatId.TIMBER_DARK, hfX, fy, hfZ, span, 0.40f, span, mRot, 0.76f, 0.68f, 0.58f)
-        }
-        val midOff = (legOff + topOff) * 0.5f
-        for (side in floatArrayOf(-1f, 1f)) {
-            mesh.addBeam(MatId.TIMBER_DARK, mwx(hfU - legOff, hfV + side * legOff), hfY + 0.8f, mwz(hfU - legOff, hfV + side * legOff), mwx(hfU + midOff, hfV + side * midOff), hfY + hfH * 0.52f, mwz(hfU + midOff, hfV + side * midOff), 0.22f, 0.74f, 0.66f, 0.56f)
-            mesh.addBeam(MatId.TIMBER_DARK, mwx(hfU + legOff, hfV + side * legOff), hfY + 0.8f, mwz(hfU + legOff, hfV + side * legOff), mwx(hfU - midOff, hfV + side * midOff), hfY + hfH * 0.52f, mwz(hfU - midOff, hfV + side * midOff), 0.22f, 0.74f, 0.66f, 0.56f)
-            mesh.addBeam(MatId.TIMBER_DARK, mwx(hfU + side * legOff, hfV - legOff), hfY + 0.8f, mwz(hfU + side * legOff, hfV - legOff), mwx(hfU + side * midOff, hfV + midOff), hfY + hfH * 0.52f, mwz(hfU + side * midOff, hfV + midOff), 0.22f, 0.74f, 0.66f, 0.56f)
-            mesh.addBeam(MatId.TIMBER_DARK, mwx(hfU + side * legOff, hfV + legOff), hfY + 0.8f, mwz(hfU + side * legOff, hfV + legOff), mwx(hfU + side * midOff, hfV - midOff), hfY + hfH * 0.52f, mwz(hfU + side * midOff, hfV - midOff), 0.22f, 0.74f, 0.66f, 0.56f)
-        }
-        // Upper sheave-wheel gantry deck + heavy diagonal backstay raker struts bracing against hoist pull
         mesh.addRotBox(MatId.TIMBER_BARN, hfX, hfY + hfH - 0.15f, hfZ, 4.4f, 0.45f, 4.4f, mRot, 0.84f, 0.74f, 0.62f)
-        val engU = -9.5f; val engV = 19.8f
-        val engX = mwx(engU, engV); val engZ = mwz(engU, engV)
-        val engY = terrainY(engX, engZ)
-        for (rSide in floatArrayOf(-1.35f, 1.35f)) {
-            val footX = mwx(hfU - 6.8f, hfV + 2.1f + rSide); val footZ = mwz(hfU - 6.8f, hfV + 2.1f + rSide)
-            val footY = terrainY(footX, footZ) - 0.6f
-            mesh.addBeam(MatId.TIMBER_DARK, mwx(hfU - 1.1f, hfV + rSide * 0.8f), hfY + hfH - 0.4f, mwz(hfU - 1.1f, hfV + rSide * 0.8f), footX, footY, footZ, 0.42f, 0.78f, 0.70f, 0.60f)
-        }
-        // Twin detailed 10-spoke iron sheave pulley wheels atop the headframe!
-        val wheelY = hfY + hfH + 1.65f
-        val wheelRad = 1.65f
-        val wheelSpokes = 10
-        for (wOff in floatArrayOf(-0.68f, 0.68f)) {
-            val wCx = mwx(hfU, hfV + wOff); val wCz = mwz(hfU, hfV + wOff)
-            mesh.addHorizontalCylinder(MatId.STONE_LIGHT, wCx, wheelY, wCz, 0.34f, 0.55f, mRot + 1.57f, 8, 0.34f, 0.34f, 0.36f)
-            for (k in 0 until wheelSpokes) {
-                val a0 = (k.toFloat() / wheelSpokes) * TWO_PI
-                val a1 = ((k + 1).toFloat() / wheelSpokes) * TWO_PI
-                val r0x = wCx + fx * (cos(a0) * wheelRad); val r0y = wheelY + sin(a0) * wheelRad; val r0z = wCz + fz * (cos(a0) * wheelRad)
-                val r1x = wCx + fx * (cos(a1) * wheelRad); val r1y = wheelY + sin(a1) * wheelRad; val r1z = wCz + fz * (cos(a1) * wheelRad)
-                mesh.addBeam(MatId.STONE_LIGHT, r0x, r0y, r0z, r1x, r1y, r1z, 0.22f, 0.34f, 0.35f, 0.38f)
-                mesh.addBeam(MatId.STONE_LIGHT, wCx, wheelY, wCz, r0x, r0y, r0z, 0.11f, 0.40f, 0.40f, 0.42f)
+        if (!isRegional) {
+            for (s in floatArrayOf(-2.9f, 2.9f)) {
+                mesh.addRotBox(MatId.TIMBER_BARN, mwx(hfU + s, hfV), hfY + 1.35f, mwz(hfU + s, hfV), 0.18f, 0.20f, 5.9f, mRot, 0.84f, 0.74f, 0.62f)
+                mesh.addRotBox(MatId.TIMBER_BARN, mwx(hfU, hfV + s), hfY + 1.35f, mwz(hfU, hfV + s), 5.9f, 0.20f, 0.18f, mRot, 0.84f, 0.74f, 0.62f)
             }
-            // Taut diagonal hoist cable running from sheave wheel into the Steam Winding Engine House
-            mesh.addBeam(MatId.TIMBER_DARK, wCx, wheelY + 0.4f, wCz, mwx(engU + 2.8f, engV + wOff * 0.9f), engY + 3.8f, mwz(engU + 2.8f, engV + wOff * 0.9f), 0.10f, 0.26f, 0.26f, 0.28f)
-        }
-        // Vertical shaft hoist cable + dangling iron-banded wooden ore kibble bucket
-        mesh.addBeam(MatId.TIMBER_DARK, hfX, wheelY, hfZ, hfX, hfY + 4.4f, hfZ, 0.12f, 0.28f, 0.26f, 0.26f)
-        mesh.addCylinder(MatId.TIMBER_BARN, hfX, hfY + 2.5f, hfZ, 0.92f, 1.12f, 1.85f, 8, 0.56f, 0.42f, 0.32f)
-        mesh.addSculptedCrag(hfX, hfY + 4.05f, hfZ, 0.88f, 0.68f, 0.85f, mRot, seed++, 0.50f, 0.24f, 0.18f)
-        shadows.addShadow(hfX, hfZ, 6.8f, 1.48f)
+            for (frac in floatArrayOf(0.36f, 0.68f)) {
+                val fy = hfY + hfH * frac
+                val span = (legOff + (topOff - legOff) * frac) * 2.04f
+                mesh.addRotBox(MatId.TIMBER_DARK, hfX, fy, hfZ, span, 0.40f, span, mRot, 0.76f, 0.68f, 0.58f)
+            }
+            val midOff = (legOff + topOff) * 0.5f
+            for (side in floatArrayOf(-1f, 1f)) {
+                mesh.addBeam(MatId.TIMBER_DARK, mwx(hfU - legOff, hfV + side * legOff), hfY + 0.8f, mwz(hfU - legOff, hfV + side * legOff), mwx(hfU + midOff, hfV + side * midOff), hfY + hfH * 0.52f, mwz(hfU + midOff, hfV + side * midOff), 0.22f, 0.74f, 0.66f, 0.56f)
+                mesh.addBeam(MatId.TIMBER_DARK, mwx(hfU + legOff, hfV + side * legOff), hfY + 0.8f, mwz(hfU + legOff, hfV + side * legOff), mwx(hfU - midOff, hfV + side * midOff), hfY + hfH * 0.52f, mwz(hfU - midOff, hfV + side * midOff), 0.22f, 0.74f, 0.66f, 0.56f)
+                mesh.addBeam(MatId.TIMBER_DARK, mwx(hfU + side * legOff, hfV - legOff), hfY + 0.8f, mwz(hfU + side * legOff, hfV - legOff), mwx(hfU + side * midOff, hfV + midOff), hfY + hfH * 0.52f, mwz(hfU + side * midOff, hfV + midOff), 0.22f, 0.74f, 0.66f, 0.56f)
+                mesh.addBeam(MatId.TIMBER_DARK, mwx(hfU + side * legOff, hfV + legOff), hfY + 0.8f, mwz(hfU + side * legOff, hfV + legOff), mwx(hfU + side * midOff, hfV - midOff), hfY + hfH * 0.52f, mwz(hfU + side * midOff, hfV - midOff), 0.22f, 0.74f, 0.66f, 0.56f)
+            }
+            val engU = -9.5f; val engV = 19.8f
+            val engX = mwx(engU, engV); val engZ = mwz(engU, engV)
+            val engY = terrainY(engX, engZ)
+            for (rSide in floatArrayOf(-1.35f, 1.35f)) {
+                val footX = mwx(hfU - 6.8f, hfV + 2.1f + rSide); val footZ = mwz(hfU - 6.8f, hfV + 2.1f + rSide)
+                val footY = terrainY(footX, footZ) - 0.6f
+                mesh.addBeam(MatId.TIMBER_DARK, mwx(hfU - 1.1f, hfV + rSide * 0.8f), hfY + hfH - 0.4f, mwz(hfU - 1.1f, hfV + rSide * 0.8f), footX, footY, footZ, 0.42f, 0.78f, 0.70f, 0.60f)
+            }
+            val wheelY = hfY + hfH + 1.65f
+            val wheelRad = 1.65f
+            val wheelSpokes = 10
+            for (wOff in floatArrayOf(-0.68f, 0.68f)) {
+                val wCx = mwx(hfU, hfV + wOff); val wCz = mwz(hfU, hfV + wOff)
+                mesh.addHorizontalCylinder(MatId.STONE_LIGHT, wCx, wheelY, wCz, 0.34f, 0.55f, mRot + 1.57f, 8, 0.34f, 0.34f, 0.36f)
+                for (k in 0 until wheelSpokes) {
+                    val a0 = (k.toFloat() / wheelSpokes) * TWO_PI
+                    val a1 = ((k + 1).toFloat() / wheelSpokes) * TWO_PI
+                    val r0x = wCx + fx * (cos(a0) * wheelRad); val r0y = wheelY + sin(a0) * wheelRad; val r0z = wCz + fz * (cos(a0) * wheelRad)
+                    val r1x = wCx + fx * (cos(a1) * wheelRad); val r1y = wheelY + sin(a1) * wheelRad; val r1z = wCz + fz * (cos(a1) * wheelRad)
+                    mesh.addBeam(MatId.STONE_LIGHT, r0x, r0y, r0z, r1x, r1y, r1z, 0.22f, 0.34f, 0.35f, 0.38f)
+                    mesh.addBeam(MatId.STONE_LIGHT, wCx, wheelY, wCz, r0x, r0y, r0z, 0.11f, 0.40f, 0.40f, 0.42f)
+                }
+                mesh.addBeam(MatId.TIMBER_DARK, wCx, wheelY + 0.4f, wCz, mwx(engU + 2.8f, engV + wOff * 0.9f), engY + 3.8f, mwz(engU + 2.8f, engV + wOff * 0.9f), 0.10f, 0.26f, 0.26f, 0.28f)
+            }
+            mesh.addBeam(MatId.TIMBER_DARK, hfX, wheelY, hfZ, hfX, hfY + 4.4f, hfZ, 0.12f, 0.28f, 0.26f, 0.26f)
+            mesh.addCylinder(MatId.TIMBER_BARN, hfX, hfY + 2.5f, hfZ, 0.92f, 1.12f, 1.85f, 8, 0.56f, 0.42f, 0.32f)
+            mesh.addSculptedCrag(hfX, hfY + 4.05f, hfZ, 0.88f, 0.68f, 0.85f, mRot, seed++, 0.50f, 0.24f, 0.18f)
 
-        // Dedicated Stone & Brick Steam Winding Engine House with horizontal boiler & smokestack
-        val engRot = mRot - 0.28f
-        mesh.addRotBox(MatId.STONE_LIGHT, engX, engY - 4.4f, engZ, 8.6f, 5.2f, 6.8f, engRot, 0.62f, 0.56f, 0.52f)
-        mesh.addRotBox(MatId.WALL_WARM, engX, engY + 0.8f, engZ, 8.0f, 3.8f, 6.2f, engRot, 0.74f, 0.56f, 0.46f)
-        mesh.addPitchedRoof(MatId.ROOF_SLATE, MatId.WALL_WARM, engX, engY + 4.55f, engZ, 8.4f, 6.5f, 2.8f, engRot, 0.66f, 0.68f, 0.74f)
-        // External iron steam boiler tank & winding-house chimney
-        mesh.addHorizontalCylinder(MatId.STONE_LIGHT, mwx(engU - 1.2f, engV + 4.4f), engY + 1.55f, mwz(engU - 1.2f, engV + 4.4f), 1.15f, 4.8f, engRot, 10, 0.32f, 0.33f, 0.36f)
-        mesh.addCylinder(MatId.STONE_LIGHT, mwx(engU - 3.6f, engV + 3.2f), engY - 2.0f, mwz(engU - 3.6f, engV + 3.2f), 1.05f, 0.70f, 10.6f, 8, 0.52f, 0.42f, 0.38f)
-        shadows.addShadow(engX, engZ, 6.4f, 1.36f)
+            val engRot = mRot - 0.28f
+            mesh.addRotBox(MatId.STONE_LIGHT, engX, engY - 4.4f, engZ, 8.6f, 5.2f, 6.8f, engRot, 0.62f, 0.56f, 0.52f)
+            mesh.addRotBox(MatId.WALL_WARM, engX, engY + 0.8f, engZ, 8.0f, 3.8f, 6.2f, engRot, 0.74f, 0.56f, 0.46f)
+            mesh.addPitchedRoof(MatId.ROOF_SLATE, MatId.WALL_WARM, engX, engY + 4.55f, engZ, 8.4f, 6.5f, 2.8f, engRot, 0.66f, 0.68f, 0.74f)
+            mesh.addHorizontalCylinder(MatId.STONE_LIGHT, mwx(engU - 1.2f, engV + 4.4f), engY + 1.55f, mwz(engU - 1.2f, engV + 4.4f), 1.15f, 4.8f, engRot, 10, 0.32f, 0.33f, 0.36f)
+            mesh.addCylinder(MatId.STONE_LIGHT, mwx(engU - 3.6f, engV + 3.2f), engY - 2.0f, mwz(engU - 3.6f, engV + 3.2f), 1.05f, 0.70f, 10.6f, 8, 0.52f, 0.42f, 0.38f)
+            shadows.addShadow(engX, engZ, 6.4f, 1.36f)
+        } else {
+            mesh.addRotBox(MatId.TIMBER_DARK, hfX, hfY + hfH * 0.52f, hfZ, 4.8f, 0.40f, 4.8f, mRot, 0.76f, 0.68f, 0.58f)
+            mesh.addHorizontalCylinder(MatId.STONE_LIGHT, hfX, hfY + hfH + 1.55f, hfZ, 1.55f, 0.75f, mRot + 1.57f, 6, 0.34f, 0.34f, 0.38f)
+        }
+        shadows.addShadow(hfX, hfZ, 6.8f, 1.48f)
 
         // -------------------------------------------------------------------------
         // 2H. GRAND ANNO 1800 BLAST FURNACE, CASTING FOUNDRY & PIG-IRON INGOT YARD
@@ -1899,105 +2010,106 @@ object WorldTerrainZonesBuilder {
         fun swx(lx: Float, lz: Float) = smX + lx * sCos - lz * sSin
         fun swz(lx: Float, lz: Float) = smZ + lx * sSin + lz * sCos
 
-        // 1) Main Casting Hall / Smelter Foundry with deep slope plinth, slate roof & clerestory monitor!
         mesh.addRotBox(MatId.STONE_LIGHT, smX, smY - 5.2f, smZ, 13.4f, 6.4f, 9.4f, smRot, 0.62f, 0.56f, 0.52f)
         mesh.addRotBox(MatId.STONE_LIGHT, smX, smY + 1.2f, smZ, 12.6f, 4.0f, 8.6f, smRot, 0.68f, 0.60f, 0.54f)
         mesh.addPitchedRoof(MatId.ROOF_SLATE, MatId.STONE_LIGHT, smX, smY + 5.15f, smZ, 13.0f, 9.0f, 3.6f, smRot, 0.66f, 0.68f, 0.74f)
-        // Raised clerestory smoke-vent monitor ridge along the foundry roofline
-        mesh.addRotBox(MatId.TIMBER_DARK, smX, smY + 7.9f, smZ, 7.6f, 1.25f, 2.3f, smRot, 0.56f, 0.50f, 0.46f)
-        mesh.addPitchedRoof(MatId.ROOF_SLATE, MatId.TIMBER_DARK, smX, smY + 9.1f, smZ, 8.0f, 2.6f, 1.05f, smRot, 0.60f, 0.62f, 0.68f)
-        // Blazing molten-orange foundry doorway glow
+        if (!isRegional) {
+            mesh.addRotBox(MatId.TIMBER_DARK, smX, smY + 7.9f, smZ, 7.6f, 1.25f, 2.3f, smRot, 0.56f, 0.50f, 0.46f)
+            mesh.addPitchedRoof(MatId.ROOF_SLATE, MatId.TIMBER_DARK, smX, smY + 9.1f, smZ, 8.0f, 2.6f, 1.05f, smRot, 0.60f, 0.62f, 0.68f)
+        }
         mesh.addRotBox(MatId.CANVAS_COLOR, swx(0f, 4.35f), smY + 1.1f, swz(0f, 4.35f), 2.8f, 2.6f, 0.34f, smRot, 1.0f, 0.46f, 0.14f)
         shadows.addShadow(smX, smZ, 10.5f, 1.42f)
 
-        // 2) Tapered Stone Blast Furnace Tower with iron tension bands & molten slag channel!
         val bfX = swx(8.2f, -0.8f); val bfZ = swz(8.2f, -0.8f)
         val bfY = min(smY, terrainY(bfX, bfZ))
-        // Stepped heavy stone furnace base + tapered furnace stack
         mesh.addRotBox(MatId.STONE_LIGHT, bfX, bfY - 4.8f, bfZ, 6.4f, 8.2f, 6.4f, smRot, 0.54f, 0.48f, 0.44f)
-        mesh.addCylinder(MatId.STONE_LIGHT, bfX, bfY + 3.2f, bfZ, 2.65f, 1.85f, 6.2f, 8, 0.50f, 0.42f, 0.38f)
-        // 3 dark cast-iron reinforcement bands around blast furnace stack
-        for (bandY in floatArrayOf(4.6f, 6.6f, 8.4f)) {
-            val rad = 2.65f - ((bandY - 3.2f) / 6.2f) * 0.80f + 0.08f
-            mesh.addCylinder(MatId.STONE_LIGHT, bfX, bfY + bandY, bfZ, rad, rad, 0.32f, 8, 0.26f, 0.27f, 0.30f, capTop = false)
-        }
-        // Top furnace throat gallery + glowing ember crown + sturdy 15.5u industrial smelter chimney!
-        mesh.addRotBox(MatId.TIMBER_DARK, bfX, bfY + 9.3f, bfZ, 4.2f, 0.40f, 4.2f, smRot, 0.44f, 0.40f, 0.38f)
-        mesh.addCylinder(MatId.CANVAS_COLOR, bfX, bfY + 9.4f, bfZ, 1.15f, 1.05f, 0.42f, 8, 1.0f, 0.44f, 0.12f)
-        mesh.addCylinder(MatId.STONE_LIGHT, swx(-5.4f, -3.2f), smY - 3.0f, swz(-5.4f, -3.2f), 2.05f, 1.24f, 16.0f, 8, 0.52f, 0.41f, 0.37f)
-        mesh.addCylinder(MatId.STONE_LIGHT, swx(-5.4f, -3.2f), smY + 12.8f, swz(-5.4f, -3.2f), 1.36f, 1.36f, 0.52f, 8, 0.28f, 0.28f, 0.30f)
-        // Glowing molten furnace hearth arch & glowing iron-slag pouring trough!
+        mesh.addCylinder(MatId.STONE_LIGHT, bfX, bfY + 3.2f, bfZ, 2.65f, 1.85f, 6.2f, if (isRegional) 6 else 8, 0.50f, 0.42f, 0.38f)
+        mesh.addCylinder(MatId.STONE_LIGHT, swx(-5.4f, -3.2f), smY - 3.0f, swz(-5.4f, -3.2f), 2.05f, 1.24f, 16.0f, if (isRegional) 6 else 8, 0.52f, 0.41f, 0.37f)
         mesh.addRotBox(MatId.CANVAS_COLOR, swx(8.2f, 2.45f), bfY + 0.65f, swz(8.2f, 2.45f), 2.3f, 2.3f, 0.45f, smRot, 1.0f, 0.52f, 0.14f)
-        mesh.addRotBox(MatId.CANVAS_COLOR, swx(8.2f, 4.6f), bfY + 0.42f, swz(8.2f, 4.6f), 0.72f, 0.16f, 4.4f, smRot, 1.0f, 0.42f, 0.10f)
-        // Inclined timber ore-charging ramp climbing from the yard up to the blast furnace throat
-        for (rOff in floatArrayOf(-0.85f, 0.85f)) {
-            mesh.addBeam(MatId.TIMBER_DARK, swx(8.2f + rOff, -12.0f), terrainY(swx(8.2f, -12.0f), swz(8.2f, -12.0f)), swz(8.2f + rOff, -12.0f), swx(8.2f + rOff, -1.6f), bfY + 9.3f, swz(8.2f + rOff, -1.6f), 0.28f, 0.76f, 0.68f, 0.56f)
-        }
-        for (st in floatArrayOf(-8.5f, -5.0f)) {
-            val frac = (st - (-12.0f)) / (-1.6f - (-12.0f))
-            val cy = smY + (bfY + 9.3f - smY) * frac
-            for (rOff in floatArrayOf(-0.85f, 0.85f)) {
-                val px = swx(8.2f + rOff, st); val pz = swz(8.2f + rOff, st)
-                val py = terrainY(px, pz) - 0.6f
-                mesh.addRotBox(MatId.TIMBER_DARK, px, py, pz, 0.30f, max(1.0f, cy - py), 0.30f, smRot, 0.74f, 0.66f, 0.56f)
+        if (!isRegional) {
+            for (bandY in floatArrayOf(4.6f, 6.6f, 8.4f)) {
+                val rad = 2.65f - ((bandY - 3.2f) / 6.2f) * 0.80f + 0.08f
+                mesh.addCylinder(MatId.STONE_LIGHT, bfX, bfY + bandY, bfZ, rad, rad, 0.32f, 8, 0.26f, 0.27f, 0.30f, capTop = false)
             }
-        }
-
-        // 3) Neat Stacked Cast-Iron Pig-Iron Ingot Pallets, Timber Charcoal Bins & Sorted Ore Mounds
-        val ingotStacks = arrayOf(
-            floatArrayOf(-24.5f, -10.0f, mRot + 0.15f),
-            floatArrayOf(-27.0f, -16.5f, mRot - 0.22f),
-            floatArrayOf(-19.5f, 8.5f, mRot + 0.32f)
-        )
-        for (st in ingotStacks) {
-            val sx = mwx(st[0], st[1]); val sz = mwz(st[0], st[1]); val sRot = st[2]
-            val sy = terrainY(sx, sz)
-            val cs = cos(sRot); val sn = sin(sRot)
-            // Wooden pallet base
-            mesh.addRotBox(MatId.TIMBER_DARK, sx, sy - 2.0f, sz, 4.8f, 2.22f, 3.4f, sRot, 0.70f, 0.62f, 0.52f)
-            // 3 tiers of dark metallic cast-iron pig-iron bars stacked criss-cross
-            for (tier in 0..2) {
-                val ty = sy + 0.22f + tier * 0.42f
-                for (bar in -2..2) {
-                    val off = bar * 0.62f
-                    val bx = if (tier % 2 == 0) sx - off * sn else sx + off * cs
-                    val bz = if (tier % 2 == 0) sz + off * cs else sz + off * sn
-                    val bw = if (tier % 2 == 0) 3.8f else 0.44f
-                    val bd = if (tier % 2 == 0) 0.44f else 2.8f
-                    mesh.addRotBox(MatId.STONE_LIGHT, bx, ty, bz, bw, 0.38f, bd, sRot, 0.30f + tier * 0.03f, 0.31f + tier * 0.03f, 0.35f + tier * 0.03f)
+            mesh.addRotBox(MatId.TIMBER_DARK, bfX, bfY + 9.3f, bfZ, 4.2f, 0.40f, 4.2f, smRot, 0.44f, 0.40f, 0.38f)
+            mesh.addCylinder(MatId.CANVAS_COLOR, bfX, bfY + 9.4f, bfZ, 1.15f, 1.05f, 0.42f, 8, 1.0f, 0.44f, 0.12f)
+            mesh.addCylinder(MatId.STONE_LIGHT, swx(-5.4f, -3.2f), smY + 12.8f, swz(-5.4f, -3.2f), 1.36f, 1.36f, 0.52f, 8, 0.28f, 0.28f, 0.30f)
+            mesh.addRotBox(MatId.CANVAS_COLOR, swx(8.2f, 4.6f), bfY + 0.42f, swz(8.2f, 4.6f), 0.72f, 0.16f, 4.4f, smRot, 1.0f, 0.42f, 0.10f)
+            for (rOff in floatArrayOf(-0.85f, 0.85f)) {
+                mesh.addBeam(MatId.TIMBER_DARK, swx(8.2f + rOff, -12.0f), terrainY(swx(8.2f, -12.0f), swz(8.2f, -12.0f)), swz(8.2f + rOff, -12.0f), swx(8.2f + rOff, -1.6f), bfY + 9.3f, swz(8.2f + rOff, -1.6f), 0.28f, 0.76f, 0.68f, 0.56f)
+            }
+            for (st in floatArrayOf(-8.5f, -5.0f)) {
+                val frac = (st - (-12.0f)) / (-1.6f - (-12.0f))
+                val cy = smY + (bfY + 9.3f - smY) * frac
+                for (rOff in floatArrayOf(-0.85f, 0.85f)) {
+                    val px = swx(8.2f + rOff, st); val pz = swz(8.2f + rOff, st)
+                    val py = terrainY(px, pz) - 0.6f
+                    mesh.addRotBox(MatId.TIMBER_DARK, px, py, pz, 0.30f, max(1.0f, cy - py), 0.30f, smRot, 0.74f, 0.66f, 0.56f)
                 }
             }
-            shadows.addShadow(sx, sz, 3.2f, 1.25f)
+
+            val ingotStacks = arrayOf(
+                floatArrayOf(-24.5f, -10.0f, mRot + 0.15f),
+                floatArrayOf(-27.0f, -16.5f, mRot - 0.22f),
+                floatArrayOf(-19.5f, 8.5f, mRot + 0.32f)
+            )
+            for (st in ingotStacks) {
+                val sx = mwx(st[0], st[1]); val sz = mwz(st[0], st[1]); val sRot = st[2]
+                val sy = terrainY(sx, sz)
+                val cs = cos(sRot); val sn = sin(sRot)
+                mesh.addRotBox(MatId.TIMBER_DARK, sx, sy - 2.0f, sz, 4.8f, 2.22f, 3.4f, sRot, 0.70f, 0.62f, 0.52f)
+                for (tier in 0..2) {
+                    val ty = sy + 0.22f + tier * 0.42f
+                    for (bar in -2..2) {
+                        val off = bar * 0.62f
+                        val bx = if (tier % 2 == 0) sx - off * sn else sx + off * cs
+                        val bz = if (tier % 2 == 0) sz + off * cs else sz + off * sn
+                        val bw = if (tier % 2 == 0) 3.8f else 0.44f
+                        val bd = if (tier % 2 == 0) 0.44f else 2.8f
+                        mesh.addRotBox(MatId.STONE_LIGHT, bx, ty, bz, bw, 0.38f, bd, sRot, 0.30f + tier * 0.03f, 0.31f + tier * 0.03f, 0.35f + tier * 0.03f)
+                    }
+                }
+                shadows.addShadow(sx, sz, 3.2f, 1.25f)
+            }
+        } else {
+            val sx = mwx(-24.5f, -10.0f); val sz = mwz(-24.5f, -10.0f)
+            val sy = terrainY(sx, sz)
+            mesh.addRotBox(MatId.TIMBER_DARK, sx, sy - 1.8f, sz, 4.8f, 2.0f, 3.4f, mRot + 0.15f, 0.70f, 0.62f, 0.52f)
+            mesh.addRotBox(MatId.STONE_LIGHT, sx, sy + 0.20f, sz, 3.8f, 1.25f, 2.8f, mRot + 0.15f, 0.33f, 0.34f, 0.38f)
         }
 
-        // Large sorted piles of rust-red hematite & dark steel-gray magnetite iron ore around the yard
         val oreMounds = arrayOf(
             floatArrayOf(-4.5f, -11.5f, 4.2f, 3.2f),
             floatArrayOf(-6.0f, 8.8f, 3.8f, 2.9f),
             floatArrayOf(-24.0f, 13.0f, 4.0f, 3.0f),
             floatArrayOf(-3.5f, -24.5f, 4.4f, 3.4f)
         )
-        for (om in oreMounds) {
+        val moundLimit = if (isRegional) 2 else oreMounds.size
+        for (mi in 0 until moundLimit) {
+            val om = oreMounds[mi]
             val ox = mwx(om[0], om[1]); val oz = mwz(om[0], om[1])
             val oy = terrainY(ox, oz)
-            mesh.addSculptedCrag(ox, oy - 0.7f, oz, om[2], om[3], om[2] * 0.88f, rng.nextFloat() * TWO_PI, seed++, 0.54f, 0.26f, 0.19f)
-            mesh.addSculptedCrag(ox + 1.9f, oy - 0.5f, oz - 1.3f, om[2] * 0.62f, om[3] * 0.70f, om[2] * 0.56f, rng.nextFloat() * TWO_PI, seed++, 0.30f, 0.30f, 0.33f)
+            mesh.addSculptedCrag(ox, oy - 0.7f, oz, om[2], om[3], om[2] * 0.88f, rng.nextFloat() * TWO_PI, seed++, 0.54f, 0.26f, 0.19f, sides = cragSides)
+            if (!isRegional) {
+                mesh.addSculptedCrag(ox + 1.9f, oy - 0.5f, oz - 1.3f, om[2] * 0.62f, om[3] * 0.70f, om[2] * 0.56f, rng.nextFloat() * TWO_PI, seed++, 0.30f, 0.30f, 0.33f, sides = cragSides)
+            }
             shadows.addShadow(ox, oz, om[2] * 0.95f, 1.25f)
         }
 
         // -------------------------------------------------------------------------
         // 2I. HARDY ALPINE PINES CLINGING TO UPPER IRON-RIDGE LEDGES & FLANKS
         // -------------------------------------------------------------------------
-        for (i in 0 until 24) {
+        val minePineCount = if (isRegional) 5 else 24
+        for (i in 0 until minePineCount) {
             val side = if (i % 2 == 0) 1f else -1f
-            val isCrest = i < 10
+            val isCrest = i < (minePineCount * 5) / 12
             val uTree = if (isCrest) 42f + rng.nextFloat() * 28f else 8f + rng.nextFloat() * 48f
             val vTree = if (isCrest) (rng.nextFloat() * 2f - 1f) * 48f else side * (40f + rng.nextFloat() * 24f)
             val px = mwx(uTree, vTree); val pz = mwz(uTree, vTree)
             val py = terrainY(px, pz)
-            val sc = 0.92f + rng.nextFloat() * 0.82f
+            val sc = (0.92f + rng.nextFloat() * 0.82f) * if (isRegional) 1.35f else 1.0f
             val pal = CONIFER_PAL[rng.nextInt(CONIFER_PAL.size)]
-            forest.addConiferTree(px, py - 0.3f, pz, sc, rng.nextFloat() * TWO_PI, seed++, pal[0], pal[1], pal[2], detailed = true)
+            forest.addConiferTree(px, py - 0.3f, pz, sc, rng.nextFloat() * TWO_PI, seed++, pal[0], pal[1], pal[2], detailed = !isRegional)
             shadows.addShadow(px, pz, 1.65f * sc, 1.48f)
         }
     }
@@ -2300,6 +2412,9 @@ object WorldTerrainZonesBuilder {
     ) {
         val rng = FastRng(rngSeed)
         var seed = seedStart
+        val isRegional = (abs(cx) >= 600f || abs(cz) >= 600f)
+        val cragSides = if (isRegional) 4 else 9
+        val benchCols = if (isRegional) 2 else 5
 
         // Quarry local coordinate frame: +U climbs into the granite massif; +V runs along the curved quarry face
         val fx = if (qRotOverride != null) cos(qRotOverride) else 0.82f
@@ -2310,19 +2425,16 @@ object WorldTerrainZonesBuilder {
         fun qwx(u: Float, v: Float) = cx + u * fx + v * rx
         fun qwz(u: Float, v: Float) = cz + u * fz + v * rz
 
-        // Anchor the lower quarry bench elevation cleanly to the natural ground at the quarry amphitheater rim
         val yardRefY = terrainY(qwx(0f, 0f), qwz(0f, 0f))
 
         // -------------------------------------------------------------------------
         // 6A. 2 ORGANIC WEATHERED STEPPED QUARRY CUTS CARVED INTO THE GRANITE MOUNTAIN
-        // Natural sloped batter, chamfered rock lips & flanking mountain spurs (NOT boxy blocks!)
         // -------------------------------------------------------------------------
-        // Tier 1: Lower Freshly-Split Working Bench framed naturally by flanking rock outcrops
         val qTier1H = 6.8f
         val qTier2H = 13.4f
-        val tier1Segs = 5
+        val tier1Segs = if (isRegional) 3 else 5
         for (i in 0 until tier1Segs) {
-            val t = (i.toFloat() / (tier1Segs - 1)) * 2f - 1f // -1 .. +1
+            val t = (i.toFloat() / (tier1Segs - 1)) * 2f - 1f
             val vCenter = t * 26f
             val curveU = 11.5f + t * t * 6.5f - (if (i == 2) 1.6f else 0f)
             val segAng = qRot + t * 0.38f
@@ -2334,16 +2446,16 @@ object WorldTerrainZonesBuilder {
             val h = max(6.0f, topTarget - localGround)
             mesh.addQuarryBenchBlock(
                 bx, localGround, bz,
-                faceW = 14.8f, height = h, depth = 15.0f,
+                faceW = if (isRegional) 22.0f else 14.8f, height = h, depth = 15.0f,
                 fx = sfx, fz = sfz, rx = srx, rz = srz,
                 seed = seed++,
                 baseShade = 0.83f + (i % 2) * 0.04f,
-                addDrillGrooves = (i in 1..3)
+                addDrillGrooves = !isRegional && (i in 1..3),
+                cols = benchCols
             )
         }
 
-        // Tier 2: Upper Stepped Working Cliff Bench merging seamlessly into the broad granite mountain massif behind
-        val tier2Segs = 6
+        val tier2Segs = if (isRegional) 4 else 6
         for (i in 0 until tier2Segs) {
             val t = (i.toFloat() / (tier2Segs - 1)) * 2f - 1f
             val vCenter = t * 33f
@@ -2356,20 +2468,19 @@ object WorldTerrainZonesBuilder {
             val topTarget = yardRefY + qTier2H + (1f - t * t) * 1.8f + (rng.nextFloat() - 0.5f) * 0.85f
             mesh.addQuarryBenchBlock(
                 bx, localBase, bz,
-                faceW = 15.4f, height = topTarget - localBase, depth = 17.0f,
+                faceW = if (isRegional) 22.0f else 15.4f, height = topTarget - localBase, depth = 17.0f,
                 fx = sfx, fz = sfz, rx = srx, rz = srz,
                 seed = seed++,
                 baseShade = 0.77f + (i % 3) * 0.03f,
-                addDrillGrooves = (i in 2..3)
+                addDrillGrooves = !isRegional && (i in 2..3),
+                cols = benchCols
             )
         }
 
         // -------------------------------------------------------------------------
         // 6B. BROAD, GROUNDED WEATHERED GRANITE MOUNTAIN MASSIF & FLANKING SHOULDERS
-        // Wide-shouldered granite ridges enveloping the upper ridge & both bench corners!
         // -------------------------------------------------------------------------
         val summitPeaks = arrayOf(
-            // Broad weathered granite mountain crest crowning the ridge behind Tier 2
             floatArrayOf(40f, -6f, 25f, 16.0f, 0.76f),
             floatArrayOf(44f, 16f, 24f, 14.8f, 0.74f),
             floatArrayOf(38f, -26f, 23f, 14.2f, 0.77f),
@@ -2378,7 +2489,6 @@ object WorldTerrainZonesBuilder {
             floatArrayOf(50f, 34f, 21f, 12.5f, 0.75f),
             floatArrayOf(46f, -42f, 20f, 11.8f, 0.76f),
             floatArrayOf(66f, 2f, 22f, 11.5f, 0.71f),
-            // Broad natural flanking rock shoulders wrapping smoothly around Tier 1 & Tier 2 ends!
             floatArrayOf(24f, -38f, 17f, 10.2f, 0.76f),
             floatArrayOf(24f, 38f, 17f, 9.8f, 0.75f),
             floatArrayOf(14f, -34f, 15f, 8.0f, 0.78f),
@@ -2386,31 +2496,33 @@ object WorldTerrainZonesBuilder {
             floatArrayOf(26f, -52f, 16f, 8.0f, 0.74f),
             floatArrayOf(26f, 52f, 16f, 7.6f, 0.73f)
         )
-        for (pk in summitPeaks) {
+        val qPeakLimit = if (isRegional) 4 else summitPeaks.size
+        val qPeakRibs = if (isRegional) 1 else 4
+        for (idx in 0 until qPeakLimit) {
+            val pk = summitPeaks[idx]
             val px = qwx(pk[0], pk[1]); val pz = qwz(pk[0], pk[1])
             val py = terrainY(px, pz)
-            mesh.addFracturedGranitePeak(px, py, pz, pk[2], pk[3], qRot + rng.nextFloat() * 0.8f, seed++, pk[4])
+            mesh.addFracturedGranitePeak(px, py, pz, pk[2] * if (isRegional) 1.22f else 1.0f, pk[3], qRot + rng.nextFloat() * 0.8f, seed++, pk[4], ribs = qPeakRibs, cragSides = cragSides)
         }
 
         // -------------------------------------------------------------------------
         // 6C. DENSE ANGULAR TALUS, SCREE & SPLIT GRANITE ROCKFALL APRONS
-        // Anchors every sheer quarry wall & mountain flank naturally into the terrain!
         // -------------------------------------------------------------------------
-        // Foot-of-cliff talus aprons along Tier 1 & flanking spurs
-        for (i in 0 until 48) {
+        val qTalusCount = if (isRegional) 6 else 48
+        for (i in 0 until qTalusCount) {
             val t = (rng.nextFloat() * 2f - 1f)
             val vPos = t * 44f
             val uPos = (6.5f + t * t * 7.5f) + (rng.nextFloat() - 0.35f) * 7.5f
             val rxP = qwx(uPos, vPos); val rzP = qwz(uPos, vPos)
-            if (hypot(rxP - qwx(-2f, -2f), rzP - qwz(-2f, -2f)) < 5.5f) continue // keep stone-cart track clear
+            if (hypot(rxP - qwx(-2f, -2f), rzP - qwz(-2f, -2f)) < 5.5f) continue
             val ryP = terrainY(rxP, rzP)
             val s = 0.85f + rng.nextFloat() * 2.15f
             val sh = 0.74f + rng.nextFloat() * 0.16f
-            mesh.addSculptedCrag(rxP, ryP - 0.35f, rzP, s * 1.34f, s * 0.66f, s * 1.00f, rng.nextFloat() * TWO_PI, seed++, sh, sh * 0.99f, sh * 0.92f)
+            mesh.addSculptedCrag(rxP, ryP - 0.35f, rzP, s * 1.34f, s * 0.66f, s * 1.00f, rng.nextFloat() * TWO_PI, seed++, sh, sh * 0.99f, sh * 0.92f, sides = cragSides)
         }
-        // Loose quarried granite shards & split boulders resting on Tier 1 & Tier 2 stepped shelves
-        for (i in 0 until 24) {
-            val isUpper = (i >= 14)
+        val qShelfCount = if (isRegional) 2 else 24
+        for (i in 0 until qShelfCount) {
+            val isUpper = (i >= qShelfCount / 2)
             val t = (rng.nextFloat() * 2f - 1f) * 0.82f
             val vPos = t * 30f
             val uPos = (if (isUpper) 27f else 15.5f) + t * t * 7.5f + (rng.nextFloat() - 0.5f) * 3.0f
@@ -2418,42 +2530,42 @@ object WorldTerrainZonesBuilder {
             val by = yardRefY + (if (isUpper) qTier2H else qTier1H)
             val s = 0.75f + rng.nextFloat() * 1.35f
             val sh = 0.80f + rng.nextFloat() * 0.14f
-            mesh.addSculptedCrag(bx, by - 0.15f, bz, s * 1.20f, s * 0.62f, s * 0.95f, rng.nextFloat() * TWO_PI, seed++, sh, sh * 0.99f, sh * 0.92f)
+            mesh.addSculptedCrag(bx, by - 0.15f, bz, s * 1.20f, s * 0.62f, s * 0.95f, rng.nextFloat() * TWO_PI, seed++, sh, sh * 0.99f, sh * 0.92f, sides = cragSides)
         }
 
         // -------------------------------------------------------------------------
         // 6D. TIMBER QUARRY SCAFFOLDING & LADDERS CLINGING TO THE GRANITE BENCH WALLS
         // -------------------------------------------------------------------------
-        val scaffConfigs = arrayOf(
-            floatArrayOf(11.0f, -18f, yardRefY, qTier1H - 0.3f),
-            floatArrayOf(11.5f, 16f, yardRefY, qTier1H - 0.2f),
-            floatArrayOf(22.5f, 6f, yardRefY + qTier1H, qTier2H - qTier1H - 0.2f)
-        )
-        for (sc in scaffConfigs) {
-            val su = sc[0]; val sv = sc[1]; val sy0 = sc[2]; val sh = sc[3]
-            val scaffW = 7.2f
-            for (dv in floatArrayOf(-scaffW * 0.5f, 0f, scaffW * 0.5f)) {
-                val p1x = qwx(su - 1.6f, sv + dv); val p1z = qwz(su - 1.6f, sv + dv)
-                val p2x = qwx(su + 0.4f, sv + dv); val p2z = qwz(su + 0.4f, sv + dv)
-                val g1 = min(sy0 - 0.6f, terrainY(p1x, p1z) - 0.8f)
-                mesh.addRotBox(MatId.TIMBER_DARK, p1x, g1, p1z, 0.30f, (sy0 + sh + 0.9f) - g1, 0.30f, qRot, 0.78f, 0.70f, 0.60f)
-                mesh.addRotBox(MatId.TIMBER_DARK, p2x, sy0 - 0.5f, p2z, 0.28f, sh + 1.2f, 0.28f, qRot, 0.76f, 0.68f, 0.58f)
-            }
-            // Two wooden planked staging decks + handrail + diagonal timber bracing
-            for (deckFrac in floatArrayOf(0.50f, 0.96f)) {
-                val dy = sy0 + sh * deckFrac
-                mesh.addRotBox(MatId.TIMBER_BARN, qwx(su - 0.6f, sv), dy, qwz(su - 0.6f, sv), 2.3f, 0.20f, scaffW + 0.8f, qRot, 0.88f, 0.80f, 0.68f)
-                mesh.addBeam(MatId.TIMBER_DARK, qwx(su - 1.6f, sv - scaffW * 0.5f), dy + 1.0f, qwz(su - 1.6f, sv - scaffW * 0.5f), qwx(su - 1.6f, sv + scaffW * 0.5f), dy + 1.0f, qwz(su - 1.6f, sv + scaffW * 0.5f), 0.14f, 0.80f, 0.72f, 0.60f)
-            }
-            mesh.addBeam(MatId.TIMBER_DARK, qwx(su - 1.6f, sv - scaffW * 0.5f), sy0 + 0.5f, qwz(su - 1.6f, sv - scaffW * 0.5f), qwx(su - 1.6f, sv + scaffW * 0.5f), sy0 + sh * 0.95f, qwz(su - 1.6f, sv + scaffW * 0.5f), 0.16f, 0.74f, 0.66f, 0.56f)
-            // Angled wooden ladder climbing up the scaffolding
-            for (side in floatArrayOf(-0.36f, 0.36f)) {
-                mesh.addBeam(
-                    MatId.TIMBER_BARN,
-                    qwx(su - 3.0f, sv + 1.4f + side), sy0 - 0.2f, qwz(su - 3.0f, sv + 1.4f + side),
-                    qwx(su - 1.5f, sv + 1.4f + side), sy0 + sh + 0.6f, qwz(su - 1.5f, sv + 1.4f + side),
-                    0.12f, 0.90f, 0.82f, 0.70f
-                )
+        if (!isRegional) {
+            val scaffConfigs = arrayOf(
+                floatArrayOf(11.0f, -18f, yardRefY, qTier1H - 0.3f),
+                floatArrayOf(11.5f, 16f, yardRefY, qTier1H - 0.2f),
+                floatArrayOf(22.5f, 6f, yardRefY + qTier1H, qTier2H - qTier1H - 0.2f)
+            )
+            for (sc in scaffConfigs) {
+                val su = sc[0]; val sv = sc[1]; val sy0 = sc[2]; val sh = sc[3]
+                val scaffW = 7.2f
+                for (dv in floatArrayOf(-scaffW * 0.5f, 0f, scaffW * 0.5f)) {
+                    val p1x = qwx(su - 1.6f, sv + dv); val p1z = qwz(su - 1.6f, sv + dv)
+                    val p2x = qwx(su + 0.4f, sv + dv); val p2z = qwz(su + 0.4f, sv + dv)
+                    val g1 = min(sy0 - 0.6f, terrainY(p1x, p1z) - 0.8f)
+                    mesh.addRotBox(MatId.TIMBER_DARK, p1x, g1, p1z, 0.30f, (sy0 + sh + 0.9f) - g1, 0.30f, qRot, 0.78f, 0.70f, 0.60f)
+                    mesh.addRotBox(MatId.TIMBER_DARK, p2x, sy0 - 0.5f, p2z, 0.28f, sh + 1.2f, 0.28f, qRot, 0.76f, 0.68f, 0.58f)
+                }
+                for (deckFrac in floatArrayOf(0.50f, 0.96f)) {
+                    val dy = sy0 + sh * deckFrac
+                    mesh.addRotBox(MatId.TIMBER_BARN, qwx(su - 0.6f, sv), dy, qwz(su - 0.6f, sv), 2.3f, 0.20f, scaffW + 0.8f, qRot, 0.88f, 0.80f, 0.68f)
+                    mesh.addBeam(MatId.TIMBER_DARK, qwx(su - 1.6f, sv - scaffW * 0.5f), dy + 1.0f, qwz(su - 1.6f, sv - scaffW * 0.5f), qwx(su - 1.6f, sv + scaffW * 0.5f), dy + 1.0f, qwz(su - 1.6f, sv + scaffW * 0.5f), 0.14f, 0.80f, 0.72f, 0.60f)
+                }
+                mesh.addBeam(MatId.TIMBER_DARK, qwx(su - 1.6f, sv - scaffW * 0.5f), sy0 + 0.5f, qwz(su - 1.6f, sv - scaffW * 0.5f), qwx(su - 1.6f, sv + scaffW * 0.5f), sy0 + sh * 0.95f, qwz(su - 1.6f, sv + scaffW * 0.5f), 0.16f, 0.74f, 0.66f, 0.56f)
+                for (side in floatArrayOf(-0.36f, 0.36f)) {
+                    mesh.addBeam(
+                        MatId.TIMBER_BARN,
+                        qwx(su - 3.0f, sv + 1.4f + side), sy0 - 0.2f, qwz(su - 3.0f, sv + 1.4f + side),
+                        qwx(su - 1.5f, sv + 1.4f + side), sy0 + sh + 0.6f, qwz(su - 1.5f, sv + 1.4f + side),
+                        0.12f, 0.90f, 0.82f, 0.70f
+                    )
+                }
             }
         }
 
@@ -2463,30 +2575,27 @@ object WorldTerrainZonesBuilder {
         fun addDerrickCrane(ux: Float, vz: Float, yBase: Float, craneRot: Float, mastH: Float, boomLen: Float) {
             val cCos = cos(craneRot); val cSin = sin(craneRot)
             val baseX = qwx(ux, vz); val baseZ = qwz(ux, vz)
-            // Heavy ashlar stone counterweight crib
             mesh.addRotBox(MatId.STONE_LIGHT, baseX, yBase - 4.2f, baseZ, 5.4f, 4.7f, 5.4f, craneRot, 0.84f, 0.83f, 0.79f)
-            // Vertical timber king-post mast + iron winch drum
             mesh.addRotBox(MatId.TIMBER_DARK, baseX, yBase + 0.4f, baseZ, 0.82f, mastH, 0.82f, craneRot, 0.84f, 0.75f, 0.63f)
-            mesh.addHorizontalCylinder(MatId.TIMBER_BARN, baseX - cCos * 1.4f, yBase + 2.2f, baseZ - cSin * 1.4f, 0.55f, 1.8f, craneRot + 1.57f, 8, 0.78f, 0.68f, 0.54f)
-            // Two heavy stiff-leg diagonal stays anchored to timber-stone footings
+            if (!isRegional) {
+                mesh.addHorizontalCylinder(MatId.TIMBER_BARN, baseX - cCos * 1.4f, yBase + 2.2f, baseZ - cSin * 1.4f, 0.55f, 1.8f, craneRot + 1.57f, 8, 0.78f, 0.68f, 0.54f)
+            }
             val stay1X = baseX - 8.2f * cCos - 6.0f * cSin; val stay1Z = baseZ - 8.2f * cSin + 6.0f * cCos
             val stay2X = baseX - 8.2f * cCos + 6.0f * cSin; val stay2Z = baseZ - 8.2f * cSin - 6.0f * cCos
             mesh.addBeam(MatId.TIMBER_DARK, baseX, yBase + mastH - 0.5f, baseZ, stay1X, min(yBase, terrainY(stay1X, stay1Z)) - 0.5f, stay1Z, 0.46f, 0.80f, 0.72f, 0.62f)
             mesh.addBeam(MatId.TIMBER_DARK, baseX, yBase + mastH - 0.5f, baseZ, stay2X, min(yBase, terrainY(stay2X, stay2Z)) - 0.5f, stay2Z, 0.46f, 0.80f, 0.72f, 0.62f)
-            // Pivoting angled jib boom + iron pulley + taut hoist cables + suspended freshly split granite monolith
             val tipX = baseX + boomLen * cCos; val tipZ = baseZ + boomLen * cSin; val tipY = yBase + mastH * 0.90f
             mesh.addBeam(MatId.TIMBER_DARK, baseX, yBase + 2.0f, baseZ, tipX, tipY, tipZ, 0.52f, 0.86f, 0.78f, 0.66f)
             mesh.addBeam(MatId.TIMBER_BARN, baseX, yBase + mastH, baseZ, tipX, tipY, tipZ, 0.16f, 0.62f, 0.54f, 0.42f)
             mesh.addBeam(MatId.TIMBER_BARN, tipX, tipY, tipZ, tipX, yBase + 5.2f, tipZ, 0.14f, 0.58f, 0.50f, 0.40f)
-            // Iron sling chains & dangling freshly cut granite ashlar block
             mesh.addRotBox(MatId.STONE_LIGHT, tipX, yBase + 3.0f, tipZ, 2.55f, 2.15f, 2.25f, craneRot + 0.25f, 0.92f, 0.91f, 0.86f)
             shadows.addShadow(baseX, baseZ, 6.2f, 1.42f)
         }
-        // Main lower quarry yard derrick crane
         val cr1Y = terrainY(qwx(-5f, 7f), qwz(-5f, 7f))
         addDerrickCrane(-5f, 7f, cr1Y, qRot - 0.35f, 12.6f, 11.8f)
-        // Upper stepped bench jib crane perched right on top of Tier 1!
-        addDerrickCrane(15.5f, -12f, yardRefY + qTier1H, qRot + 2.65f, 9.8f, 9.2f)
+        if (!isRegional) {
+            addDerrickCrane(15.5f, -12f, yardRefY + qTier1H, qRot + 2.65f, 9.8f, 9.2f)
+        }
 
         // -------------------------------------------------------------------------
         // 6F. QUARRY STONE-HAULING NARROW-GAUGE TRACK & LOADED FLATBED STONE TROLLEY
@@ -2494,29 +2603,31 @@ object WorldTerrainZonesBuilder {
         val trackStartU = 8.5f
         val trackEndU = -26.0f
         val trackV = -2.5f
-        val sleepers = 24
+        val sleepers = if (isRegional) 6 else 24
         for (s in 0..sleepers) {
             val uPos = trackStartU + (trackEndU - trackStartU) * (s.toFloat() / sleepers)
             val tx = qwx(uPos, trackV); val tz = qwz(uPos, trackV)
             val ty = terrainY(tx, tz)
             mesh.addRotBox(MatId.TIMBER_DARK, tx, ty - 0.04f, tz, 0.34f, 0.18f, 2.75f, qRot, 0.70f, 0.62f, 0.52f)
         }
+        val qRailSegs = if (isRegional) 2 else 7
         for (railV in floatArrayOf(-0.92f, 0.92f)) {
-            for (seg in 0 until 7) {
-                val uA = trackStartU + (trackEndU - trackStartU) * (seg / 7f)
-                val uB = trackStartU + (trackEndU - trackStartU) * ((seg + 1) / 7f)
+            for (seg in 0 until qRailSegs) {
+                val uA = trackStartU + (trackEndU - trackStartU) * (seg.toFloat() / qRailSegs)
+                val uB = trackStartU + (trackEndU - trackStartU) * ((seg + 1).toFloat() / qRailSegs)
                 val xA = qwx(uA, trackV + railV); val zA = qwz(uA, trackV + railV); val yA = terrainY(xA, zA) + 0.18f
                 val xB = qwx(uB, trackV + railV); val zB = qwz(uB, trackV + railV); val yB = terrainY(xB, zB) + 0.18f
                 mesh.addBeam(MatId.STONE_LIGHT, xA, yA, zA, xB, yB, zB, 0.14f, 0.46f, 0.47f, 0.50f)
             }
         }
-        // Heavy timber flatbed stone trolley carrying a freshly split granite monolith on the rails!
         val trX = qwx(-8.5f, trackV); val trZ = qwz(-8.5f, trackV)
         val trY = terrainY(trX, trZ) + 0.24f
         mesh.addRotBox(MatId.TIMBER_DARK, trX, trY + 0.48f, trZ, 3.8f, 0.34f, 2.35f, qRot, 0.76f, 0.66f, 0.54f)
-        for (du in floatArrayOf(-1.25f, 1.25f)) {
-            for (dv in floatArrayOf(-0.95f, 0.95f)) {
-                mesh.addHorizontalCylinder(MatId.STONE_LIGHT, qwx(-8.5f + du, trackV + dv), trY + 0.36f, qwz(-8.5f + du, trackV + dv), 0.36f, 0.18f, qRot + 1.57f, 8, 0.30f, 0.30f, 0.32f)
+        if (!isRegional) {
+            for (du in floatArrayOf(-1.25f, 1.25f)) {
+                for (dv in floatArrayOf(-0.95f, 0.95f)) {
+                    mesh.addHorizontalCylinder(MatId.STONE_LIGHT, qwx(-8.5f + du, trackV + dv), trY + 0.36f, qwz(-8.5f + du, trackV + dv), 0.36f, 0.18f, qRot + 1.57f, 8, 0.30f, 0.30f, 0.32f)
+                }
             }
         }
         mesh.addRotBox(MatId.STONE_LIGHT, trX, trY + 0.82f, trZ, 3.1f, 2.05f, 1.95f, qRot + 0.03f, 0.90f, 0.89f, 0.84f)
@@ -2532,22 +2643,29 @@ object WorldTerrainZonesBuilder {
             floatArrayOf(0f, 24f, qRot - 0.12f),
             floatArrayOf(-26f, 4f, qRot + 0.08f)
         )
-        for (st in stacks) {
+        val stackLimit = if (isRegional) 2 else stacks.size
+        for (si in 0 until stackLimit) {
+            val st = stacks[si]
             val sx = qwx(st[0], st[1]); val sz = qwz(st[0], st[1]); val sRot = st[2]
             val sy = terrainY(sx, sz)
             val cs = cos(sRot); val sn = sin(sRot)
             mesh.addRotBox(MatId.TIMBER_DARK, sx, sy - 2.4f, sz, 6.4f, 2.56f, 4.4f, sRot, 0.72f, 0.64f, 0.54f)
-            for (ix in floatArrayOf(-1.48f, 1.48f)) {
-                for (iz in floatArrayOf(-1.08f, 1.08f)) {
-                    val bx = sx + ix * cs - iz * sn
-                    val bz = sz + ix * sn + iz * cs
-                    mesh.addRotBox(MatId.STONE_LIGHT, bx, sy + 0.16f, bz, 2.65f, 1.78f, 1.88f, sRot, 0.89f, 0.88f, 0.83f)
+            if (!isRegional) {
+                for (ix in floatArrayOf(-1.48f, 1.48f)) {
+                    for (iz in floatArrayOf(-1.08f, 1.08f)) {
+                        val bx = sx + ix * cs - iz * sn
+                        val bz = sz + ix * sn + iz * cs
+                        mesh.addRotBox(MatId.STONE_LIGHT, bx, sy + 0.16f, bz, 2.65f, 1.78f, 1.88f, sRot, 0.89f, 0.88f, 0.83f)
+                    }
                 }
-            }
-            for (ix in floatArrayOf(-1.22f, 1.22f)) {
-                val bx = sx + ix * cs
-                val bz = sz + ix * sn
-                mesh.addRotBox(MatId.STONE_LIGHT, bx, sy + 1.94f, bz, 2.30f, 1.56f, 1.78f, sRot + 0.04f, 0.94f, 0.93f, 0.88f)
+                for (ix in floatArrayOf(-1.22f, 1.22f)) {
+                    val bx = sx + ix * cs
+                    val bz = sz + ix * sn
+                    mesh.addRotBox(MatId.STONE_LIGHT, bx, sy + 1.94f, bz, 2.30f, 1.56f, 1.78f, sRot + 0.04f, 0.94f, 0.93f, 0.88f)
+                }
+            } else {
+                mesh.addRotBox(MatId.STONE_LIGHT, sx, sy + 0.16f, sz, 5.6f, 1.78f, 3.8f, sRot, 0.89f, 0.88f, 0.83f)
+                mesh.addRotBox(MatId.STONE_LIGHT, sx, sy + 1.94f, sz, 4.2f, 1.56f, 2.2f, sRot + 0.04f, 0.94f, 0.93f, 0.88f)
             }
             shadows.addShadow(sx, sz, 4.2f, 1.28f)
         }
@@ -2564,16 +2682,17 @@ object WorldTerrainZonesBuilder {
         // -------------------------------------------------------------------------
         // 6H. HARDY ALPINE PINES & SHRUBS CLINGING TO UPPER GRANITE LEDGES & FLANKS
         // -------------------------------------------------------------------------
-        for (i in 0 until 24) {
+        val quarryPineCount = if (isRegional) 5 else 24
+        for (i in 0 until quarryPineCount) {
             val side = if (i % 2 == 0) 1f else -1f
-            val isCrest = i < 10
+            val isCrest = i < (quarryPineCount * 5) / 12
             val uTree = if (isCrest) 42f + rng.nextFloat() * 28f else 8f + rng.nextFloat() * 48f
             val vTree = if (isCrest) (rng.nextFloat() * 2f - 1f) * 48f else side * (40f + rng.nextFloat() * 24f)
             val px = qwx(uTree, vTree); val pz = qwz(uTree, vTree)
             val py = terrainY(px, pz)
-            val sc = 0.90f + rng.nextFloat() * 0.85f
+            val sc = (0.90f + rng.nextFloat() * 0.85f) * if (isRegional) 1.35f else 1.0f
             val pal = CONIFER_PAL[rng.nextInt(CONIFER_PAL.size)]
-            forest.addConiferTree(px, py - 0.3f, pz, sc, rng.nextFloat() * TWO_PI, seed++, pal[0], pal[1], pal[2], detailed = true)
+            forest.addConiferTree(px, py - 0.3f, pz, sc, rng.nextFloat() * TWO_PI, seed++, pal[0], pal[1], pal[2], detailed = !isRegional)
             shadows.addShadow(px, pz, 1.65f * sc, 1.48f)
         }
     }
@@ -2594,7 +2713,8 @@ object WorldTerrainZonesBuilder {
         var seed = river.baseSeed
 
         // Natural dry-land riverbank reeds, smooth boulders & framing streamside trees strictly outside the river
-        val bankSamples = 64
+        val isOuterRiver = abs(river.pointXAt(0.5f)) > 6600f || abs(river.pointZAt(0.5f)) > 5400f
+        val bankSamples = if (isOuterRiver) 24 else 44
         for (i in 3 until bankSamples - 2) {
             val t = i.toFloat() / bankSamples
             val rcx = river.pointXAt(t)
@@ -2618,11 +2738,11 @@ object WorldTerrainZonesBuilder {
                 if (localWy < 95f && py in (localWy + 0.35f)..(localWy + 3.2f)) {
                     mesh.addGrassOrReedTuft(px, py, pz, 1.65f + rng.nextFloat() * 0.80f, 1.60f + rng.nextFloat() * 1.05f, rng.nextFloat() * TWO_PI, 0.76f, 0.92f, 0.62f)
                 }
-                if (rng.nextFloat() < 0.30f && py > localWy + 0.55f) {
+                if (rng.nextFloat() < 0.24f && py > localWy + 0.55f) {
                     val bs = (0.85f + 0.40f * (localW / river.baseHalfWidth).coerceIn(0.2f, 1.1f)) * (1.10f + rng.nextFloat() * 1.45f)
-                    mesh.addSculptedCrag(px + nx * side * 3.0f, py - 0.45f, pz + nz * side * 3.0f, bs * 1.32f, bs * 0.68f, bs * 1.04f, rng.nextFloat() * TWO_PI, seed++, 0.54f, 0.56f, 0.52f)
+                    mesh.addSculptedCrag(px + nx * side * 3.0f, py - 0.45f, pz + nz * side * 3.0f, bs * 1.32f, bs * 0.68f, bs * 1.04f, rng.nextFloat() * TWO_PI, seed++, 0.54f, 0.56f, 0.52f, sides = 4)
                 }
-                if (rng.nextFloat() < 0.44f) {
+                if (rng.nextFloat() < 0.40f) {
                     val treeDist = max(localW * 1.52f, localW + 68f) + rng.nextFloat() * 32f
                     val tx = rcx + nx * side * treeDist + (rng.nextFloat() - 0.5f) * 18f
                     val tz = rcz + nz * side * treeDist + (rng.nextFloat() - 0.5f) * 18f
@@ -2631,8 +2751,8 @@ object WorldTerrainZonesBuilder {
                     if (WorldGeography.isNearAnyExpandedRiver(tx, tz, extraMargin = 28f)) continue
                     val ty = terrainY(tx, tz)
                     if (ty > localWy + 1.15f && ty < 140f) {
-                        val sc = 1.32f + rng.nextFloat() * 0.92f
-                        val isHero = (i % 5 == 0)
+                        val sc = 1.45f + rng.nextFloat() * 0.98f
+                        val isHero = false
                         val rot = rng.nextFloat() * TWO_PI
                         when (forestBiomeStyleFor(tx, tz)) {
                             ForestBiomeStyle.NORDIC -> {
@@ -2718,38 +2838,46 @@ object WorldTerrainZonesBuilder {
         fun jwx(u: Float, v: Float) = pierStartX + u * pCos - v * pSin
         fun jwz(u: Float, v: Float) = pierStartZ + u * pSin + v * pCos
 
+        val isOuterLake = abs(lake.x) > 6600f || abs(lake.z) > 5400f
         val deckY = max(wy + 1.05f, terrainY(pierStartX, pierStartZ) + 0.30f)
         val pierLen = 30f
         val pierW = 5.0f
 
-        for (i in 0..7) {
-            val along = i * (pierLen / 7f)
+        val pilingSteps = if (isOuterLake) 4 else 7
+        for (i in 0..pilingSteps) {
+            val along = i * (pierLen / pilingSteps.toFloat())
             for (side in floatArrayOf(-pierW * 0.44f, pierW * 0.44f)) {
                 val px = jwx(along, side); val pz = jwz(along, side)
                 val bedY = min(terrainY(px, pz) - 1.0f, wy - 4.5f)
-                mesh.addCylinder(MatId.TIMBER_DARK, px, bedY, pz, 0.30f, 0.25f, (deckY + 1.0f) - bedY, 7, 0.74f, 0.66f, 0.56f)
+                mesh.addCylinder(MatId.TIMBER_DARK, px, bedY, pz, 0.30f, 0.25f, (deckY + 1.0f) - bedY, if (isOuterLake) 5 else 7, 0.74f, 0.66f, 0.56f)
             }
         }
-        for (side in floatArrayOf(-pierW * 0.36f, 0f, pierW * 0.36f)) {
-            mesh.addBeam(MatId.TIMBER_DARK, jwx(0f, side), deckY - 0.18f, jwz(0f, side), jwx(pierLen, side), deckY - 0.18f, jwz(pierLen, side), 0.30f, 0.76f, 0.68f, 0.58f)
-        }
-        val numPlanks = 36
-        for (p in 0 until numPlanks) {
-            val along = (p + 0.5f) * (pierLen / numPlanks)
-            val tint = 0.86f + (p % 3) * 0.05f
-            mesh.addRotBox(MatId.TIMBER_BARN, jwx(along, 0f), deckY, jwz(along, 0f), (pierLen / numPlanks) * 0.86f, 0.18f, pierW, pierRot, tint, tint * 0.94f, tint * 0.84f)
+        if (isOuterLake) {
+            mesh.addRotBox(MatId.TIMBER_BARN, jwx(pierLen * 0.5f, 0f), deckY, jwz(pierLen * 0.5f, 0f), pierLen, 0.22f, pierW, pierRot, 0.90f, 0.84f, 0.74f)
+        } else {
+            for (side in floatArrayOf(-pierW * 0.36f, 0f, pierW * 0.36f)) {
+                mesh.addBeam(MatId.TIMBER_DARK, jwx(0f, side), deckY - 0.18f, jwz(0f, side), jwx(pierLen, side), deckY - 0.18f, jwz(pierLen, side), 0.30f, 0.76f, 0.68f, 0.58f)
+            }
+            val numPlanks = 36
+            for (p in 0 until numPlanks) {
+                val along = (p + 0.5f) * (pierLen / numPlanks)
+                val tint = 0.86f + (p % 3) * 0.05f
+                mesh.addRotBox(MatId.TIMBER_BARN, jwx(along, 0f), deckY, jwz(along, 0f), (pierLen / numPlanks) * 0.86f, 0.18f, pierW, pierRot, tint, tint * 0.94f, tint * 0.84f)
+            }
         }
         // T-head end platform + lantern post + cargo crates & barrel
         mesh.addRotBox(MatId.TIMBER_BARN, jwx(pierLen + 1.8f, 0f), deckY, jwz(pierLen + 1.8f, 0f), 4.0f, 0.20f, 10.2f, pierRot, 0.90f, 0.84f, 0.74f)
         for (side in floatArrayOf(-4.5f, 4.5f)) {
             val px = jwx(pierLen + 3.0f, side); val pz = jwz(pierLen + 3.0f, side)
-            mesh.addCylinder(MatId.TIMBER_DARK, px, wy - 5.2f, pz, 0.32f, 0.28f, (deckY + 1.15f) - (wy - 5.2f), 7, 0.72f, 0.64f, 0.54f)
+            mesh.addCylinder(MatId.TIMBER_DARK, px, wy - 5.2f, pz, 0.32f, 0.28f, (deckY + 1.15f) - (wy - 5.2f), if (isOuterLake) 5 else 7, 0.72f, 0.64f, 0.54f)
         }
         val lpX = jwx(pierLen + 2.8f, -4.0f); val lpZ = jwz(pierLen + 2.8f, -4.0f)
-        mesh.addCylinder(MatId.TIMBER_DARK, lpX, deckY, lpZ, 0.15f, 0.13f, 3.8f, 6, 0.72f, 0.66f, 0.58f)
+        mesh.addCylinder(MatId.TIMBER_DARK, lpX, deckY, lpZ, 0.15f, 0.13f, 3.8f, 5, 0.72f, 0.66f, 0.58f)
         mesh.addRotBox(MatId.CANVAS_COLOR, lpX, deckY + 3.6f, lpZ, 0.45f, 0.60f, 0.45f, pierRot, 1.0f, 0.82f, 0.34f)
-        mesh.addRotBox(MatId.TIMBER_BARN, jwx(pierLen + 1.4f, 2.6f), deckY + 0.20f, jwz(pierLen + 1.4f, 2.6f), 1.4f, 1.05f, 1.4f, pierRot + 0.2f, 0.88f, 0.78f, 0.64f)
-        mesh.addCylinder(MatId.TIMBER_DARK, jwx(pierLen - 2.4f, -1.6f), deckY + 0.20f, jwz(pierLen - 2.4f, -1.6f), 0.48f, 0.46f, 1.2f, 8, 0.80f, 0.68f, 0.54f)
+        if (!isOuterLake) {
+            mesh.addRotBox(MatId.TIMBER_BARN, jwx(pierLen + 1.4f, 2.6f), deckY + 0.20f, jwz(pierLen + 1.4f, 2.6f), 1.4f, 1.05f, 1.4f, pierRot + 0.2f, 0.88f, 0.78f, 0.64f)
+            mesh.addCylinder(MatId.TIMBER_DARK, jwx(pierLen - 2.4f, -1.6f), deckY + 0.20f, jwz(pierLen - 2.4f, -1.6f), 0.48f, 0.46f, 1.2f, 8, 0.80f, 0.68f, 0.54f)
+        }
 
         // 2. Lakeside Timber Boathouse seated firmly on deep stone shoreline plinth
         val bhX = jwx(-7.8f, -6.4f); val bhZ = jwz(-7.8f, -6.4f)
@@ -2759,13 +2887,15 @@ object WorldTerrainZonesBuilder {
         mesh.addPitchedRoof(MatId.ROOF_SLATE, MatId.TIMBER_BARN, bhX, bhY + 4.45f, bhZ, 10.0f, 7.5f, 3.2f, pierRot, 0.76f, 0.80f, 0.86f)
         shadows.addShadow(bhX, bhZ, 7.8f, 1.34f)
 
-        // 3. 3 Sculpted Wooden Rowboats floating gracefully at lake.waterY
+        // 3. Sculpted Wooden Rowboats floating gracefully at lake.waterY
         addWoodenRowboat(mesh, jwx(pierLen + 2.6f, 8.6f), wy, jwz(pierLen + 2.6f, 8.6f), pierRot + 0.45f)
-        addWoodenRowboat(mesh, lake.shorePointX(lake.pierAngle + 1.45f, 0.42f), wy, lake.shorePointZ(lake.pierAngle + 1.45f, 0.42f), pierRot - 1.1f)
-        addWoodenRowboat(mesh, lake.shorePointX(lake.pierAngle - 2.15f, 0.52f), wy, lake.shorePointZ(lake.pierAngle - 2.15f, 0.52f), pierRot + 2.0f)
+        if (!isOuterLake) {
+            addWoodenRowboat(mesh, lake.shorePointX(lake.pierAngle + 1.45f, 0.42f), wy, lake.shorePointZ(lake.pierAngle + 1.45f, 0.42f), pierRot - 1.1f)
+            addWoodenRowboat(mesh, lake.shorePointX(lake.pierAngle - 2.15f, 0.52f), wy, lake.shorePointZ(lake.pierAngle - 2.15f, 0.52f), pierRot + 2.0f)
+        }
 
-        // 4. Lush Lakeside Cattail Reeds, Smooth Shoreline Boulders & Framing Oaks/Conifers
-        val reedCount = 96
+        // 4. Lush Lakeside Cattail Reeds, Smooth Shoreline Boulders & Framing Trees
+        val reedCount = if (isOuterLake) 20 else 54
         for (i in 0 until reedCount) {
             val ang = (i.toFloat() / reedCount) * TWO_PI + (rng.nextFloat() - 0.5f) * 0.06f
             val rimScale = 0.96f + rng.nextFloat() * 0.14f
@@ -2776,12 +2906,12 @@ object WorldTerrainZonesBuilder {
             if (ry in (wy - 0.85f)..(wy + 2.2f)) {
                 val h = 1.65f + rng.nextFloat() * 1.25f
                 mesh.addGrassOrReedTuft(rx, ry, rz, 1.65f + rng.nextFloat() * 0.85f, h, rng.nextFloat() * TWO_PI, 0.76f, 0.92f, 0.62f)
-                if (i % 3 == 0) {
+                if (!isOuterLake && i % 3 == 0) {
                     mesh.addCylinder(MatId.TIMBER_DARK, rx, ry + h * 0.72f, rz, 0.10f, 0.10f, 0.48f, 6, 0.44f, 0.28f, 0.18f)
                 }
             }
         }
-        val boulderCount = 28
+        val boulderCount = if (isOuterLake) 6 else 16
         for (i in 0 until boulderCount) {
             val ang = (i.toFloat() / boulderCount) * TWO_PI + rng.nextFloat() * 0.16f
             val rx = lake.shorePointX(ang, 1.04f + rng.nextFloat() * 0.09f)
@@ -2790,10 +2920,10 @@ object WorldTerrainZonesBuilder {
             val ry = terrainY(rx, rz)
             if (ry > wy - 0.6f) {
                 val bs = 1.45f + rng.nextFloat() * 1.85f
-                mesh.addSculptedCrag(rx, ry - 0.5f, rz, bs * 1.36f, bs * 0.70f, bs * 1.08f, rng.nextFloat() * TWO_PI, seed++, 0.56f, 0.58f, 0.54f)
+                mesh.addSculptedCrag(rx, ry - 0.5f, rz, bs * 1.36f, bs * 0.70f, bs * 1.08f, rng.nextFloat() * TWO_PI, seed++, 0.56f, 0.58f, 0.54f, sides = 4)
             }
         }
-        val treeCount = 34
+        val treeCount = if (isOuterLake) 12 else 20
         for (i in 0 until treeCount) {
             val ang = (i.toFloat() / treeCount) * TWO_PI + rng.nextFloat() * 0.14f
             val tx = lake.shorePointX(ang, 1.15f + rng.nextFloat() * 0.18f)
@@ -2801,8 +2931,8 @@ object WorldTerrainZonesBuilder {
             if (hypot(tx - pierStartX, tz - pierStartZ) < 28f || hypot(tx - bhX, tz - bhZ) < 22f) continue
             val ty = terrainY(tx, tz)
             if (ty < wy + 0.8f || ty > 145f) continue
-            val sc = 1.35f + rng.nextFloat() * 0.95f
-            val isHero = (i % 4 == 0)
+            val sc = 1.45f + rng.nextFloat() * 1.00f
+            val isHero = false
             val rot = rng.nextFloat() * TWO_PI
             when (forestBiomeStyleFor(tx, tz)) {
                 ForestBiomeStyle.NORDIC -> {
@@ -2855,7 +2985,10 @@ object WorldTerrainZonesBuilder {
     // 2. 4 Grand Winding Cardinal Rivers flowing from Central Mountain into the Ocean
     // 3. 6 Scenic Expanded Emerald Lakes across Aurelia!
     // =========================================================================
-    private fun buildInlandFreshwaterMesh(): FloatArray {
+    private fun buildInlandFreshwaterMesh(
+        includeAurelia: Boolean = true,
+        includeOuter: Boolean = true
+    ): FloatArray {
         val minX = WorldGeography.LAKE_X - WorldGeography.LAKE_RX * 1.32f
         val maxX = WorldGeography.LAKE_X + WorldGeography.LAKE_RX * 1.32f
         val minZ = WorldGeography.LAKE_Z - WorldGeography.LAKE_RZ * 1.32f
@@ -2864,7 +2997,7 @@ object WorldTerrainZonesBuilder {
         val cols = ((maxX - minX) / step).toInt()
         val rows = ((maxZ - minZ) / step).toInt()
 
-        var out = FloatArray(32768 * 5)
+        var out = FloatArray(16384 * 5)
         var pos = 0
         fun ensure(add: Int) {
             if (pos + add > out.size) {
@@ -2888,42 +3021,47 @@ object WorldTerrainZonesBuilder {
         }
 
         // 1. INNER EMERALD LAKE (standalone meadow lake; inner valley river removed)
-        for (iz in 0 until rows) {
-            val z0 = minZ + iz * step
-            val z1 = z0 + step
-            val zMid = (z0 + z1) * 0.5f
-            for (ix in 0 until cols) {
-                val x0 = minX + ix * step
-                val x1 = x0 + step
-                val xMid = (x0 + x1) * 0.5f
-                if (WorldGeography.emeraldLakeNormDist(xMid, zMid) >= 1.14f) continue
+        if (includeAurelia) {
+            for (iz in 0 until rows) {
+                val z0 = minZ + iz * step
+                val z1 = z0 + step
+                val zMid = (z0 + z1) * 0.5f
+                for (ix in 0 until cols) {
+                    val x0 = minX + ix * step
+                    val x1 = x0 + step
+                    val xMid = (x0 + x1) * 0.5f
+                    if (WorldGeography.emeraldLakeNormDist(xMid, zMid) >= 1.14f) continue
 
-                val v00 = vertexData(x0, z0)
-                val v10 = vertexData(x1, z0)
-                val v01 = vertexData(x0, z1)
-                val v11 = vertexData(x1, z1)
-                if (v00[1] > v00[0] + 0.22f && v10[1] > v10[0] + 0.22f &&
-                    v01[1] > v01[0] + 0.22f && v11[1] > v11[0] + 0.22f
-                ) continue
+                    val v00 = vertexData(x0, z0)
+                    val v10 = vertexData(x1, z0)
+                    val v01 = vertexData(x0, z1)
+                    val v11 = vertexData(x1, z1)
+                    if (v00[1] > v00[0] + 0.22f && v10[1] > v10[0] + 0.22f &&
+                        v01[1] > v01[0] + 0.22f && v11[1] > v11[0] + 0.22f
+                    ) continue
 
-                ensure(30)
-                emitVert(x0, v00[0], z0, v00[2], v00[3])
-                emitVert(x0, v01[0], z1, v01[2], v01[3])
-                emitVert(x1, v11[0], z1, v11[2], v11[3])
-                emitVert(x0, v00[0], z0, v00[2], v00[3])
-                emitVert(x1, v11[0], z1, v11[2], v11[3])
-                emitVert(x1, v10[0], z0, v10[2], v10[3])
+                    ensure(30)
+                    emitVert(x0, v00[0], z0, v00[2], v00[3])
+                    emitVert(x0, v01[0], z1, v01[2], v01[3])
+                    emitVert(x1, v11[0], z1, v11[2], v11[3])
+                    emitVert(x0, v00[0], z0, v00[2], v00[3])
+                    emitVert(x1, v11[0], z1, v11[2], v11[3])
+                    emitVert(x1, v10[0], z0, v10[2], v10[3])
+                }
             }
         }
 
-        // 2. 4 GRAND WINDING CARDINAL RIVERS (Hairline Alpine Brook -> Broad Winding River -> Ocean Estuary)
+        // 2. GRAND WINDING RIVERS (Aurelia 4 + Outer Continents 8)
         fun smooth01(x: Float): Float {
             val t = x.coerceIn(0f, 1f)
             return t * t * (3f - 2f * t)
         }
-        val alongSteps = 340
-        val acrossSteps = 14
         for (river in WorldGeography.expandedRivers) {
+            val isOuterRiver = !isAureliaCoord(river.pointXAt(0.5f), river.pointZAt(0.5f))
+            if (!isOuterRiver && !includeAurelia) continue
+            if (isOuterRiver && !includeOuter) continue
+            val alongSteps = if (isOuterRiver) 120 else 200
+            val acrossSteps = if (isOuterRiver) 6 else 8
             val stride = acrossSteps + 1
             val totalPts = (alongSteps + 1) * stride
             val gridX = FloatArray(totalPts)
@@ -3042,6 +3180,9 @@ object WorldTerrainZonesBuilder {
         // 3. 6 SCENIC EXPANDED EMERALD LAKES (Calm turquoise-emerald freshwater basins, v = 0.0f)
         val lakeStep = 14f
         for (lake in WorldGeography.expandedLakes) {
+            val isOuterLake = !isAureliaCoord(lake.x, lake.z)
+            if (!isOuterLake && !includeAurelia) continue
+            if (isOuterLake && !includeOuter) continue
             val wy = lake.waterY
             val pad = max(lake.rx, lake.rz) * 1.32f
             val lMinX = lake.x - pad

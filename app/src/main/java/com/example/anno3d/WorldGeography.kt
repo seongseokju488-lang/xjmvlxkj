@@ -442,12 +442,89 @@ object WorldGeography {
     const val PIG_FARM_HALF_W = 18.5f
     const val PIG_FARM_HALF_D = 15.5f
 
-    // Anno 1800 Old World Poultry Farm ("아노 양계장") — sited immediately outside the locked village's
+    // Anno 1800 Poultry Farm ("아노 양계장") — sited immediately outside the locked village's
     // north-west meadow border, west of the North Avenue (strictly outside z = -62).
     const val POULTRY_FARM_X = -38f
     const val POULTRY_FARM_Z = -84f
     const val POULTRY_FARM_HALF_W = 17.5f
     const val POULTRY_FARM_HALF_D = 14.5f
+
+    // Anno 1800 Royal Garrison Barracks ("아노 보병 병영") — sited immediately outside the locked village's
+    // northeast border directly north of the East Highway (strictly outside x = +72).
+    const val BARRACKS_X = 98f
+    const val BARRACKS_Z = -34f
+    const val BARRACKS_HALF_W = 20.5f
+    const val BARRACKS_HALF_D = 17.5f
+
+    // Anno 1800 Archery Training Barracks ("아노 궁수 훈련소") — sited immediately outside the locked village's
+    // southwest border directly south of the West Highway (strictly outside x = -72).
+    const val ARCHERY_BARRACKS_X = -98f
+    const val ARCHERY_BARRACKS_Z = 44f
+    const val ARCHERY_BARRACKS_HALF_W = 20.5f
+    const val ARCHERY_BARRACKS_HALF_D = 17.5f
+
+    // Anno 1800 Spearman / Pikeman Barracks ("아노 창병 병영") — sited immediately outside the locked village's
+    // northwest border directly north of the West Highway (strictly outside x = -72).
+    const val SPEAR_BARRACKS_X = -98f
+    const val SPEAR_BARRACKS_Z = -34f
+    const val SPEAR_BARRACKS_HALF_W = 20.5f
+    const val SPEAR_BARRACKS_HALF_D = 17.5f
+
+    // Anno 1800 Cavalry Training Grounds & Stables ("아노 기병 훈련소") — sited in the NE Military Quarter
+    // directly north of the Sword Infantry Barracks (strictly outside x = +72, z = -62).
+    const val CAVALRY_BARRACKS_X = 98f
+    const val CAVALRY_BARRACKS_Z = -82f
+    const val CAVALRY_BARRACKS_HALF_W = 22.5f
+    const val CAVALRY_BARRACKS_HALF_D = 18.5f
+
+    // Anno 1800 Horse Stables & Pasture ("아노 마구간") — sited in the sunny southeast meadow
+    // east of the South Avenue and south of the locked village & Cattle Ranch (strictly outside z = +62).
+    const val HORSE_STABLE_X = 66f
+    const val HORSE_STABLE_Z = 86f
+    const val HORSE_STABLE_HALF_W = 21.0f
+    const val HORSE_STABLE_HALF_D = 17.0f
+
+    // Anno 1800 Master Siege Workshop ("아노 공성제작소") — sited in the NW Military Industrial Quarter
+    // directly north of the Spearman Barracks, symmetric with the Cavalry Training Grounds (strictly outside ±72 x ±62).
+    const val SIEGE_WORKSHOP_X = -98f
+    const val SIEGE_WORKSHOP_Z = -82f
+    const val SIEGE_WORKSHOP_HALF_W = 22.5f
+    const val SIEGE_WORKSHOP_HALF_D = 18.5f
+
+    // Anno 1800 Grand Troop Rally Point ("아노 병력 집결지") — sited in the SW Military Staging Meadow
+    // directly south of the Archery Barracks along the Western Military Corridor (strictly outside ±72 x ±62).
+    const val RALLY_POINT_X = -98f
+    const val RALLY_POINT_Z = 94f
+    const val RALLY_POINT_HALF_W = 25.5f
+    const val RALLY_POINT_HALF_D = 20.5f
+
+    // Anno 1800 Grand Old World Marketplace ("아노 대시장") — sited in the sunny SE Commercial Quarter
+    // south of the Cattle Ranch and east of the Horse Stables (strictly outside ±72 x ±62).
+    const val MARKETPLACE_X = 120f
+    const val MARKETPLACE_Z = 90f
+    const val MARKETPLACE_HALF_W = 22.0f
+    const val MARKETPLACE_HALF_D = 18.0f
+
+    // Anno 1800 Industrial Blast-Furnace Smelter & Iron Foundry ("아노 제련소") — sited in the NW Industrial Bench
+    // west of the Spearman Barracks & south-west of the Siege Workshop (strictly outside ±72 x ±62).
+    const val SMELTER_X = -152f
+    const val SMELTER_Z = -48f
+    const val SMELTER_HALF_W = 22.0f
+    const val SMELTER_HALF_D = 18.0f
+
+    // Anno 1800 Sunlit Fruit Orchard & Cider Press Estate ("아노 과수원") — sited in the sunny SW-South meadow
+    // south of the Pig Farm & west of the South Suburb (strictly outside ±72 x ±62).
+    const val ORCHARD_X = -32f
+    const val ORCHARD_Z = 132f
+    const val ORCHARD_HALF_W = 23.0f
+    const val ORCHARD_HALF_D = 18.5f
+
+    // Anno 1800 Water-Powered Timber Sawmill & Lumberyard ("아노 제재소") — sited in the NW Timber Valley
+    // north of the Smelter & west of the Siege Workshop along the Deep Forest corridor (strictly outside ±72 x ±62).
+    const val SAWMILL_X = -152f
+    const val SAWMILL_Z = -102f
+    const val SAWMILL_HALF_W = 22.5f
+    const val SAWMILL_HALF_D = 18.0f
 
     /** Deterministic sinuous center-Z of the winding Aurelia Valley River flowing smoothly into Emerald Lake. */
     fun valleyRiverCenterZ(x: Float): Float {
@@ -524,6 +601,50 @@ object WorldGeography {
         // Anno 1800 Poultry Farm compound footprint (strictly outside locked z = -62 village edge)
         if (x in (POULTRY_FARM_X - POULTRY_FARM_HALF_W)..(POULTRY_FARM_X + POULTRY_FARM_HALF_W) &&
             z in (POULTRY_FARM_Z - POULTRY_FARM_HALF_D)..(POULTRY_FARM_Z + POULTRY_FARM_HALF_D)
+        ) return true
+        // Anno 1800 Royal Garrison Barracks compound footprint (strictly outside locked x = +72 village edge)
+        if (x in (BARRACKS_X - BARRACKS_HALF_W)..(BARRACKS_X + BARRACKS_HALF_W) &&
+            z in (BARRACKS_Z - BARRACKS_HALF_D)..(BARRACKS_Z + BARRACKS_HALF_D)
+        ) return true
+        // Anno 1800 Archery Training Barracks compound footprint (strictly outside locked x = -72 village edge)
+        if (x in (ARCHERY_BARRACKS_X - ARCHERY_BARRACKS_HALF_W)..(ARCHERY_BARRACKS_X + ARCHERY_BARRACKS_HALF_W) &&
+            z in (ARCHERY_BARRACKS_Z - ARCHERY_BARRACKS_HALF_D)..(ARCHERY_BARRACKS_Z + ARCHERY_BARRACKS_HALF_D)
+        ) return true
+        // Anno 1800 Spearman Barracks compound footprint (strictly outside locked x = -72 village edge)
+        if (x in (SPEAR_BARRACKS_X - SPEAR_BARRACKS_HALF_W)..(SPEAR_BARRACKS_X + SPEAR_BARRACKS_HALF_W) &&
+            z in (SPEAR_BARRACKS_Z - SPEAR_BARRACKS_HALF_D)..(SPEAR_BARRACKS_Z + SPEAR_BARRACKS_HALF_D)
+        ) return true
+        // Anno 1800 Cavalry Training Grounds & Stables footprint (strictly outside locked ±72 x ±62 village)
+        if (x in (CAVALRY_BARRACKS_X - CAVALRY_BARRACKS_HALF_W)..(CAVALRY_BARRACKS_X + CAVALRY_BARRACKS_HALF_W) &&
+            z in (CAVALRY_BARRACKS_Z - CAVALRY_BARRACKS_HALF_D)..(CAVALRY_BARRACKS_Z + CAVALRY_BARRACKS_HALF_D)
+        ) return true
+        // Anno 1800 Horse Stables & Pasture footprint (strictly outside locked z = +62 village edge)
+        if (x in (HORSE_STABLE_X - HORSE_STABLE_HALF_W)..(HORSE_STABLE_X + HORSE_STABLE_HALF_W) &&
+            z in (HORSE_STABLE_Z - HORSE_STABLE_HALF_D)..(HORSE_STABLE_Z + HORSE_STABLE_HALF_D)
+        ) return true
+        // Anno 1800 Master Siege Workshop footprint (strictly outside locked ±72 x ±62 village)
+        if (x in (SIEGE_WORKSHOP_X - SIEGE_WORKSHOP_HALF_W)..(SIEGE_WORKSHOP_X + SIEGE_WORKSHOP_HALF_W) &&
+            z in (SIEGE_WORKSHOP_Z - SIEGE_WORKSHOP_HALF_D)..(SIEGE_WORKSHOP_Z + SIEGE_WORKSHOP_HALF_D)
+        ) return true
+        // Anno 1800 Grand Troop Rally Point footprint (strictly outside locked ±72 x ±62 village)
+        if (x in (RALLY_POINT_X - RALLY_POINT_HALF_W)..(RALLY_POINT_X + RALLY_POINT_HALF_W) &&
+            z in (RALLY_POINT_Z - RALLY_POINT_HALF_D)..(RALLY_POINT_Z + RALLY_POINT_HALF_D)
+        ) return true
+        // Anno 1800 Grand Marketplace footprint (strictly outside locked ±72 x ±62 village)
+        if (x in (MARKETPLACE_X - MARKETPLACE_HALF_W)..(MARKETPLACE_X + MARKETPLACE_HALF_W) &&
+            z in (MARKETPLACE_Z - MARKETPLACE_HALF_D)..(MARKETPLACE_Z + MARKETPLACE_HALF_D)
+        ) return true
+        // Anno 1800 Industrial Smelter & Iron Foundry footprint (strictly outside locked ±72 x ±62 village)
+        if (x in (SMELTER_X - SMELTER_HALF_W)..(SMELTER_X + SMELTER_HALF_W) &&
+            z in (SMELTER_Z - SMELTER_HALF_D)..(SMELTER_Z + SMELTER_HALF_D)
+        ) return true
+        // Anno 1800 Sunlit Fruit Orchard footprint (strictly outside locked ±72 x ±62 village)
+        if (x in (ORCHARD_X - ORCHARD_HALF_W)..(ORCHARD_X + ORCHARD_HALF_W) &&
+            z in (ORCHARD_Z - ORCHARD_HALF_D)..(ORCHARD_Z + ORCHARD_HALF_D)
+        ) return true
+        // Anno 1800 Water-Powered Timber Sawmill footprint (strictly outside locked ±72 x ±62 village)
+        if (x in (SAWMILL_X - SAWMILL_HALF_W)..(SAWMILL_X + SAWMILL_HALF_W) &&
+            z in (SAWMILL_Z - SAWMILL_HALF_D)..(SAWMILL_Z + SAWMILL_HALF_D)
         ) return true
         // Expanded Aurelia Mainland Terrain Zones (O(1) spatial grid lookup + squared distance, zero sqrt/hypot)
         if (abs(x) < 5600f && abs(z) < 4400f) {
@@ -1526,6 +1647,17 @@ object WorldGeography {
         WorldLandmarkPoint("cattle_ranch", "아노 소 목장", "얼룩 젖소 · 황소 목초지 · 외양간 · 풍차 급수대", CATTLE_RANCH_X, CATTLE_RANCH_Z, 56f, 0xFF9C7648),
         WorldLandmarkPoint("pig_farm", "아노 돼지 농장", "진흙 목장 · 초정밀 분홍·얼룩 돼지 · 진흙 웅덩이 · 테라코타 돈사", PIG_FARM_X, PIG_FARM_Z, 52f, 0xFFD98B84),
         WorldLandmarkPoint("poultry_farm", "아노 양계장", "방목 닭장 · 수탉·암탉·병아리 무리 · 모이통 · 달걀 선별 오두막", POULTRY_FARM_X, POULTRY_FARM_Z, 48f, 0xFFE6B552),
+        WorldLandmarkPoint("horse_stable", "아노 마구간", "6칸 개방형 목조 마구간 · 건초 도르래 · 편자 대장간 · 마차고 · 급수대 · 방목 말과 망아지", HORSE_STABLE_X, HORSE_STABLE_Z, 54f, 0xFFA66B3C),
+        WorldLandmarkPoint("barracks", "아노 보병 병영", "검병 전용 병영 · 2층 병영 본관 · 연병장 · 목인 검술 훈련 · 검 무기고 · 검병대", BARRACKS_X, BARRACKS_Z + 1f, 54f, 0xFFC43B3B),
+        WorldLandmarkPoint("archery_barracks", "아노 궁수 훈련소", "궁수 전용 훈련소 · 장궁 사격장 · 8개 과녁 · 화살 비행 사격 훈련 · 궁수대", ARCHERY_BARRACKS_X, ARCHERY_BARRACKS_Z + 1f, 54f, 0xFF2B8A4E),
+        WorldLandmarkPoint("spear_barracks", "아노 창병 병영", "창병 전용 병영 · 2층 창병 본관 · 장창 찌르기 훈련장 · 창 무기고 · 창병대", SPEAR_BARRACKS_X, SPEAR_BARRACKS_Z + 1f, 54f, 0xFF2E5DB8),
+        WorldLandmarkPoint("cavalry_barracks", "아노 기병 훈련소", "기병 전용 훈련소 · 2층 왕립 마구간 · 타원 마장 질주 · 장애물 도약 · 기마 창병대", CAVALRY_BARRACKS_X, CAVALRY_BARRACKS_Z + 1f, 58f, 0xFF8C243B),
+        WorldLandmarkPoint("siege_workshop", "아노 공성제작소", "대형 공성 병기 제작관 · 실시간 발사 투석기 · 공성추 · 공성탑 · 발리스타 · 대장간 · 공병대", SIEGE_WORKSHOP_X, SIEGE_WORKSHOP_Z + 1f, 58f, 0xFFD07A28),
+        WorldLandmarkPoint("rally_point", "아노 병력 집결지", "4개 병과 집결 구역 · 사령관 천막 · 중앙 나침반 광장 · 황실 대군기 · 군수 보급 마차 · 집결 개선문", RALLY_POINT_X, RALLY_POINT_Z + 1f, 62f, 0xFFC89B3C),
+        WorldLandmarkPoint("marketplace", "아노 대시장", "2층 아케이드 대시장 본관 · 8각 중앙 분수대 · 10개 테마 노점(과일·빵·치즈·비단·꽃·향신료) · 상인과 시민", MARKETPLACE_X, MARKETPLACE_Z + 1f, 56f, 0xFFE29638),
+        WorldLandmarkPoint("smelter", "아노 제련소", "쌍둥이 대형 용광로·굴뚝 · 쇳물 주조장 · 광석 레일·광차 · 강철 주괴 야적장 · 제련공 작업", SMELTER_X, SMELTER_Z + 1f, 58f, 0xFFD95B26),
+        WorldLandmarkPoint("orchard", "아노 과수원", "24그루 사과·배·복숭아 과수 숲 · 2층 사과주 양조·선별관 · 수확 사다리·과일 마차 · 양봉장 · 농부", ORCHARD_X, ORCHARD_Z + 1f, 56f, 0xFF66A832),
+        WorldLandmarkPoint("sawmill", "아노 제재소", "실시간 회전 물레방아 수로 · 개방형 제재소 본관 · 목재 기중기 · 통나무·각재 건조장 · 벌목·제재공", SAWMILL_X, SAWMILL_Z + 1f, 56f, 0xFFA8763E),
         WorldLandmarkPoint("forest", "깊은 숲", "참나무·전나무 원시림 · 나무꾼 오두막", FOREST_X, FOREST_Z, 128f, 0xFF4B8E4B),
         WorldLandmarkPoint("iron_mine", "철광산", "적철광 갱도 · 광차 레일 · 제련소", IRON_MINE_X, IRON_MINE_Z, 126f, 0xFFB85D3B),
         WorldLandmarkPoint("meadow", "야생화 초원", "바람에 흔들리는 들꽃 언덕 · 목장 울타리", MEADOW_X, MEADOW_Z, 124f, 0xFF8CC850),
@@ -2985,6 +3117,39 @@ object WorldGeography {
         }
         if (distance < 420f && abs(x - POULTRY_FARM_X) < POULTRY_FARM_HALF_W + 22f && abs(z - POULTRY_FARM_Z) < POULTRY_FARM_HALF_D + 22f) {
             return "아노 양계장" to "방목 닭장 · 수탉·암탉·병아리 무리 · 모이통 · 달걀 선별 오두막"
+        }
+        if (distance < 420f && abs(x - BARRACKS_X) < BARRACKS_HALF_W + 22f && abs(z - BARRACKS_Z) < BARRACKS_HALF_D + 22f) {
+            return "아노 보병 병영" to "검병 전용 병영 · 2층 병영 본관 · 연병장 · 목인 검술 훈련 · 검 무기고 · 검병대"
+        }
+        if (distance < 420f && abs(x - ARCHERY_BARRACKS_X) < ARCHERY_BARRACKS_HALF_W + 22f && abs(z - ARCHERY_BARRACKS_Z) < ARCHERY_BARRACKS_HALF_D + 22f) {
+            return "아노 궁수 훈련소" to "궁수 전용 훈련소 · 장궁 사격장 · 과녁 · 실시간 화살 사격 훈련 · 궁수대"
+        }
+        if (distance < 420f && abs(x - SPEAR_BARRACKS_X) < SPEAR_BARRACKS_HALF_W + 22f && abs(z - SPEAR_BARRACKS_Z) < SPEAR_BARRACKS_HALF_D + 22f) {
+            return "아노 창병 병영" to "창병 전용 병영 · 2층 창병 본관 · 장창 찌르기 훈련장 · 창 무기고 · 창병대"
+        }
+        if (distance < 420f && abs(x - CAVALRY_BARRACKS_X) < CAVALRY_BARRACKS_HALF_W + 22f && abs(z - CAVALRY_BARRACKS_Z) < CAVALRY_BARRACKS_HALF_D + 22f) {
+            return "아노 기병 훈련소" to "기병 전용 훈련소 · 2층 왕립 마구간 · 타원 마장 질주 · 장애물 도약 · 기마 창병대"
+        }
+        if (distance < 420f && abs(x - HORSE_STABLE_X) < HORSE_STABLE_HALF_W + 22f && abs(z - HORSE_STABLE_Z) < HORSE_STABLE_HALF_D + 22f) {
+            return "아노 마구간" to "6칸 목조 마구간 · 건초 다락 도르래 · 편자 대장간 · 마차고 · 말 급수대 · 방목 말과 망아지"
+        }
+        if (distance < 420f && abs(x - SIEGE_WORKSHOP_X) < SIEGE_WORKSHOP_HALF_W + 22f && abs(z - SIEGE_WORKSHOP_Z) < SIEGE_WORKSHOP_HALF_D + 22f) {
+            return "아노 공성제작소" to "대형 공성 병기 제작관 · 실시간 발사 투석기 · 공성추 · 공성탑 · 발리스타 · 주물 대장간 · 공병대"
+        }
+        if (distance < 420f && abs(x - RALLY_POINT_X) < RALLY_POINT_HALF_W + 24f && abs(z - RALLY_POINT_Z) < RALLY_POINT_HALF_D + 24f) {
+            return "아노 병력 집결지" to "4개 병과 집결 구역 · 사령관 지휘 천막 · 중앙 나침반 광장 · 황실 대군기 · 군수 보급 마차 · 집결 개선문"
+        }
+        if (distance < 420f && abs(x - MARKETPLACE_X) < MARKETPLACE_HALF_W + 22f && abs(z - MARKETPLACE_Z) < MARKETPLACE_HALF_D + 22f) {
+            return "아노 대시장" to "2층 아케이드 대시장 본관 · 중앙 석조 분수대 · 10개 테마 노점(과일·빵·치즈·비단·꽃·향신료) · 무역 마차 · 상인과 시민"
+        }
+        if (distance < 420f && abs(x - SMELTER_X) < SMELTER_HALF_W + 22f && abs(z - SMELTER_Z) < SMELTER_HALF_D + 22f) {
+            return "아노 제련소" to "쌍둥이 대형 용광로·벽돌 굴뚝 · 쇳물 주조장 · 철광석 광차 레일 · 담금질 수조 · 주괴 야적장 · 제련공"
+        }
+        if (distance < 420f && abs(x - ORCHARD_X) < ORCHARD_HALF_W + 22f && abs(z - ORCHARD_Z) < ORCHARD_HALF_D + 22f) {
+            return "아노 과수원" to "사과·배·복숭아 24그루 과수 숲 · 2층 사과주 양조·선별관 · 양봉장 · 수확 마차 · 과수원 농부"
+        }
+        if (distance < 420f && abs(x - SAWMILL_X) < SAWMILL_HALF_W + 22f && abs(z - SAWMILL_Z) < SAWMILL_HALF_D + 22f) {
+            return "아노 제재소" to "실시간 회전 물레방아 수로 · 제재소 본관 · 목재 기중기 · 통나무 연못 · 각재 야적장 · 제재공"
         }
         if (abs(x) < 160f && abs(z) < 150f && distance < 320f) {
             return "아노 1800 왕관 마을" to "아우렐리아 중앙 온대 평원"

@@ -88,13 +88,13 @@ import com.example.anno3d.AnnoGlView
 import com.example.anno3d.WeatherType
 import com.example.anno3d.WorldGeography
 import com.example.ui.theme.WeightOfTheCrownTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Kick off multi-core map, terrain & PBR texture generation immediately before Compose/EGL init
-        AnnoGlRenderer.prewarm(applicationContext)
         enableEdgeToEdge()
         setContent {
             WeightOfTheCrownTheme {
@@ -136,11 +136,12 @@ private fun AnnoDioramaScreen() {
     val latestAtlasExpanded by rememberUpdatedState(atlasExpanded)
     val atlasImageBitmap = remember(atlasBitmap) { atlasBitmap?.asImageBitmap() }
 
-    // Poll lightweight camera coordinates & world atlas bitmap at ~5Hz, updating Compose state only when needed
+    // Poll lightweight camera coordinates & world atlas bitmap at ~5Hz, keeping geography queries off the main thread
     LaunchedEffect(glViewRef) {
-        var lastX = Float.NaN
-        var lastZ = Float.NaN
-        var lastDist = Float.NaN
+        delay(350L)
+        var lastX = 2.5f
+        var lastZ = 8.5f
+        var lastDist = 102f
         var lastAtlasOpen = false
         while (true) {
             val r = glViewRef?.renderer
@@ -152,7 +153,7 @@ private fun AnnoDioramaScreen() {
                 val nz = r.currentTargetZ
                 val nd = r.currentDistance
                 val atlasOpen = latestAtlasExpanded
-                val moved = lastX.isNaN() ||
+                val moved =
                     kotlin.math.abs(nx - lastX) > 2.5f ||
                     kotlin.math.abs(nz - lastZ) > 2.5f ||
                     kotlin.math.abs(nd - lastDist) > 2.5f
@@ -165,7 +166,9 @@ private fun AnnoDioramaScreen() {
                         camTargetZ = nz
                     }
                     if (moved) {
-                        val (reg, bio) = WorldGeography.describeLocation(nx, nz, nd)
+                        val (reg, bio) = withContext(Dispatchers.Default) {
+                            WorldGeography.describeLocation(nx, nz, nd)
+                        }
                         if (reg != regionTitle) regionTitle = reg
                         if (bio != biomeSubtitle) biomeSubtitle = bio
                     }

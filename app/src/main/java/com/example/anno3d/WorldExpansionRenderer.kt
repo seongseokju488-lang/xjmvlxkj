@@ -66,7 +66,38 @@ class WorldExpansionData(
     val pigUnitMeshes: Array<WorldPigFarmBuilder.PigUnitMesh>,
     val cowUnitMeshes: Array<CowUnitMesh>,
     val windpumpUnitMesh: WorldCattleRanchBuilder.WindpumpUnitMesh,
-    val chickenUnitMeshes: Array<ChickenUnitMesh>
+    val chickenUnitMeshes: Array<ChickenUnitMesh>,
+    val infantryUnitMesh: InfantryUnitMesh,
+    val militaryUnitMeshes: MilitaryUnitMeshes
+)
+
+/**
+ * Stage 0 core world payload: 8 high-res terrain tiers covering all 5 continents, ocean,
+ * atlas/bathymetry maps, PBR textures, and animated animal & military meshes (~60MB peak).
+ */
+class WorldCoreData(
+    val indexedChunks: List<IndexedTerrainChunk>,
+    val oceanChunks: List<FlatMeshChunk>,
+    val bathyBitmap: Bitmap,
+    val atlasBitmap: Bitmap,
+    val pbrBitmaps: WorldPbrBitmaps?,
+    val pigUnitMeshes: Array<WorldPigFarmBuilder.PigUnitMesh>,
+    val cowUnitMeshes: Array<CowUnitMesh>,
+    val windpumpUnitMesh: WorldCattleRanchBuilder.WindpumpUnitMesh,
+    val chickenUnitMeshes: Array<ChickenUnitMesh>,
+    val infantryUnitMesh: InfantryUnitMesh,
+    val militaryUnitMeshes: MilitaryUnitMeshes
+)
+
+/**
+ * Incremental detail payload (props/settlements, Aurelia zones/rivers, or outer continent zones/rivers)
+ * streamed onto the GPU one stage at a time so CPU memory is freed between stages.
+ */
+class WorldDetailBatch(
+    val propsChunks: List<IndexedTerrainChunk>,
+    val settlementChunks: List<WorldMatChunk>,
+    val shadowChunks: List<FlatMeshChunk>,
+    val waterChunks: List<FlatMeshChunk>
 )
 
 /**
@@ -236,62 +267,261 @@ class WorldExpansionRenderer {
         waterVboChunks.clear()
         bathyTexId = 0
         pbrGl = null
+        cancelUpload()
     }
 
-    fun upload(data: WorldExpansionData) {
-        worldAtlasBitmap = data.atlasBitmap
+    private class PendingUploadState(
+        var bathyBitmap: Bitmap?,
+        var pbrSession: WorldPbrTextures.PbrUploadSession?,
+        val terrainQueue: ArrayList<IndexedTerrainChunk?>,
+        val propsQueue: ArrayList<IndexedTerrainChunk?>,
+        val settlementQueue: ArrayList<WorldMatChunk?>,
+        val shadowQueue: ArrayList<FlatMeshChunk?>,
+        val waterQueue: ArrayList<FlatMeshChunk?>,
+        val needsSettlementSort: Boolean
+    ) {
+        var bathyDone = bathyBitmap == null
+        var pbrDone = pbrSession == null
+        var terrainIdx = 0
+        var propsIdx = 0
+        var settlementIdx = 0
+        var shadowIdx = 0
+        var waterIdx = 0
+    }
 
-        val texIds = IntArray(1)
-        GLES20.glGenTextures(1, texIds, 0)
-        bathyTexId = texIds[0]
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, bathyTexId)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
-        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, data.bathyBitmap, 0)
-        data.bathyBitmap.recycle()
+    private var pendingUpload: PendingUploadState? = null
 
-        pbrGl = WorldPbrTextures.uploadAndRecycle(data.pbrBitmaps)
+    val isUploading: Boolean
+        get() = pendingUpload != null
+
+    val hasPbrTextures: Boolean
+        get() = pbrGl != null
+
+    fun cancelUpload() {
+        pendingUpload?.let { st ->
+            st.bathyBitmap?.let { if (!it.isRecycled) it.recycle() }
+            st.bathyBitmap = null
+            st.pbrSession?.recycleRemaining()
+            st.pbrSession = null
+        }
+        pendingUpload = null
+        uploadScratch = null
+    }
+
+    private fun settlementSortKey(mat: MatId, customMat: CustomWorldMat): Int = when (customMat) {
+        CustomWorldMat.DIRT_ROAD -> -1
+        CustomWorldMat.NONE -> mat.ordinal
+        CustomWorldMat.PLOWED_SOIL -> 998
+        CustomWorldMat.PALACE_LIMESTONE -> 1001
+        CustomWorldMat.PALACE_FACADE -> 1002
+        CustomWorldMat.PALACE_GOLD -> 1003
+        CustomWorldMat.PALACE_MANSARD -> 1004
+        CustomWorldMat.PIG_MUD_GROUND -> 1005
+        CustomWorldMat.PIG_SKIN -> 1006
+        CustomWorldMat.COW_HIDE -> 1007
+        CustomWorldMat.STABLE_SAND -> 1008
+    }
+
+    /**
+     * Stage 0 GPU upload: replaces world VBOs with all 8 terrain tiers, ocean, bathymetry & optional PBR textures.
+     */
+    fun beginCoreUpload(core: WorldCoreData) {
+        cancelUpload()
+        worldAtlasBitmap = core.atlasBitmap
 
         terrainVbos.clear()
-        for (chunk in data.indexedChunks) {
-            if (chunk.tiles.isNotEmpty()) {
-                val sharedVboId = uploadFloatVbo(chunk.verts)
-                for (tile in chunk.tiles) {
-                    if (tile.indices.isNotEmpty()) {
-                        terrainVbos.add(
-                            IndexedVbo(
-                                vboId = sharedVboId,
-                                iboId = uploadShortIbo(tile.indices),
-                                indexCount = tile.indices.size,
-                                cx = tile.cx,
-                                cy = tile.cy,
-                                cz = tile.cz,
-                                radius = tile.radius
-                            )
-                        )
-                    }
-                }
-            } else if (chunk.indices.isNotEmpty()) {
-                val sphere = computeBoundingSphere(chunk.verts, pad = 90f)
-                terrainVbos.add(
-                    IndexedVbo(
-                        vboId = uploadFloatVbo(chunk.verts),
-                        iboId = uploadShortIbo(chunk.indices),
-                        indexCount = chunk.indices.size,
-                        cx = sphere[0],
-                        cy = sphere[1],
-                        cz = sphere[2],
-                        radius = sphere[3]
-                    )
-                )
+        propsVbos.clear()
+        settlementVbos.clear()
+        shadowVboChunks.clear()
+        waterVboChunks.clear()
+
+        pendingUpload = PendingUploadState(
+            bathyBitmap = core.bathyBitmap,
+            pbrSession = core.pbrBitmaps?.let { WorldPbrTextures.beginUpload(it) },
+            terrainQueue = ArrayList<IndexedTerrainChunk?>(core.indexedChunks),
+            propsQueue = ArrayList(0),
+            settlementQueue = ArrayList(0),
+            shadowQueue = ArrayList(0),
+            waterQueue = ArrayList<FlatMeshChunk?>(core.oceanChunks),
+            needsSettlementSort = false
+        )
+    }
+
+    /**
+     * Uploads & immediately recycles world PBR textures incrementally without touching existing VBOs.
+     */
+    fun beginPbrUpload(bmps: WorldPbrBitmaps) {
+        cancelUpload()
+        pendingUpload = PendingUploadState(
+            bathyBitmap = null,
+            pbrSession = WorldPbrTextures.beginUpload(bmps),
+            terrainQueue = ArrayList(0),
+            propsQueue = ArrayList(0),
+            settlementQueue = ArrayList(0),
+            shadowQueue = ArrayList(0),
+            waterQueue = ArrayList(0),
+            needsSettlementSort = false
+        )
+    }
+
+    /**
+     * Appends an incremental detail batch (settlements/forests, Aurelia zones/rivers, or outer continent zones)
+     * directly onto the already-live world without interrupting rendering or clearing existing VBOs.
+     */
+    fun beginDetailUpload(batch: WorldDetailBatch) {
+        cancelUpload()
+        val settlementList = ArrayList<WorldMatChunk?>(batch.settlementChunks.size)
+        settlementList.addAll(batch.settlementChunks)
+        pendingUpload = PendingUploadState(
+            bathyBitmap = null,
+            pbrSession = null,
+            terrainQueue = ArrayList(0),
+            propsQueue = ArrayList<IndexedTerrainChunk?>(batch.propsChunks),
+            settlementQueue = settlementList,
+            shadowQueue = ArrayList<FlatMeshChunk?>(batch.shadowChunks),
+            waterQueue = ArrayList<FlatMeshChunk?>(batch.waterChunks),
+            needsSettlementSort = settlementList.isNotEmpty()
+        )
+    }
+
+    /**
+     * Prepares an incremental, time-budgeted GPU upload for a monolithic WorldExpansionData.
+     */
+    fun beginUpload(data: WorldExpansionData) {
+        cancelUpload()
+        worldAtlasBitmap = data.atlasBitmap
+
+        terrainVbos.clear()
+        propsVbos.clear()
+        settlementVbos.clear()
+        shadowVboChunks.clear()
+        waterVboChunks.clear()
+
+        val sortedSettlements = ArrayList<WorldMatChunk?>(data.settlementChunks.size)
+        sortedSettlements.addAll(data.settlementChunks.sortedBy { settlementSortKey(it.mat, it.customMat) })
+
+        pendingUpload = PendingUploadState(
+            bathyBitmap = data.bathyBitmap,
+            pbrSession = WorldPbrTextures.beginUpload(data.pbrBitmaps),
+            terrainQueue = ArrayList<IndexedTerrainChunk?>(data.indexedChunks),
+            propsQueue = ArrayList<IndexedTerrainChunk?>(data.propsChunks),
+            settlementQueue = sortedSettlements,
+            shadowQueue = ArrayList<FlatMeshChunk?>(data.shadowChunks),
+            waterQueue = ArrayList<FlatMeshChunk?>(data.waterChunks),
+            needsSettlementSort = false
+        )
+    }
+
+    /**
+     * Uploads one time-budgeted slice of world textures/VBOs and immediately releases
+     * each CPU-side bitmap/array reference as soon as it is on the GPU.
+     * Returns true once the entire 5-continent world is ready to draw.
+     */
+    fun stepUpload(budgetMs: Long = 10L): Boolean {
+        val state = pendingUpload ?: return true
+        val startNs = System.nanoTime()
+        val budgetNs = if (budgetMs == Long.MAX_VALUE) Long.MAX_VALUE else budgetMs * 1_000_000L
+
+        // Step 0a: Upload & immediately recycle bathymetry bitmap
+        if (!state.bathyDone) {
+            val bathy = state.bathyBitmap
+            state.bathyBitmap = null
+            if (bathy != null && !bathy.isRecycled) {
+                val texIds = IntArray(1)
+                GLES20.glGenTextures(1, texIds, 0)
+                bathyTexId = texIds[0]
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, bathyTexId)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+                GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bathy, 0)
+                bathy.recycle()
+            }
+            state.bathyDone = true
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            if (budgetNs != Long.MAX_VALUE && (System.nanoTime() - startNs) >= budgetNs) {
+                return false
             }
         }
 
-        propsVbos.clear()
-        for (chunk in data.propsChunks) {
-            if (chunk.indices.isNotEmpty()) {
+        // Step 0b: Incrementally upload & immediately recycle PBR texture pairs (never stalls GL thread)
+        if (!state.pbrDone) {
+            val session = state.pbrSession
+            if (session == null) {
+                state.pbrDone = true
+            } else {
+                while (true) {
+                    val finished = session.stepNext()
+                    if (finished) {
+                        pbrGl = session.result
+                        state.pbrSession = null
+                        state.pbrDone = true
+                        break
+                    }
+                    if (budgetNs != Long.MAX_VALUE && (System.nanoTime() - startNs) >= budgetNs) {
+                        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+                        return false
+                    }
+                }
+            }
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            if (budgetNs != Long.MAX_VALUE && (System.nanoTime() - startNs) >= budgetNs) {
+                return false
+            }
+        }
+
+        // Step 1: Terrain tiers
+        while (state.terrainIdx < state.terrainQueue.size) {
+            val idx = state.terrainIdx++
+            val chunk = state.terrainQueue[idx]
+            state.terrainQueue[idx] = null
+            if (chunk != null) {
+                if (chunk.tiles.isNotEmpty()) {
+                    val sharedVboId = uploadFloatVbo(chunk.verts)
+                    for (tile in chunk.tiles) {
+                        if (tile.indices.isNotEmpty()) {
+                            terrainVbos.add(
+                                IndexedVbo(
+                                    vboId = sharedVboId,
+                                    iboId = uploadShortIbo(tile.indices),
+                                    indexCount = tile.indices.size,
+                                    cx = tile.cx,
+                                    cy = tile.cy,
+                                    cz = tile.cz,
+                                    radius = tile.radius
+                                )
+                            )
+                        }
+                    }
+                } else if (chunk.indices.isNotEmpty()) {
+                    val sphere = computeBoundingSphere(chunk.verts, pad = 90f)
+                    terrainVbos.add(
+                        IndexedVbo(
+                            vboId = uploadFloatVbo(chunk.verts),
+                            iboId = uploadShortIbo(chunk.indices),
+                            indexCount = chunk.indices.size,
+                            cx = sphere[0],
+                            cy = sphere[1],
+                            cz = sphere[2],
+                            radius = sphere[3]
+                        )
+                    )
+                }
+            }
+            if (budgetNs != Long.MAX_VALUE && (System.nanoTime() - startNs) >= budgetNs) {
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+                GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
+                return false
+            }
+        }
+
+        // Step 2: World props
+        while (state.propsIdx < state.propsQueue.size) {
+            val idx = state.propsIdx++
+            val chunk = state.propsQueue[idx]
+            state.propsQueue[idx] = null
+            if (chunk != null && chunk.indices.isNotEmpty()) {
                 val sphere = computeBoundingSphere(chunk.verts, pad = 28f)
                 propsVbos.add(
                     IndexedVbo(
@@ -305,26 +535,19 @@ class WorldExpansionRenderer {
                     )
                 )
             }
-        }
-
-        // Upload world-wide Anno 1800 settlement chunks: dirt roads FIRST (under plazas & buildings!)
-        settlementVbos.clear()
-        val sortedSettlements = data.settlementChunks.sortedBy {
-            when (it.customMat) {
-                CustomWorldMat.DIRT_ROAD -> -1
-                CustomWorldMat.NONE -> it.mat.ordinal
-                CustomWorldMat.PLOWED_SOIL -> 998
-                CustomWorldMat.PALACE_LIMESTONE -> 1001
-                CustomWorldMat.PALACE_FACADE -> 1002
-                CustomWorldMat.PALACE_GOLD -> 1003
-                CustomWorldMat.PALACE_MANSARD -> 1004
-                CustomWorldMat.PIG_MUD_GROUND -> 1005
-                CustomWorldMat.PIG_SKIN -> 1006
-                CustomWorldMat.COW_HIDE -> 1007
+            if (budgetNs != Long.MAX_VALUE && (System.nanoTime() - startNs) >= budgetNs) {
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+                GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
+                return false
             }
         }
-        for (chunk in sortedSettlements) {
-            if (chunk.indices.isNotEmpty()) {
+
+        // Step 3: Coalesced settlements, forests, mines, quarries & roads
+        while (state.settlementIdx < state.settlementQueue.size) {
+            val idx = state.settlementIdx++
+            val chunk = state.settlementQueue[idx]
+            state.settlementQueue[idx] = null
+            if (chunk != null && chunk.indices.isNotEmpty()) {
                 settlementVbos.add(
                     MatIndexedVbo(
                         mat = chunk.mat,
@@ -339,11 +562,19 @@ class WorldExpansionRenderer {
                     )
                 )
             }
+            if (budgetNs != Long.MAX_VALUE && (System.nanoTime() - startNs) >= budgetNs) {
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+                GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
+                return false
+            }
         }
 
-        shadowVboChunks.clear()
-        for (sc in data.shadowChunks) {
-            if (sc.verts.isNotEmpty()) {
+        // Step 4: Ground shadow chunks
+        while (state.shadowIdx < state.shadowQueue.size) {
+            val idx = state.shadowIdx++
+            val sc = state.shadowQueue[idx]
+            state.shadowQueue[idx] = null
+            if (sc != null && sc.verts.isNotEmpty()) {
                 shadowVboChunks.add(
                     FlatVboChunk(
                         vboId = uploadFloatVbo(sc.verts),
@@ -355,11 +586,19 @@ class WorldExpansionRenderer {
                     )
                 )
             }
+            if (budgetNs != Long.MAX_VALUE && (System.nanoTime() - startNs) >= budgetNs) {
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+                GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
+                return false
+            }
         }
 
-        waterVboChunks.clear()
-        for (wc in data.waterChunks) {
-            if (wc.verts.isNotEmpty()) {
+        // Step 5: Ocean & freshwater chunks
+        while (state.waterIdx < state.waterQueue.size) {
+            val idx = state.waterIdx++
+            val wc = state.waterQueue[idx]
+            state.waterQueue[idx] = null
+            if (wc != null && wc.verts.isNotEmpty()) {
                 waterVboChunks.add(
                     FlatVboChunk(
                         vboId = uploadFloatVbo(wc.verts),
@@ -371,12 +610,32 @@ class WorldExpansionRenderer {
                     )
                 )
             }
+            if (budgetNs != Long.MAX_VALUE && (System.nanoTime() - startNs) >= budgetNs) {
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+                GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
+                return false
+            }
         }
+
+        if (state.needsSettlementSort && settlementVbos.size > 1) {
+            settlementVbos.sortBy { settlementSortKey(it.mat, it.customMat) }
+        }
+        pendingUpload = null
         uploadScratch = null
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        return true
     }
+
+    fun upload(data: WorldExpansionData) {
+        beginUpload(data)
+        while (!stepUpload(Long.MAX_VALUE)) {
+            // Drain all stages synchronously
+        }
+    }
+
+
 
     private var uploadScratch: ByteBuffer? = null
 
@@ -617,6 +876,7 @@ class WorldExpansionRenderer {
                 CustomWorldMat.PIG_MUD_GROUND -> -7
                 CustomWorldMat.PIG_SKIN -> -8
                 CustomWorldMat.COW_HIDE -> -9
+                CustomWorldMat.STABLE_SAND -> -10
             }
             if (key != lastKey) {
                 val isDirtRoad = chunk.customMat == CustomWorldMat.DIRT_ROAD
@@ -632,6 +892,7 @@ class WorldExpansionRenderer {
                     CustomWorldMat.PIG_MUD_GROUND -> pbrGl?.pigMudGroundMat
                     CustomWorldMat.PIG_SKIN -> pbrGl?.pigSkinMat
                     CustomWorldMat.COW_HIDE -> pbrGl?.cowHideMat
+                    CustomWorldMat.STABLE_SAND -> pbrGl?.stableSandMat
                     CustomWorldMat.NONE -> materials[chunk.mat]
                 } ?: continue
                 if (isDirtRoad && !blendActive) {
@@ -1166,22 +1427,30 @@ class WorldExpansionRenderer {
         private fun linProp(c: Float): Float = c.coerceIn(0f, 1f).pow(2.2f)
 
         /**
-         * Builds the complete 10,000x expanded multi-continent PBR terrain, sculpted Anno flora,
-         * directional ground shadows, geological landmarks, and procedural PBR texture maps.
+         * Stage 0a (Geometry-only): Builds all 8 high-res terrain tiers, ocean, atlas/bathymetry,
+         * and living animal meshes WITHOUT allocating 42MB of PBR bitmaps yet — safe to run in
+         * parallel with AnnoVillageTextures so surrounding terrain is ready at the same time as the village!
          */
-        fun buildWorldData(resources: Resources? = null): WorldExpansionData {
-            // Warm up all lazy geography spatial grids & river/lake tables once before fanning out across cores
+        fun buildCoreGeometryOnly(): WorldCoreData = buildCoreWorldDataInternal(resources = null, includePbr = false)
+
+        /**
+         * Stage 0 (Full): Builds all 8 high-res terrain tiers (all 5 continents), ocean, atlas/bathymetry,
+         * living animal unit meshes, and world PBR textures in a tight low-memory footprint (~60MB peak).
+         */
+        fun buildCoreWorldData(resources: Resources? = null): WorldCoreData =
+            buildCoreWorldDataInternal(resources = resources, includePbr = true)
+
+        private fun buildCoreWorldDataInternal(resources: Resources?, includePbr: Boolean): WorldCoreData {
             WorldGeography.warmUpCaches()
 
-            val workers = Runtime.getRuntime().availableProcessors().coerceIn(4, 8)
+            val workers = Runtime.getRuntime().availableProcessors().coerceIn(2, 3)
             val pool = Executors.newFixedThreadPool(workers) { r ->
-                Thread(r, "WorldBuildWorker").apply {
+                Thread(r, "WorldCoreWorker").apply {
                     isDaemon = true
-                    priority = Thread.NORM_PRIORITY
+                    priority = Thread.NORM_PRIORITY - 1
                 }
             }
             return try {
-                val pbrCollector = WorldPbrTextures.submitBitmaps(resources, pool)
                 val atlasF = pool.submit(Callable { WorldGeography.generateAtlasAndBathymetryBitmaps() })
                 val tier0F = pool.submit(Callable {
                     buildIndexedGridMesh(
@@ -1270,14 +1539,212 @@ class WorldExpansionRenderer {
                         stitchOuterMultiple = 4
                     )
                 })
-                val propsF = pool.submit(Callable { buildWorldPropsAndShadows() })
-                val settlementsF = pool.submit(Callable { WorldSettlementBuilder.buildSettlements() })
-                val terrainZonesCollector = WorldTerrainZonesBuilder.submitAllZones(pool)
+
+                val tiers = listOf(
+                    tier0F.get(), tier1F.get(), tier2F.get(), tier3F.get(),
+                    tier4F.get(), tier5F.get(), tier6F.get(), tier7F.get()
+                )
+                val (atlasBmp, bathyBmp) = atlasF.get()
+
+                // All 8 terrain height caches are now populated — build ocean, animal meshes, and optional PBR bitmaps
+                val oceanF = pool.submit(Callable {
+                    bucketFlatPrimitives(buildOceanMesh(), primFloats = 15, cellSize = 4800f, pad = 64f)
+                })
                 val pigMeshesF = pool.submit(Callable { WorldPigFarmBuilder.buildLivingPigUnitMeshes() })
                 val cowMeshesF = pool.submit(Callable { LivingCowMeshBuilder.buildLivingCowUnitMeshes() })
                 val windpumpMeshF = pool.submit(Callable { WorldCattleRanchBuilder.buildWindpumpUnitMesh() })
                 val chickenMeshesF = pool.submit(Callable { LivingChickenMeshBuilder.buildLivingChickenUnitMeshes() })
+                val infantryMeshF = pool.submit(Callable { WorldBarracksBuilder.buildInfantryUnitMesh() })
+                val militaryMeshesF = pool.submit(Callable { WorldMilitaryUnitsBuilder.buildAllUnitMeshes() })
+                val pbrCollector = if (includePbr) WorldPbrTextures.submitBitmaps(resources, pool) else null
 
+                WorldCoreData(
+                    indexedChunks = tiers,
+                    oceanChunks = oceanF.get(),
+                    bathyBitmap = bathyBmp,
+                    atlasBitmap = atlasBmp,
+                    pbrBitmaps = pbrCollector?.invoke(),
+                    pigUnitMeshes = pigMeshesF.get(),
+                    cowUnitMeshes = cowMeshesF.get(),
+                    windpumpUnitMesh = windpumpMeshF.get(),
+                    chickenUnitMeshes = chickenMeshesF.get(),
+                    infantryUnitMesh = infantryMeshF.get(),
+                    militaryUnitMeshes = militaryMeshesF.get()
+                )
+            } finally {
+                pool.shutdownNow()
+            }
+        }
+
+        /**
+         * Stage 1: Builds village borderland woods, scattered multi-continent flora,
+         * and all 24 Anno towns & highways (~40MB peak).
+         */
+        fun buildPropsAndSettlementsBatch(): WorldDetailBatch {
+            val pool = Executors.newFixedThreadPool(2) { r ->
+                Thread(r, "WorldSettWorker").apply {
+                    isDaemon = true
+                    priority = Thread.NORM_PRIORITY - 1
+                }
+            }
+            return try {
+                val propsF = pool.submit(Callable { buildWorldPropsAndShadows() })
+                val settlementsF = pool.submit(Callable { WorldSettlementBuilder.buildSettlements() })
+
+                val (propsChunks, forestChunks, propShadows) = propsF.get()
+                val settlementData = settlementsF.get()
+
+                val allShadows = FloatArray(propShadows.size + settlementData.shadowVerts.size)
+                System.arraycopy(propShadows, 0, allShadows, 0, propShadows.size)
+                System.arraycopy(settlementData.shadowVerts, 0, allShadows, propShadows.size, settlementData.shadowVerts.size)
+                val shadowChunks = bucketFlatPrimitives(allShadows, primFloats = 30, cellSize = 4800f, pad = 28f)
+
+                val combined = ArrayList<WorldMatChunk?>(settlementData.matChunks.size + forestChunks.size)
+                combined.addAll(settlementData.matChunks)
+                combined.addAll(forestChunks)
+                val coalesced = coalesceMatChunks(combined)
+
+                WorldDetailBatch(
+                    propsChunks = propsChunks,
+                    settlementChunks = coalesced,
+                    shadowChunks = shadowChunks,
+                    waterChunks = emptyList()
+                )
+            } finally {
+                pool.shutdownNow()
+            }
+        }
+
+        /**
+         * Stage 2: Builds Aurelia mainland locked inner 6 zones, landmarks (Town Hall, Cattle Ranch,
+         * Pig Farm, Poultry Farm), Aurelia regional zones, 4 cardinal rivers & 6 lakes (~22MB peak).
+         */
+        fun buildAureliaZonesBatch(): WorldDetailBatch = buildZonesBatchInternal(includeAurelia = true, includeOuter = false)
+
+        /**
+         * Stage 3: Builds all 4 outer continents' regional zones, 8 winding rivers & 8 lakes (~28MB peak).
+         */
+        fun buildOuterZonesBatch(): WorldDetailBatch = buildZonesBatchInternal(includeAurelia = false, includeOuter = true)
+
+        private fun buildZonesBatchInternal(includeAurelia: Boolean, includeOuter: Boolean): WorldDetailBatch {
+            val zones = WorldTerrainZonesBuilder.buildZonePhase(includeAurelia, includeOuter)
+            val shadowChunks = bucketFlatPrimitives(zones.shadowVerts, primFloats = 30, cellSize = 4800f, pad = 28f)
+            val waterChunks = bucketFlatPrimitives(zones.inlandWaterVerts, primFloats = 15, cellSize = 4800f, pad = 64f)
+            val combined = ArrayList<WorldMatChunk?>(zones.matChunks.size)
+            combined.addAll(zones.matChunks)
+            val coalesced = coalesceMatChunks(combined)
+            return WorldDetailBatch(
+                propsChunks = emptyList(),
+                settlementChunks = coalesced,
+                shadowChunks = shadowChunks,
+                waterChunks = waterChunks
+            )
+        }
+
+        /**
+         * Builds the complete 10,000x expanded multi-continent PBR terrain, sculpted Anno flora,
+         * directional ground shadows, geological landmarks, and procedural PBR texture maps.
+         */
+        fun buildWorldData(resources: Resources? = null): WorldExpansionData {
+            // Warm up all lazy geography spatial grids & river/lake tables once before fanning out across cores
+            WorldGeography.warmUpCaches()
+
+            val workers = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+            val pool = Executors.newFixedThreadPool(workers) { r ->
+                Thread(r, "WorldBuildWorker").apply {
+                    isDaemon = true
+                    priority = Thread.NORM_PRIORITY
+                }
+            }
+            return try {
+                val atlasF = pool.submit(Callable { WorldGeography.generateAtlasAndBathymetryBitmaps() })
+                val tier0F = pool.submit(Callable {
+                    buildIndexedGridMesh(
+                        tierIndex = 0,
+                        minX = -600f, maxX = 600f,
+                        minZ = -600f, maxZ = 600f,
+                        cols = 144, rows = 144,
+                        cutoutHalfW = 58f, cutoutHalfD = 48f,
+                        stitchOuterMultiple = 2
+                    )
+                })
+                val tier1F = pool.submit(Callable {
+                    buildIndexedGridMesh(
+                        tierIndex = 1,
+                        minX = -1800f, maxX = 1800f,
+                        minZ = -1800f, maxZ = 1800f,
+                        cols = 216, rows = 216,
+                        cutoutHalfW = 600f, cutoutHalfD = 600f,
+                        stitchOuterMultiple = 3
+                    )
+                })
+                val tier2F = pool.submit(Callable {
+                    buildIndexedGridMesh(
+                        tierIndex = 2,
+                        minX = -6600f, maxX = 6600f,
+                        minZ = -5400f, maxZ = 5400f,
+                        cols = 264, rows = 216,
+                        cutoutHalfW = 1800f, cutoutHalfD = 1800f,
+                        stitchOuterMultiple = 4
+                    )
+                })
+                val outerTierCutouts = arrayOf(
+                    floatArrayOf(WorldGeography.TIER4_MIN_X, WorldGeography.TIER4_MAX_X, WorldGeography.TIER4_MIN_Z, WorldGeography.TIER4_MAX_Z),
+                    floatArrayOf(WorldGeography.TIER5_MIN_X, WorldGeography.TIER5_MAX_X, WorldGeography.TIER5_MIN_Z, WorldGeography.TIER5_MAX_Z),
+                    floatArrayOf(WorldGeography.TIER6_MIN_X, WorldGeography.TIER6_MAX_X, WorldGeography.TIER6_MIN_Z, WorldGeography.TIER6_MAX_Z),
+                    floatArrayOf(WorldGeography.TIER7_MIN_X, WorldGeography.TIER7_MAX_X, WorldGeography.TIER7_MIN_Z, WorldGeography.TIER7_MAX_Z)
+                )
+                val tier3F = pool.submit(Callable {
+                    buildIndexedGridMesh(
+                        tierIndex = 3,
+                        minX = -WorldGeography.HALF_W, maxX = WorldGeography.HALF_W,
+                        minZ = -WorldGeography.HALF_D, maxZ = WorldGeography.HALF_D,
+                        cols = 228, rows = 186,
+                        cutoutHalfW = 6600f, cutoutHalfD = 5400f,
+                        stitchOuterMultiple = 1,
+                        extraCutouts = outerTierCutouts
+                    )
+                })
+                val tier4F = pool.submit(Callable {
+                    buildIndexedGridMesh(
+                        tierIndex = 4,
+                        minX = WorldGeography.TIER4_MIN_X, maxX = WorldGeography.TIER4_MAX_X,
+                        minZ = WorldGeography.TIER4_MIN_Z, maxZ = WorldGeography.TIER4_MAX_Z,
+                        cols = 264, rows = 216,
+                        cutoutHalfW = 0f, cutoutHalfD = 0f,
+                        stitchOuterMultiple = 4
+                    )
+                })
+                val tier5F = pool.submit(Callable {
+                    buildIndexedGridMesh(
+                        tierIndex = 5,
+                        minX = WorldGeography.TIER5_MIN_X, maxX = WorldGeography.TIER5_MAX_X,
+                        minZ = WorldGeography.TIER5_MIN_Z, maxZ = WorldGeography.TIER5_MAX_Z,
+                        cols = 264, rows = 216,
+                        cutoutHalfW = 0f, cutoutHalfD = 0f,
+                        stitchOuterMultiple = 4
+                    )
+                })
+                val tier6F = pool.submit(Callable {
+                    buildIndexedGridMesh(
+                        tierIndex = 6,
+                        minX = WorldGeography.TIER6_MIN_X, maxX = WorldGeography.TIER6_MAX_X,
+                        minZ = WorldGeography.TIER6_MIN_Z, maxZ = WorldGeography.TIER6_MAX_Z,
+                        cols = 264, rows = 216,
+                        cutoutHalfW = 0f, cutoutHalfD = 0f,
+                        stitchOuterMultiple = 4
+                    )
+                })
+                val tier7F = pool.submit(Callable {
+                    buildIndexedGridMesh(
+                        tierIndex = 7,
+                        minX = WorldGeography.TIER7_MIN_X, maxX = WorldGeography.TIER7_MAX_X,
+                        minZ = WorldGeography.TIER7_MIN_Z, maxZ = WorldGeography.TIER7_MAX_Z,
+                        cols = 264, rows = 216,
+                        cutoutHalfW = 0f, cutoutHalfD = 0f,
+                        stitchOuterMultiple = 4
+                    )
+                })
                 val tier0Chunk = tier0F.get()
                 val tier1Chunk = tier1F.get()
                 val tier2Chunk = tier2F.get()
@@ -1286,10 +1753,20 @@ class WorldExpansionRenderer {
                 val tier5Chunk = tier5F.get()
                 val tier6Chunk = tier6F.get()
                 val tier7Chunk = tier7F.get()
-                // Run ocean builder right after height caches are populated so occluded inland ocean quads are pruned in O(1)!
-                val oceanF = pool.submit(Callable { buildOceanMesh() })
 
-                val pbrBitmaps = pbrCollector()
+                // Stage 2: Now that all 8 terrain height caches are 100% populated (zero race contention & lower peak RAM),
+                // build ocean, props, settlements, resource zones, and animal meshes in parallel!
+                val oceanF = pool.submit(Callable { buildOceanMesh() })
+                val propsF = pool.submit(Callable { buildWorldPropsAndShadows() })
+                val settlementsF = pool.submit(Callable { WorldSettlementBuilder.buildSettlements() })
+                val terrainZonesCollector = WorldTerrainZonesBuilder.submitAllZones(pool)
+                val pigMeshesF = pool.submit(Callable { WorldPigFarmBuilder.buildLivingPigUnitMeshes() })
+                val cowMeshesF = pool.submit(Callable { LivingCowMeshBuilder.buildLivingCowUnitMeshes() })
+                val windpumpMeshF = pool.submit(Callable { WorldCattleRanchBuilder.buildWindpumpUnitMesh() })
+                val chickenMeshesF = pool.submit(Callable { LivingChickenMeshBuilder.buildLivingChickenUnitMeshes() })
+                val infantryMeshF = pool.submit(Callable { WorldBarracksBuilder.buildInfantryUnitMesh() })
+                val militaryMeshesF = pool.submit(Callable { WorldMilitaryUnitsBuilder.buildAllUnitMeshes() })
+
                 val (atlasBmp, bathyBmp) = atlasF.get()
                 val (propsChunks, forestChunks, propShadows) = propsF.get()
                 val settlementData = settlementsF.get()
@@ -1299,6 +1776,8 @@ class WorldExpansionRenderer {
                 val cowUnitMeshes = cowMeshesF.get()
                 val windpumpUnitMesh = windpumpMeshF.get()
                 val chickenUnitMeshes = chickenMeshesF.get()
+                val infantryUnitMesh = infantryMeshF.get()
+                val militaryUnitMeshes = militaryMeshesF.get()
 
                 val allShadows = FloatArray(propShadows.size + settlementData.shadowVerts.size + terrainZonesData.shadowVerts.size)
                 System.arraycopy(propShadows, 0, allShadows, 0, propShadows.size)
@@ -1306,7 +1785,7 @@ class WorldExpansionRenderer {
                 System.arraycopy(terrainZonesData.shadowVerts, 0, allShadows, propShadows.size + settlementData.shadowVerts.size, terrainZonesData.shadowVerts.size)
                 val shadowChunks = bucketFlatPrimitives(allShadows, primFloats = 30, cellSize = 4800f, pad = 28f)
 
-                val allSettlementAndForestChunks = ArrayList<WorldMatChunk>(
+                val allSettlementAndForestChunks = ArrayList<WorldMatChunk?>(
                     settlementData.matChunks.size + forestChunks.size + terrainZonesData.matChunks.size
                 )
                 allSettlementAndForestChunks.addAll(settlementData.matChunks)
@@ -1318,6 +1797,10 @@ class WorldExpansionRenderer {
                 System.arraycopy(baseOceanVerts, 0, combinedWaterVerts, 0, baseOceanVerts.size)
                 System.arraycopy(terrainZonesData.inlandWaterVerts, 0, combinedWaterVerts, baseOceanVerts.size, terrainZonesData.inlandWaterVerts.size)
                 val waterChunks = bucketFlatPrimitives(combinedWaterVerts, primFloats = 15, cellSize = 4800f, pad = 64f)
+
+                // Stage 3: Generate PBR texture bitmaps AFTER all transient geometry builders have completed & coalesced,
+                // keeping peak Java/native heap low and preventing texture allocation failures.
+                val pbrBitmaps = WorldPbrTextures.submitBitmaps(resources, pool)()
 
                 WorldExpansionData(
                     indexedChunks = listOf(
@@ -1334,7 +1817,9 @@ class WorldExpansionRenderer {
                     pigUnitMeshes = pigUnitMeshes,
                     cowUnitMeshes = cowUnitMeshes,
                     windpumpUnitMesh = windpumpUnitMesh,
-                    chickenUnitMeshes = chickenUnitMeshes
+                    chickenUnitMeshes = chickenUnitMeshes,
+                    infantryUnitMesh = infantryUnitMesh,
+                    militaryUnitMeshes = militaryUnitMeshes
                 )
             } finally {
                 pool.shutdownNow()
@@ -1408,13 +1893,14 @@ class WorldExpansionRenderer {
          * Coalesces fragmented same-material settlement/zone/forest chunks within each spatial sector
          * into packed 16-bit indexed VBOs (<= 28,000 verts each), slashing GL draw calls by ~65-75%.
          */
-        private fun coalesceMatChunks(chunks: List<WorldMatChunk>): List<WorldMatChunk> {
-            if (chunks.size <= 1) return chunks
+        private fun coalesceMatChunks(chunks: MutableList<WorldMatChunk?>): List<WorldMatChunk> {
             val vFloats = WorldSettlementBuilder.VERTEX_FLOATS
             val maxVertsPerChunk = 28000
             val cellSize = 2800f
             val groups = LinkedHashMap<Long, MutableList<WorldMatChunk>>(128)
-            for (c in chunks) {
+            for (idx in chunks.indices) {
+                val c = chunks[idx] ?: continue
+                chunks[idx] = null
                 if (c.indices.isEmpty() || c.verts.isEmpty()) continue
                 val sx = if (abs(c.cx) < 620f && abs(c.cz) < 620f) 0 else floor(c.cx / cellSize).toInt() + 128
                 val sz = if (abs(c.cx) < 620f && abs(c.cz) < 620f) 0 else floor(c.cz / cellSize).toInt() + 128
@@ -1423,7 +1909,10 @@ class WorldExpansionRenderer {
                 groups.getOrPut(key) { ArrayList(4) }.add(c)
             }
             val result = ArrayList<WorldMatChunk>(groups.size)
-            for (list in groups.values) {
+            val iter = groups.values.iterator()
+            while (iter.hasNext()) {
+                val list = iter.next()
+                iter.remove()
                 if (list.size == 1) {
                     result.add(list[0])
                     continue
@@ -1480,6 +1969,7 @@ class WorldExpansionRenderer {
                     result.add(WorldMatChunk(first.mat, mergedVerts, mergedIdx, cx, cy, cz, rad, first.customMat))
                     batchStart = batchEnd
                 }
+                list.clear()
             }
             return result
         }
@@ -1869,7 +2359,7 @@ class WorldExpansionRenderer {
             // C2. 10x+ EXPANDED AURELIA MAINLAND PHOTOREALISTIC GROVES & WOODLANDS
             // Maintains exact locked botanical oak & conifer quality across the expanded continent!
             // =========================================================================
-            for (i in 0 until 1850) {
+            for (i in 0 until 900) {
                 val x = (rng.nextFloat() - 0.5f) * 11600f
                 val z = (rng.nextFloat() - 0.5f) * 9000f
                 if (abs(x) < 540f && abs(z) < 540f) continue
@@ -2011,7 +2501,7 @@ class WorldExpansionRenderer {
                 }
             }
 
-            // Dedicated per-continent high-density passes (1,150 samples each across Nordheim, Solaris, Saharania, Verdantia)
+            // Dedicated per-continent high-density passes (620 samples each across Nordheim, Solaris, Saharania, Verdantia)
             val outerBoxes = arrayOf(
                 floatArrayOf(WorldGeography.TIER4_MIN_X + 350f, WorldGeography.TIER4_MAX_X - 350f, WorldGeography.TIER4_MIN_Z + 350f, WorldGeography.TIER4_MAX_Z - 350f),
                 floatArrayOf(WorldGeography.TIER5_MIN_X + 350f, WorldGeography.TIER5_MAX_X - 350f, WorldGeography.TIER5_MIN_Z + 350f, WorldGeography.TIER5_MAX_Z - 350f),
@@ -2021,20 +2511,20 @@ class WorldExpansionRenderer {
             for (box in outerBoxes) {
                 val spanX = box[1] - box[0]
                 val spanZ = box[3] - box[2]
-                for (i in 0 until 1150) {
+                for (i in 0 until 420) {
                     val x = box[0] + rng.nextFloat() * spanX
                     val z = box[2] + rng.nextFloat() * spanZ
-                    placeOuterBiomeProp(x, z, scaleBase = 1.18f)
+                    placeOuterBiomeProp(x, z, scaleBase = 1.38f)
                 }
             }
 
             // Mid-ocean islands, Pelagia Coral Atoll, Ignis Volcano, Archipelagos & Polar Caps
-            for (i in 0 until 550) {
+            for (i in 0 until 220) {
                 val x = (rng.nextFloat() - 0.5f) * (WorldGeography.WORLD_WIDTH - 1400f)
                 val z = (rng.nextFloat() - 0.5f) * (WorldGeography.WORLD_DEPTH - 1400f)
                 if (abs(x) < 6600f && abs(z) < 5400f) continue
                 if (abs(x) in 8200f..21400f && abs(z) in 6000f..16800f) continue
-                placeOuterBiomeProp(x, z, scaleBase = 1.25f)
+                placeOuterBiomeProp(x, z, scaleBase = 1.32f)
             }
 
             return Triple(builder.build(), forest.build(), shadows.toArray())

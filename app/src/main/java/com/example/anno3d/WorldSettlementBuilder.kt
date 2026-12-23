@@ -26,7 +26,8 @@ enum class CustomWorldMat {
     PALACE_MANSARD,
     PIG_MUD_GROUND,
     PIG_SKIN,
-    COW_HIDE
+    COW_HIDE,
+    STABLE_SAND
 }
 
 class WorldMatChunk(
@@ -1819,6 +1820,78 @@ object WorldSettlementBuilder {
             widthStart = 2.7f, widthEnd = 2.7f * 1.05f,
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = true, maxStepLen = 4.0f
         )
+        // Spearman Barracks Approach Lane: South Gate (-98, -17.0) -> West Highway (-98, 13.0)
+        b.addCurvedDirtRoad(
+            WorldGeography.SPEAR_BARRACKS_X, WorldGeography.SPEAR_BARRACKS_Z + 17.0f,
+            WorldGeography.SPEAR_BARRACKS_X, -7.0f,
+            WorldGeography.SPEAR_BARRACKS_X, 3.0f,
+            WorldGeography.SPEAR_BARRACKS_X, 13.0f,
+            widthStart = 2.6f, widthEnd = 2.5f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // Siege Workshop Heavy-Wagon Boulevard: Siege South Gate (-98, -64.0) -> West Military Boulevard (-122, -34) -> West Highway (-122, 14.2)
+        b.addCurvedDirtRoad(
+            WorldGeography.SIEGE_WORKSHOP_X, WorldGeography.SIEGE_WORKSHOP_Z + 18.0f,
+            WorldGeography.SIEGE_WORKSHOP_X - 18.0f, -58.0f,
+            -122.0f, -34.0f,
+            -122.0f, 14.2f,
+            widthStart = 2.9f, widthEnd = 2.6f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 4.0f
+        )
+        // Archery Training Barracks Approach Lane: North Gate (-98, 27.0) -> West Highway (-98, 13.2)
+        b.addCurvedDirtRoad(
+            WorldGeography.ARCHERY_BARRACKS_X, WorldGeography.ARCHERY_BARRACKS_Z - 17.0f,
+            WorldGeography.ARCHERY_BARRACKS_X, 22.0f,
+            WorldGeography.ARCHERY_BARRACKS_X, 17.5f,
+            WorldGeography.ARCHERY_BARRACKS_X, 13.2f,
+            widthStart = 2.6f, widthEnd = 2.5f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // Grand Troop Rally Point Military Assembly Boulevard: North Triumphal Gate (-98, 74.5) -> West Military Corridor (-123, 44) -> West Highway (-122, 14.2)
+        b.addCurvedDirtRoad(
+            WorldGeography.RALLY_POINT_X, WorldGeography.RALLY_POINT_Z - 19.5f,
+            WorldGeography.RALLY_POINT_X - 18.0f, 68.5f,
+            -123.5f, 44.0f,
+            -122.0f, 14.2f,
+            widthStart = 3.2f, widthEnd = 2.8f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 4.0f
+        )
+        // Industrial Smelter Ore Haulage Road: Smelter South Gate (-152, -30.5) -> West Foundry Curve (-134, -8) -> West Highway (-123, 14.2)
+        b.addCurvedDirtRoad(
+            WorldGeography.SMELTER_X, WorldGeography.SMELTER_Z + 17.5f,
+            -150.0f, -15.0f,
+            -134.0f, -4.0f,
+            -123.0f, 14.2f,
+            widthStart = 3.0f, widthEnd = 2.7f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 4.0f
+        )
+        // Smelter Ingot Supply Lane: Smelter East Gate (-130.5, -48.0) -> Siege Workshop Industrial Corridor (-123.0, -58.0)
+        b.addCurvedDirtRoad(
+            WorldGeography.SMELTER_X + 21.5f, WorldGeography.SMELTER_Z,
+            -126.5f, -49.5f,
+            -124.5f, -54.0f,
+            -123.0f, -60.0f,
+            widthStart = 2.6f, widthEnd = 2.5f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // Sawmill Lumber Supply Road: Sawmill East Gate (-130.0, -102.0) -> Siege Workshop West Approach (-122.0, -76.0)
+        b.addCurvedDirtRoad(
+            WorldGeography.SAWMILL_X + 22.0f, WorldGeography.SAWMILL_Z,
+            -125.0f, -96.0f,
+            -123.5f, -86.0f,
+            -122.0f, -74.0f,
+            widthStart = 2.8f, widthEnd = 2.6f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // Sawmill-to-Smelter Industrial Haulage Link: Sawmill South Gate (-152.0, -84.0) -> Smelter North Bypass (-152.0, -66.0)
+        b.addCurvedDirtRoad(
+            WorldGeography.SAWMILL_X, WorldGeography.SAWMILL_Z + 17.8f,
+            -152.0f, -78.0f,
+            -138.0f, -73.0f,
+            -128.0f, -66.0f,
+            widthStart = 2.5f, widthEnd = 2.5f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
         addAnnoSettlement(
             -152f, 16f, scale = 1.05f, houseCount = 8, style = RegionStyle.EUROPEAN,
             hasMarketHall = false, hasWarehouse = true, hasPasture = true, hasWheat = true,
@@ -1830,6 +1903,24 @@ object WorldSettlementBuilder {
             52.94f, 11.0f, 82.0f, 11.0f, 120.0f, 8.0f, 151.8f, 8.0f,
             widthStart = 2.7f, widthEnd = 2.7f * 1.08f,
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = true, maxStepLen = 4.0f
+        )
+        // Garrison Approach Lane: Sword Barracks South Gate (98, -17.0) -> East Highway (98, 9.8)
+        b.addCurvedDirtRoad(
+            WorldGeography.BARRACKS_X, WorldGeography.BARRACKS_Z + 17.0f,
+            WorldGeography.BARRACKS_X, -8.0f,
+            WorldGeography.BARRACKS_X, 1.0f,
+            WorldGeography.BARRACKS_X, 9.8f,
+            widthStart = 2.6f, widthEnd = 2.5f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // Cavalry Training Grounds Avenue: Cavalry South Gate (98, -64.0) -> East Military Boulevard (123, -34) -> East Highway (123, 8.8)
+        b.addCurvedDirtRoad(
+            WorldGeography.CAVALRY_BARRACKS_X, WorldGeography.CAVALRY_BARRACKS_Z + 18.0f,
+            WorldGeography.CAVALRY_BARRACKS_X + 18.0f, -58.0f,
+            122.0f, -34.0f,
+            122.0f, 8.8f,
+            widthStart = 2.7f, widthEnd = 2.5f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 4.0f
         )
         addAnnoSettlement(
             158f, 8f, scale = 1.08f, houseCount = 9, style = RegionStyle.EUROPEAN,
@@ -1854,6 +1945,42 @@ object WorldSettlementBuilder {
             21.0f, 54.94f, 21.0f, 78.0f, 32.0f, 106.0f, 32.0f, 133.5f,
             widthStart = 2.6f, widthEnd = 2.7f * 1.05f,
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = true, maxStepLen = 4.0f
+        )
+        // Horse Stables Ranch Lane: South Avenue (25.0, 86.7) -> Horse Stables West Entrance Arch (47.5, 86.7)
+        b.addCurvedDirtRoad(
+            25.0f, WorldGeography.HORSE_STABLE_Z + 0.7f,
+            32.5f, WorldGeography.HORSE_STABLE_Z + 0.7f,
+            40.0f, WorldGeography.HORSE_STABLE_Z + 0.7f,
+            WorldGeography.HORSE_STABLE_X - 18.2f, WorldGeography.HORSE_STABLE_Z + 0.7f,
+            widthStart = 2.4f, widthEnd = 2.6f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // Grand Marketplace North Trade Boulevard: Marketplace North Gate (120, 72.5) -> East Cattle Ranch Bypass (124, 44) -> East Highway (122, 8.8)
+        b.addCurvedDirtRoad(
+            WorldGeography.MARKETPLACE_X, WorldGeography.MARKETPLACE_Z - 17.5f,
+            124.5f, 56.0f,
+            124.5f, 30.0f,
+            122.0f, 8.8f,
+            widthStart = 2.9f, widthEnd = 2.6f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 4.0f
+        )
+        // Grand Marketplace West Promenade: Marketplace West Gate (98.5, 90.0) -> South of Horse Stables (64, 111) -> South Avenue (29.5, 114.0)
+        b.addCurvedDirtRoad(
+            WorldGeography.MARKETPLACE_X - 21.5f, WorldGeography.MARKETPLACE_Z,
+            90.5f, 107.0f,
+            62.0f, 112.0f,
+            29.5f, 114.0f,
+            widthStart = 2.8f, widthEnd = 2.5f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 4.0f
+        )
+        // Fruit Orchard Harvest Lane: Orchard East Gate (-9.5, 132.0) -> South Avenue (31.0, 132.0)
+        b.addCurvedDirtRoad(
+            WorldGeography.ORCHARD_X + 22.5f, WorldGeography.ORCHARD_Z,
+            2.0f, 131.0f,
+            16.0f, 131.5f,
+            31.0f, 132.0f,
+            widthStart = 2.7f, widthEnd = 2.5f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
         )
         addAnnoSettlement(
             32f, 138f, scale = 1.05f, houseCount = 8, style = RegionStyle.EUROPEAN,
