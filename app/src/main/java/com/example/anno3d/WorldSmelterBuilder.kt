@@ -491,13 +491,17 @@ object WorldSmelterBuilder {
     fun buildSmelterSmokeOrigins(): List<SmokeOrigin> {
         val ox = WorldGeography.SMELTER_X
         val oz = WorldGeography.SMELTER_Z
-        val yEast = renderedTerrainY(ox + 12.6f, oz - 11.4f) + 17.85f
-        val yWest = renderedTerrainY(ox - 11.2f, oz - 11.6f) + 15.75f
-        val yBlast = renderedTerrainY(ox - 4.2f, oz - 2.8f) + 10.10f
+        val ls = WorldGeography.OUTER_LANDMARK_SCALE
+        val xEast = ox + 12.6f * ls; val zEast = oz - 11.4f * ls
+        val xWest = ox - 11.2f * ls; val zWest = oz - 11.6f * ls
+        val xBlast = ox - 4.2f * ls; val zBlast = oz - 2.8f * ls
+        val yEast = renderedTerrainY(xEast, zEast) + 17.85f * ls
+        val yWest = renderedTerrainY(xWest, zWest) + 15.75f * ls
+        val yBlast = renderedTerrainY(xBlast, zBlast) + 10.10f * ls
         return listOf(
-            SmokeOrigin(ox + 12.6f, yEast, oz - 11.4f),
-            SmokeOrigin(ox - 11.2f, yWest, oz - 11.6f),
-            SmokeOrigin(ox - 4.2f, yBlast, oz - 2.8f)
+            SmokeOrigin(xEast, yEast, zEast),
+            SmokeOrigin(xWest, yWest, zWest),
+            SmokeOrigin(xBlast, yBlast, zBlast)
         )
     }
 

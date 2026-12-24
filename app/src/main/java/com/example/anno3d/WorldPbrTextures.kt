@@ -46,7 +46,9 @@ data class WorldPbrBitmaps(
     val pigSkinDiff: Bitmap,
     val pigSkinBr: Bitmap,
     val cowHideDiff: Bitmap,
-    val cowHideBr: Bitmap
+    val cowHideBr: Bitmap,
+    val waterNormal: Bitmap,
+    val waterOptics: Bitmap
 )
 
 data class WorldPbrGl(
@@ -58,6 +60,8 @@ data class WorldPbrGl(
     val sandSnowBrTex: Int,
     val foliageDiffTex: Int,
     val foliageBrTex: Int,
+    val waterNormalTex: Int,
+    val waterOpticsTex: Int,
     val plowedSoilMat: MaterialGl,
     val palaceLimestoneMat: MaterialGl,
     val palaceFacadeMat: MaterialGl,
@@ -127,6 +131,9 @@ object WorldPbrTextures {
             val d = drawCowHideTile512()
             d to deriveSobelBumpRough(d, baseRough = 0.50f, bumpScale = 2.8f)
         })
+        val waterF = pool.submit(Callable {
+            UltraWaterTextures.createUltraWaterPbr512()
+        })
         return {
             val (grassDiff, grassBr) = grassF.get()
             val (rockDiff, rockBr) = rockF.get()
@@ -140,6 +147,7 @@ object WorldPbrTextures {
             val (pigMudDiff, pigMudBr) = pigMudF.get()
             val (pigSkinDiff, pigSkinBr) = pigSkinF.get()
             val (cowHideDiff, cowHideBr) = cowHideF.get()
+            val (waterNormal, waterOptics) = waterF.get()
             WorldPbrBitmaps(
                 grassDiff = grassDiff,
                 grassBr = grassBr,
@@ -164,7 +172,9 @@ object WorldPbrTextures {
                 pigSkinDiff = pigSkinDiff,
                 pigSkinBr = pigSkinBr,
                 cowHideDiff = cowHideDiff,
-                cowHideBr = cowHideBr
+                cowHideBr = cowHideBr,
+                waterNormal = waterNormal,
+                waterOptics = waterOptics
             )
         }
     }
@@ -197,6 +207,7 @@ object WorldPbrTextures {
         private var rockDiffTex = 0; private var rockBrTex = 0
         private var sandSnowDiffTex = 0; private var sandSnowBrTex = 0
         private var foliageDiffTex = 0; private var foliageBrTex = 0
+        private var waterNormalTex = 0; private var waterOpticsTex = 0
         private var plowedSoilMat: MaterialGl? = null
         private var palaceLimestoneMat: MaterialGl? = null
         private var palaceFacadeMat: MaterialGl? = null
@@ -284,12 +295,16 @@ object WorldPbrTextures {
                         roughnessBase = 0.58f, bumpStrength = 0.24f, metalness = 0.01f, translucency = 0.12f
                     )
                 }
-                else -> {
+                11 -> {
                     cowHideMat = MaterialGl(
                         diffuseTex = uploadAndFree(bmps.cowHideDiff),
                         bumpRoughTex = uploadAndFree(bmps.cowHideBr),
                         roughnessBase = 0.48f, bumpStrength = 0.34f, metalness = 0.02f, translucency = 0.08f
                     )
+                }
+                else -> {
+                    waterNormalTex = uploadAndFree(bmps.waterNormal)
+                    waterOpticsTex = uploadAndFree(bmps.waterOptics)
                     val stableSandMat = MaterialGl(
                         diffuseTex = sandSnowDiffTex,
                         bumpRoughTex = sandSnowBrTex,
@@ -304,6 +319,8 @@ object WorldPbrTextures {
                         sandSnowBrTex = sandSnowBrTex,
                         foliageDiffTex = foliageDiffTex,
                         foliageBrTex = foliageBrTex,
+                        waterNormalTex = waterNormalTex,
+                        waterOpticsTex = waterOpticsTex,
                         plowedSoilMat = plowedSoilMat!!,
                         palaceLimestoneMat = palaceLimestoneMat!!,
                         palaceFacadeMat = palaceFacadeMat!!,
@@ -327,7 +344,8 @@ object WorldPbrTextures {
                 bmps.plowedSoilDiff, bmps.plowedSoilBr, bmps.palaceLimestoneDiff, bmps.palaceLimestoneBr,
                 bmps.palaceFacadeDiff, bmps.palaceFacadeBr, bmps.palaceGoldDiff, bmps.palaceGoldBr,
                 bmps.palaceMansardDiff, bmps.palaceMansardBr, bmps.pigMudGroundDiff, bmps.pigMudGroundBr,
-                bmps.pigSkinDiff, bmps.pigSkinBr, bmps.cowHideDiff, bmps.cowHideBr
+                bmps.pigSkinDiff, bmps.pigSkinBr, bmps.cowHideDiff, bmps.cowHideBr,
+                bmps.waterNormal, bmps.waterOptics
             )
             for (b in all) {
                 if (!b.isRecycled) b.recycle()

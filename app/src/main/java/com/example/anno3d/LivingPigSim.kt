@@ -502,10 +502,12 @@ class LivingPigSim {
 
             if (!farmVisible) continue
 
-            val wx = ox + st.lx
-            val wz = oz + st.lz
+            val ls = WorldGeography.OUTER_LANDMARK_SCALE
+            val wx = ox + st.lx * ls
+            val wz = oz + st.lz * ls
             val wy = WorldPigFarmBuilder.pigGroundY(wx, wz)
-            if (!worldExpansion.isSphereVisible(wx, wy + 0.55f * st.scale, wz, 1.35f * st.scale)) continue
+            val effScale = st.scale * ls
+            if (!worldExpansion.isSphereVisible(wx, wy + 0.55f * effScale, wz, 1.35f * effScale)) continue
 
             val k = visCount++
             visBreedOrd[k] = st.breed.ordinal
@@ -514,7 +516,7 @@ class LivingPigSim {
             visZ[k] = wz
             visCos[k] = cos(st.heading)
             visSin[k] = sin(st.heading)
-            visScale[k] = st.scale
+            visScale[k] = effScale
             visGait[k] = st.gaitPhase
             visWalk[k] = st.walkBlend
             visRoot[k] = st.rootPitch

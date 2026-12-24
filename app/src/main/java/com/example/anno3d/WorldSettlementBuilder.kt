@@ -1722,36 +1722,37 @@ object WorldSettlementBuilder {
             val centerSample = WorldGeography.sampleTerrain(cx, cz)
             if (centerSample.waterDepth > 0f || centerSample.height < 0.25f) return
 
+            val effScale = scale * WorldGeography.OUTER_LANDMARK_SCALE
             // Four non-overlapping dirt avenues radiating cleanly from under the cobblestone town plaza
-            val plazaHalfW = (if (hasMarketHall) 13.5f else 10.5f) * scale * 0.5f
-            val plazaHalfD = (if (hasMarketHall) 12.0f else 10.5f) * scale * 0.5f
-            val roadW = 2.7f * scale
-            if (!skipWestSpoke) addDirtRoad(cx - 28f * scale, cz, cx - plazaHalfW + 0.8f * scale, cz, roadW, fadeStart = true, fadeEnd = false)
-            if (!skipEastSpoke) addDirtRoad(cx + plazaHalfW - 0.8f * scale, cz, cx + 28f * scale, cz, roadW, fadeStart = false, fadeEnd = true)
-            if (!skipNorthSpoke) addDirtRoad(cx, cz - 26f * scale, cx, cz - plazaHalfD + 0.8f * scale, roadW, fadeStart = true, fadeEnd = false)
-            if (!skipSouthSpoke) addDirtRoad(cx, cz + plazaHalfD - 0.8f * scale, cx, cz + 26f * scale, roadW, fadeStart = false, fadeEnd = true)
+            val plazaHalfW = (if (hasMarketHall) 13.5f else 10.5f) * effScale * 0.5f
+            val plazaHalfD = (if (hasMarketHall) 12.0f else 10.5f) * effScale * 0.5f
+            val roadW = 2.7f * effScale
+            if (!skipWestSpoke) addDirtRoad(cx - 28f * effScale, cz, cx - plazaHalfW + 0.8f * effScale, cz, roadW, fadeStart = true, fadeEnd = false)
+            if (!skipEastSpoke) addDirtRoad(cx + plazaHalfW - 0.8f * effScale, cz, cx + 28f * effScale, cz, roadW, fadeStart = false, fadeEnd = true)
+            if (!skipNorthSpoke) addDirtRoad(cx, cz - 26f * effScale, cx, cz - plazaHalfD + 0.8f * effScale, roadW, fadeStart = true, fadeEnd = false)
+            if (!skipSouthSpoke) addDirtRoad(cx, cz + plazaHalfD - 0.8f * effScale, cx, cz + 26f * effScale, roadW, fadeStart = false, fadeEnd = true)
 
             if (hasMarketHall) {
-                b.addMarketHallAndPlaza(cx, cz, scale, style)
+                b.addMarketHallAndPlaza(cx, cz, effScale, style)
             } else {
-                b.addGroundPatch(MatId.STONE_LIGHT, cx, cz, 10.5f * scale, 10.5f * scale, 0f, 0.84f, 0.79f, 0.70f, 3.5f, 3.5f, yLift = 0.18f, subDivX = 3, subDivZ = 3)
+                b.addGroundPatch(MatId.STONE_LIGHT, cx, cz, 10.5f * effScale, 10.5f * effScale, 0f, 0.84f, 0.79f, 0.70f, 3.5f, 3.5f, yLift = 0.18f, subDivX = 3, subDivZ = 3)
             }
 
             if (hasTower) {
-                b.addLandmarkTower(cx + 8.5f * scale, cz - 9.5f * scale, scale * 0.95f, style)
+                b.addLandmarkTower(cx + 8.5f * effScale, cz - 9.5f * effScale, effScale * 0.95f, style)
             }
 
             if (hasWarehouse) {
-                b.addWarehouseAndSilo(cx - 17.5f * scale, cz - 14.5f * scale, 0.15f, scale)
+                b.addWarehouseAndSilo(cx - 17.5f * effScale, cz - 14.5f * effScale, 0.15f, effScale)
             }
 
             if (hasPasture) {
-                b.addSheepPastureAndBarn(cx + 18.5f * scale, cz + 14.5f * scale, -0.10f, scale)
+                b.addSheepPastureAndBarn(cx + 18.5f * effScale, cz + 14.5f * effScale, -0.10f, effScale)
             }
 
             if (hasWheat) {
-                b.addGoldenWheatField(cx - 21.5f * scale, cz + 13.5f * scale, 16.5f * scale, 13.0f * scale, 0.08f, scale, rng)
-                b.addPlowedCropField(cx + 21.0f * scale, cz - 12.5f * scale, 15.5f * scale, 12.0f * scale, -0.06f, scale, rng)
+                b.addGoldenWheatField(cx - 21.5f * effScale, cz + 13.5f * effScale, 16.5f * effScale, 13.0f * effScale, 0.08f, effScale, rng)
+                b.addPlowedCropField(cx + 21.0f * effScale, cz - 12.5f * effScale, 15.5f * effScale, 12.0f * effScale, -0.06f, effScale, rng)
             }
 
             val isOasis = style == RegionStyle.OASIS
@@ -1760,7 +1761,7 @@ object WorldSettlementBuilder {
                 val idxInRing = if (ring == 1) i else i - 8
                 val ringTotal = if (ring == 1) minOf(8, houseCount) else max(1, houseCount - 8)
                 val ang = (idxInRing.toFloat() / ringTotal) * TWO_PI + (ring * 0.38f) + (rng.nextFloat() - 0.5f) * 0.22f
-                val rad = (if (ring == 1) 11.2f else 19.2f) * scale + rng.nextFloat() * 3.0f * scale
+                val rad = (if (ring == 1) 11.2f else 19.2f) * effScale + rng.nextFloat() * 3.0f * effScale
                 val hx = cx + cos(ang) * rad
                 val hz = cz + sin(ang) * rad
                 val hw = 2.45f + rng.nextFloat() * 0.55f
@@ -1768,7 +1769,7 @@ object WorldSettlementBuilder {
                 val stories = if (rng.nextFloat() > 0.48f) 3 else 2
                 val rot = (rng.nextInt(4) * (PI * 0.5)).toFloat()
                 b.addAnnoTownhouse(
-                    hx, hz, rot, scale,
+                    hx, hz, rot, effScale,
                     hw, hd, stories,
                     pickWall(style), pickRoof(style),
                     flatOasis = isOasis && rng.nextFloat() < 0.65f
@@ -1778,7 +1779,7 @@ object WorldSettlementBuilder {
             // Courtyard oak trees framing the town square & cottages
             for (t in 0 until 4) {
                 val a = t * (PI.toFloat() * 0.5f) + 0.62f
-                b.addCourtyardOak(cx + cos(a) * 14.5f * scale, cz + sin(a) * 14.5f * scale, scale * 1.15f)
+                b.addCourtyardOak(cx + cos(a) * 14.5f * effScale, cz + sin(a) * 14.5f * effScale, effScale * 1.15f)
             }
 
             // Flush this town into tight bounding-sphere GPU chunks for ultra-fast frustum culling!
@@ -1814,82 +1815,101 @@ object WorldSettlementBuilder {
         // Continuous unbroken cubic-Bezier highways directly bridge each of the 4 village
         // road exits straight into the 4 suburb cobblestone plazas (ZERO gaps or fade breaks!).
         // =========================================================================
+        val ls = WorldGeography.OUTER_LANDMARK_SCALE
         // West Gateway: village H5 (-58, 11) -> West Suburb (-152, 16) East plaza edge
         b.addCurvedDirtRoad(
-            -57.94f, 11.0f, -84.0f, 11.0f, -118.0f, 16.0f, -147.5f, 16.0f,
-            widthStart = 2.7f, widthEnd = 2.7f * 1.05f,
+            -57.94f, 11.0f, -84.0f, 11.0f, -118.0f, 16.0f, -148.8f, 16.0f,
+            widthStart = 2.7f, widthEnd = 2.7f * 1.05f * ls,
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = true, maxStepLen = 4.0f
         )
-        // Spearman Barracks Approach Lane: South Gate (-98, -17.0) -> West Highway (-98, 13.0)
+        // Spearman Barracks Approach Lane: South Gate -> West Highway
         b.addCurvedDirtRoad(
-            WorldGeography.SPEAR_BARRACKS_X, WorldGeography.SPEAR_BARRACKS_Z + 17.0f,
+            WorldGeography.SPEAR_BARRACKS_X, WorldGeography.SPEAR_BARRACKS_Z + 16.8f * ls,
             WorldGeography.SPEAR_BARRACKS_X, -7.0f,
             WorldGeography.SPEAR_BARRACKS_X, 3.0f,
             WorldGeography.SPEAR_BARRACKS_X, 13.0f,
-            widthStart = 2.6f, widthEnd = 2.5f,
+            widthStart = 2.4f, widthEnd = 2.4f,
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
         )
-        // Siege Workshop Heavy-Wagon Boulevard: Siege South Gate (-98, -64.0) -> West Military Boulevard (-122, -34) -> West Highway (-122, 14.2)
+        // Siege Workshop Heavy-Wagon Boulevard: Siege South Gate -> West Military Boulevard -> West Highway
         b.addCurvedDirtRoad(
-            WorldGeography.SIEGE_WORKSHOP_X, WorldGeography.SIEGE_WORKSHOP_Z + 18.0f,
-            WorldGeography.SIEGE_WORKSHOP_X - 18.0f, -58.0f,
+            WorldGeography.SIEGE_WORKSHOP_X, WorldGeography.SIEGE_WORKSHOP_Z + 17.8f * ls,
+            WorldGeography.SIEGE_WORKSHOP_X - 16.0f, -58.0f,
             -122.0f, -34.0f,
+            -122.0f, 14.2f,
+            widthStart = 2.6f, widthEnd = 2.5f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 4.0f
+        )
+        // Archery Training Barracks Approach Lane: North Gate -> West Highway
+        b.addCurvedDirtRoad(
+            WorldGeography.ARCHERY_BARRACKS_X, WorldGeography.ARCHERY_BARRACKS_Z - 16.8f * ls,
+            WorldGeography.ARCHERY_BARRACKS_X, 24.0f,
+            WorldGeography.ARCHERY_BARRACKS_X, 18.0f,
+            WorldGeography.ARCHERY_BARRACKS_X, 13.2f,
+            widthStart = 2.4f, widthEnd = 2.4f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // Grand Troop Rally Point Military Assembly Boulevard: North Triumphal Gate -> West Military Corridor -> West Highway
+        b.addCurvedDirtRoad(
+            WorldGeography.RALLY_POINT_X, WorldGeography.RALLY_POINT_Z - 19.2f * ls,
+            WorldGeography.RALLY_POINT_X - 18.0f, 68.5f,
+            -123.5f, 44.0f,
             -122.0f, 14.2f,
             widthStart = 2.9f, widthEnd = 2.6f,
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 4.0f
         )
-        // Archery Training Barracks Approach Lane: North Gate (-98, 27.0) -> West Highway (-98, 13.2)
+        // Industrial Smelter Ore Haulage Road: Smelter South Gate -> West Foundry Curve -> West Highway
         b.addCurvedDirtRoad(
-            WorldGeography.ARCHERY_BARRACKS_X, WorldGeography.ARCHERY_BARRACKS_Z - 17.0f,
-            WorldGeography.ARCHERY_BARRACKS_X, 22.0f,
-            WorldGeography.ARCHERY_BARRACKS_X, 17.5f,
-            WorldGeography.ARCHERY_BARRACKS_X, 13.2f,
-            widthStart = 2.6f, widthEnd = 2.5f,
-            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
-        )
-        // Grand Troop Rally Point Military Assembly Boulevard: North Triumphal Gate (-98, 74.5) -> West Military Corridor (-123, 44) -> West Highway (-122, 14.2)
-        b.addCurvedDirtRoad(
-            WorldGeography.RALLY_POINT_X, WorldGeography.RALLY_POINT_Z - 19.5f,
-            WorldGeography.RALLY_POINT_X - 18.0f, 68.5f,
-            -123.5f, 44.0f,
-            -122.0f, 14.2f,
-            widthStart = 3.2f, widthEnd = 2.8f,
-            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 4.0f
-        )
-        // Industrial Smelter Ore Haulage Road: Smelter South Gate (-152, -30.5) -> West Foundry Curve (-134, -8) -> West Highway (-123, 14.2)
-        b.addCurvedDirtRoad(
-            WorldGeography.SMELTER_X, WorldGeography.SMELTER_Z + 17.5f,
+            WorldGeography.SMELTER_X, WorldGeography.SMELTER_Z + 17.2f * ls,
             -150.0f, -15.0f,
             -134.0f, -4.0f,
             -123.0f, 14.2f,
-            widthStart = 3.0f, widthEnd = 2.7f,
+            widthStart = 2.7f, widthEnd = 2.5f,
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 4.0f
         )
-        // Smelter Ingot Supply Lane: Smelter East Gate (-130.5, -48.0) -> Siege Workshop Industrial Corridor (-123.0, -58.0)
+        // Smelter Ingot Supply Lane: Smelter East Gate -> Siege Workshop Industrial Corridor
         b.addCurvedDirtRoad(
-            WorldGeography.SMELTER_X + 21.5f, WorldGeography.SMELTER_Z,
-            -126.5f, -49.5f,
-            -124.5f, -54.0f,
+            WorldGeography.SMELTER_X + 21.0f * ls, WorldGeography.SMELTER_Z,
+            -128.5f, -49.5f,
+            -125.0f, -54.0f,
             -123.0f, -60.0f,
-            widthStart = 2.6f, widthEnd = 2.5f,
+            widthStart = 2.4f, widthEnd = 2.4f,
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
         )
-        // Sawmill Lumber Supply Road: Sawmill East Gate (-130.0, -102.0) -> Siege Workshop West Approach (-122.0, -76.0)
+        // Sawmill Lumber Supply Road: Sawmill East Gate -> Siege Workshop West Approach
         b.addCurvedDirtRoad(
-            WorldGeography.SAWMILL_X + 22.0f, WorldGeography.SAWMILL_Z,
-            -125.0f, -96.0f,
-            -123.5f, -86.0f,
+            WorldGeography.SAWMILL_X + 21.5f * ls, WorldGeography.SAWMILL_Z,
+            -126.5f, -96.0f,
+            -124.0f, -86.0f,
             -122.0f, -74.0f,
-            widthStart = 2.8f, widthEnd = 2.6f,
+            widthStart = 2.5f, widthEnd = 2.4f,
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
         )
-        // Sawmill-to-Smelter Industrial Haulage Link: Sawmill South Gate (-152.0, -84.0) -> Smelter North Bypass (-152.0, -66.0)
+        // Sawmill-to-Smelter Industrial Haulage Link: Sawmill South Gate -> Smelter North Bypass
         b.addCurvedDirtRoad(
-            WorldGeography.SAWMILL_X, WorldGeography.SAWMILL_Z + 17.8f,
+            WorldGeography.SAWMILL_X, WorldGeography.SAWMILL_Z + 17.5f * ls,
             -152.0f, -78.0f,
             -138.0f, -73.0f,
             -128.0f, -66.0f,
-            widthStart = 2.5f, widthEnd = 2.5f,
+            widthStart = 2.4f, widthEnd = 2.4f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // Mushroom Farm South Harvest Lane: Mushroom Farm South Gate -> Siege/Sawmill NW Corridor
+        b.addCurvedDirtRoad(
+            WorldGeography.MUSHROOM_FARM_X, WorldGeography.MUSHROOM_FARM_Z + 16.8f * ls,
+            -104.0f, -112.0f,
+            -118.0f, -102.0f,
+            -124.0f, -86.0f,
+            widthStart = 2.4f, widthEnd = 2.4f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // Mushroom Farm West Oak-Log Supply Lane: Mushroom Farm West Gate -> Sawmill East Gate
+        b.addCurvedDirtRoad(
+            WorldGeography.MUSHROOM_FARM_X - 20.6f * ls, WorldGeography.MUSHROOM_FARM_Z,
+            -124.0f, -134.0f,
+            -130.0f, -116.0f,
+            WorldGeography.SAWMILL_X + 21.5f * ls, WorldGeography.SAWMILL_Z,
+            widthStart = 2.3f, widthEnd = 2.4f,
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
         )
         addAnnoSettlement(
@@ -1900,27 +1920,109 @@ object WorldSettlementBuilder {
 
         // East Gateway: village H5 (53, 11) -> East Suburb (158, 8) West plaza edge
         b.addCurvedDirtRoad(
-            52.94f, 11.0f, 82.0f, 11.0f, 120.0f, 8.0f, 151.8f, 8.0f,
-            widthStart = 2.7f, widthEnd = 2.7f * 1.08f,
+            52.94f, 11.0f, 82.0f, 11.0f, 120.0f, 8.0f, 153.2f, 8.0f,
+            widthStart = 2.7f, widthEnd = 2.7f * 1.08f * ls,
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = true, maxStepLen = 4.0f
         )
-        // Garrison Approach Lane: Sword Barracks South Gate (98, -17.0) -> East Highway (98, 9.8)
+        // Garrison Approach Lane: Sword Barracks South Gate -> East Highway
         b.addCurvedDirtRoad(
-            WorldGeography.BARRACKS_X, WorldGeography.BARRACKS_Z + 17.0f,
+            WorldGeography.BARRACKS_X, WorldGeography.BARRACKS_Z + 16.8f * ls,
             WorldGeography.BARRACKS_X, -8.0f,
             WorldGeography.BARRACKS_X, 1.0f,
             WorldGeography.BARRACKS_X, 9.8f,
+            widthStart = 2.4f, widthEnd = 2.4f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // Cavalry Training Grounds Avenue: Cavalry South Gate -> East Military Boulevard -> East Highway
+        b.addCurvedDirtRoad(
+            WorldGeography.CAVALRY_BARRACKS_X, WorldGeography.CAVALRY_BARRACKS_Z + 17.8f * ls,
+            WorldGeography.CAVALRY_BARRACKS_X + 16.0f, -58.0f,
+            122.0f, -34.0f,
+            122.0f, 8.8f,
+            widthStart = 2.5f, widthEnd = 2.4f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 4.0f
+        )
+        // Medical Clinic Approach Promenade: Clinic South Gate -> East Military Boulevard -> East Highway
+        b.addCurvedDirtRoad(
+            WorldGeography.CLINIC_X, WorldGeography.CLINIC_Z + 16.8f * ls,
+            150.0f, -24.0f,
+            134.0f, -12.0f,
+            122.0f, 8.8f,
+            widthStart = 2.6f, widthEnd = 2.4f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 4.0f
+        )
+        // Medical Clinic West Emergency Lane: Clinic West Gate -> Barracks / Cavalry Boulevard
+        b.addCurvedDirtRoad(
+            WorldGeography.CLINIC_X - 20.2f * ls, WorldGeography.CLINIC_Z,
+            130.0f, -48.0f,
+            125.0f, -44.0f,
+            122.0f, -34.0f,
+            widthStart = 2.3f, widthEnd = 2.3f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // Pottery Workshop South Trade Lane: Pottery South Gate -> Clinic North-West Junction -> East Boulevard
+        b.addCurvedDirtRoad(
+            WorldGeography.POTTERY_X, WorldGeography.POTTERY_Z + 16.8f * ls,
+            148.0f, -74.0f,
+            134.0f, -66.0f,
+            122.0f, -52.0f,
+            widthStart = 2.5f, widthEnd = 2.4f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // Pottery Workshop West Craft Lane: Pottery West Gate -> Cavalry / NE Boulevard
+        b.addCurvedDirtRoad(
+            WorldGeography.POTTERY_X - 20.6f * ls, WorldGeography.POTTERY_Z,
+            129.0f, -96.0f,
+            125.0f, -84.0f,
+            122.0f, -66.0f,
+            widthStart = 2.4f, widthEnd = 2.3f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // NE Silk & Textile Production Chain Boulevard:
+        // 1. Silkworm Farm West Gate -> Weaving Mill East Gate (Raw Silk Supply Road)
+        b.addCurvedDirtRoad(
+            WorldGeography.SILKWORM_FARM_X - 21.0f * ls, WorldGeography.SILKWORM_FARM_Z,
+            184.0f, -149.0f,
+            176.0f, -151.0f,
+            WorldGeography.WEAVING_MILL_X + 21.0f * ls, WorldGeography.WEAVING_MILL_Z,
+            widthStart = 2.5f, widthEnd = 2.5f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // 2. Weaving Mill West Gate -> Garment Workshop East Gate (Dyed Silk & Cloth Delivery Road)
+        b.addCurvedDirtRoad(
+            WorldGeography.WEAVING_MILL_X - 21.0f * ls, WorldGeography.WEAVING_MILL_Z,
+            130.0f, -151.0f,
+            122.0f, -149.0f,
+            WorldGeography.GARMENT_WORKSHOP_X + 20.6f * ls, WorldGeography.GARMENT_WORKSHOP_Z,
+            widthStart = 2.5f, widthEnd = 2.5f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // 3. Garment Workshop West Boutique Avenue -> North Suburb East Plaza (Direct link to North Avenue & Village!)
+        b.addCurvedDirtRoad(
+            WorldGeography.GARMENT_WORKSHOP_X - 20.6f * ls, WorldGeography.GARMENT_WORKSHOP_Z,
+            66.0f, -147.0f,
+            48.0f, -144.0f,
+            24.0f, -142.0f,
             widthStart = 2.6f, widthEnd = 2.5f,
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
         )
-        // Cavalry Training Grounds Avenue: Cavalry South Gate (98, -64.0) -> East Military Boulevard (123, -34) -> East Highway (123, 8.8)
+        // 4. Weaving Mill South Trade Lane -> NE Artisan Corridor (linking to Pottery, Cavalry & East Highway)
         b.addCurvedDirtRoad(
-            WorldGeography.CAVALRY_BARRACKS_X, WorldGeography.CAVALRY_BARRACKS_Z + 18.0f,
-            WorldGeography.CAVALRY_BARRACKS_X + 18.0f, -58.0f,
-            122.0f, -34.0f,
-            122.0f, 8.8f,
-            widthStart = 2.7f, widthEnd = 2.5f,
-            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 4.0f
+            WorldGeography.WEAVING_MILL_X, WorldGeography.WEAVING_MILL_Z + 17.2f * ls,
+            142.0f, -126.0f,
+            128.0f, -116.0f,
+            124.0f, -96.0f,
+            widthStart = 2.4f, widthEnd = 2.4f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // 5. Silkworm Farm South Orchard Spur -> Weaving Mill South Trade Junction
+        b.addCurvedDirtRoad(
+            WorldGeography.SILKWORM_FARM_X, WorldGeography.SILKWORM_FARM_Z + 17.2f * ls,
+            196.0f, -126.0f,
+            174.0f, -124.0f,
+            142.0f, -126.0f,
+            widthStart = 2.3f, widthEnd = 2.4f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
         )
         addAnnoSettlement(
             158f, 8f, scale = 1.08f, houseCount = 9, style = RegionStyle.EUROPEAN,
@@ -1930,8 +2032,8 @@ object WorldSettlementBuilder {
 
         // North Gateway: village V3 (6, -44) -> North Suburb (16, -142) South plaza edge
         b.addCurvedDirtRoad(
-            6.0f, -43.94f, 6.0f, -72.0f, 16.0f, -106.0f, 16.0f, -137.4f,
-            widthStart = 2.5f, widthEnd = 2.7f * 1.08f,
+            6.0f, -43.94f, 6.0f, -72.0f, 16.0f, -106.0f, 16.0f, -138.6f,
+            widthStart = 2.5f, widthEnd = 2.7f * 1.08f * ls,
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = true, maxStepLen = 4.0f
         )
         addAnnoSettlement(
@@ -1942,45 +2044,112 @@ object WorldSettlementBuilder {
 
         // South Gateway: village V4 (21, 55) -> South Suburb (32, 138) North plaza edge
         b.addCurvedDirtRoad(
-            21.0f, 54.94f, 21.0f, 78.0f, 32.0f, 106.0f, 32.0f, 133.5f,
-            widthStart = 2.6f, widthEnd = 2.7f * 1.05f,
+            21.0f, 54.94f, 21.0f, 78.0f, 32.0f, 106.0f, 32.0f, 134.8f,
+            widthStart = 2.6f, widthEnd = 2.7f * 1.05f * ls,
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = true, maxStepLen = 4.0f
         )
-        // Horse Stables Ranch Lane: South Avenue (25.0, 86.7) -> Horse Stables West Entrance Arch (47.5, 86.7)
+        // Horse Stables Ranch Lane: South Avenue -> Horse Stables West Entrance Arch
         b.addCurvedDirtRoad(
-            25.0f, WorldGeography.HORSE_STABLE_Z + 0.7f,
-            32.5f, WorldGeography.HORSE_STABLE_Z + 0.7f,
-            40.0f, WorldGeography.HORSE_STABLE_Z + 0.7f,
-            WorldGeography.HORSE_STABLE_X - 18.2f, WorldGeography.HORSE_STABLE_Z + 0.7f,
-            widthStart = 2.4f, widthEnd = 2.6f,
+            25.0f, WorldGeography.HORSE_STABLE_Z + 0.7f * ls,
+            32.5f, WorldGeography.HORSE_STABLE_Z + 0.7f * ls,
+            42.0f, WorldGeography.HORSE_STABLE_Z + 0.7f * ls,
+            WorldGeography.HORSE_STABLE_X - 18.0f * ls, WorldGeography.HORSE_STABLE_Z + 0.7f * ls,
+            widthStart = 2.3f, widthEnd = 2.4f,
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
         )
-        // Grand Marketplace North Trade Boulevard: Marketplace North Gate (120, 72.5) -> East Cattle Ranch Bypass (124, 44) -> East Highway (122, 8.8)
+        // Grand Marketplace North Trade Boulevard: Marketplace North Gate -> East Cattle Ranch Bypass -> East Highway
         b.addCurvedDirtRoad(
-            WorldGeography.MARKETPLACE_X, WorldGeography.MARKETPLACE_Z - 17.5f,
+            WorldGeography.MARKETPLACE_X, WorldGeography.MARKETPLACE_Z - 17.2f * ls,
             124.5f, 56.0f,
             124.5f, 30.0f,
             122.0f, 8.8f,
-            widthStart = 2.9f, widthEnd = 2.6f,
+            widthStart = 2.6f, widthEnd = 2.5f,
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 4.0f
         )
-        // Grand Marketplace West Promenade: Marketplace West Gate (98.5, 90.0) -> South of Horse Stables (64, 111) -> South Avenue (29.5, 114.0)
+        // Grand Marketplace West Promenade: Marketplace West Gate -> South of Horse Stables -> South Avenue
         b.addCurvedDirtRoad(
-            WorldGeography.MARKETPLACE_X - 21.5f, WorldGeography.MARKETPLACE_Z,
-            90.5f, 107.0f,
+            WorldGeography.MARKETPLACE_X - 21.2f * ls, WorldGeography.MARKETPLACE_Z,
+            92.5f, 107.0f,
             62.0f, 112.0f,
             29.5f, 114.0f,
-            widthStart = 2.8f, widthEnd = 2.5f,
+            widthStart = 2.5f, widthEnd = 2.4f,
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 4.0f
         )
-        // Fruit Orchard Harvest Lane: Orchard East Gate (-9.5, 132.0) -> South Avenue (31.0, 132.0)
+        // SE Logistics Hub Trade Corridor: Marketplace East Gate -> Medium Warehouse -> Large Warehouse
         b.addCurvedDirtRoad(
-            WorldGeography.ORCHARD_X + 22.5f, WorldGeography.ORCHARD_Z,
+            WorldGeography.MARKETPLACE_X + 21.2f * ls, WorldGeography.MARKETPLACE_Z,
+            146.0f, 92.0f,
+            154.0f, 94.5f,
+            WorldGeography.MEDIUM_WAREHOUSE_X - 17.8f * ls, WorldGeography.MEDIUM_WAREHOUSE_Z,
+            widthStart = 2.6f, widthEnd = 2.6f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // Small Warehouse North-South Freight Link: Small Warehouse South Gate -> Medium Warehouse North Gate
+        b.addCurvedDirtRoad(
+            WorldGeography.SMALL_WAREHOUSE_X, WorldGeography.SMALL_WAREHOUSE_Z + 11.4f * ls,
+            170.0f, 72.0f,
+            172.0f, 78.0f,
+            WorldGeography.MEDIUM_WAREHOUSE_X, WorldGeography.MEDIUM_WAREHOUSE_Z - 14.8f * ls,
+            widthStart = 2.3f, widthEnd = 2.4f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // Small Warehouse West Supply Lane: Small Warehouse West Gate -> Marketplace North Boulevard
+        b.addCurvedDirtRoad(
+            WorldGeography.SMALL_WAREHOUSE_X - 13.4f * ls, WorldGeography.SMALL_WAREHOUSE_Z,
+            146.0f, 57.5f,
+            135.0f, 56.5f,
+            124.5f, 56.0f,
+            widthStart = 2.3f, widthEnd = 2.4f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // Large Imperial Warehouse Main Freight Avenue: Large Warehouse West Gate -> Medium & Small Logistics Junction
+        b.addCurvedDirtRoad(
+            WorldGeography.LARGE_WAREHOUSE_X - 23.6f * ls, WorldGeography.LARGE_WAREHOUSE_Z,
+            196.0f, 82.0f,
+            188.0f, 78.0f,
+            171.5f, 76.0f,
+            widthStart = 3.0f, widthEnd = 2.6f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // Large Warehouse North Highway Spur: Large Warehouse North Gate -> East Trade Highway
+        b.addCurvedDirtRoad(
+            WorldGeography.LARGE_WAREHOUSE_X, WorldGeography.LARGE_WAREHOUSE_Z - 19.6f * ls,
+            222.0f, 44.0f,
+            214.0f, 24.0f,
+            204.0f, 12.0f,
+            widthStart = 2.9f, widthEnd = 2.8f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 4.0f
+        )
+        // Fruit Orchard Harvest Lane: Orchard East Gate -> South Avenue
+        b.addCurvedDirtRoad(
+            WorldGeography.ORCHARD_X + 22.0f * ls, WorldGeography.ORCHARD_Z,
             2.0f, 131.0f,
             16.0f, 131.5f,
             31.0f, 132.0f,
-            widthStart = 2.7f, widthEnd = 2.5f,
+            widthStart = 2.5f, widthEnd = 2.4f,
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // Hero Flower Meadow Garden Path: Flower Meadow East Entry -> Fruit Orchard West Edge
+        b.addCurvedDirtRoad(
+            WorldGeography.HERO_FLOWER_X + 20.0f, WorldGeography.HERO_FLOWER_Z,
+            -68.0f, 142.0f,
+            -58.0f, 136.0f,
+            WorldGeography.ORCHARD_X - 21.5f * ls, WorldGeography.ORCHARD_Z,
+            widthStart = 2.2f, widthEnd = 2.3f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // Coastal Seashore Road connecting Salt Pan ("아노 염전") <-> Sugarcane Plantation ("아노 사탕수수 재배지")
+        val spSite = WorldGeography.saltPanSite
+        val scSite = WorldGeography.sugarcaneSite
+        val midCoastX = (spSite.centerX + scSite.centerX) * 0.5f - (spSite.toSeaX + scSite.toSeaX) * 18f
+        val midCoastZ = (spSite.centerZ + scSite.centerZ) * 0.5f - (spSite.toSeaZ + scSite.toSeaZ) * 18f
+        b.addCurvedDirtRoad(
+            spSite.centerX - spSite.toSeaX * 22f, spSite.centerZ - spSite.toSeaZ * 22f,
+            midCoastX, midCoastZ,
+            midCoastX, midCoastZ,
+            scSite.centerX - scSite.toSeaX * 22f, scSite.centerZ - scSite.toSeaZ * 22f,
+            widthStart = 3.2f, widthEnd = 3.2f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 8.0f
         )
         addAnnoSettlement(
             32f, 138f, scale = 1.05f, houseCount = 8, style = RegionStyle.EUROPEAN,
@@ -2000,6 +2169,30 @@ object WorldSettlementBuilder {
         addHighway(-1120f, -260f, 0f, 1f, -662f, 560f, -1f, 0f, 9.4f, 9.2f, maxStep = 18f)
 
         addAnnoSettlement(780f, 340f, scale = 3.8f, houseCount = 12, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, skipWestSpoke = true, skipNorthSpoke = true, skipSouthSpoke = true)
+        // Grand Riverfront Harbor & Shipyard Trade Highways (East Regional Town -> Harbor & Shipyard Gates + Waterfront Link)
+        val harborPose = WorldGeography.harborSite
+        val shipyardPose = WorldGeography.shipyardSite
+        addHighway(
+            842f, 340f, 1f, -0.20f,
+            harborPose.landGateX, harborPose.landGateZ, -harborPose.toWaterX, -harborPose.toWaterZ,
+            6.8f, 4.4f, maxStep = 12f
+        )
+        addHighway(
+            842f, 340f, 1f, 0.22f,
+            shipyardPose.landGateX, shipyardPose.landGateZ, -shipyardPose.toWaterX, -shipyardPose.toWaterZ,
+            6.8f, 4.4f, maxStep = 12f
+        )
+        b.addCurvedDirtRoad(
+            harborPose.landGateX, harborPose.landGateZ,
+            harborPose.landGateX + harborPose.alongX * 28f - harborPose.toWaterX * 6f,
+            harborPose.landGateZ + harborPose.alongZ * 28f - harborPose.toWaterZ * 6f,
+            shipyardPose.landGateX - shipyardPose.alongX * 28f - shipyardPose.toWaterX * 6f,
+            shipyardPose.landGateZ - shipyardPose.alongZ * 28f - shipyardPose.toWaterZ * 6f,
+            shipyardPose.landGateX, shipyardPose.landGateZ,
+            widthStart = 4.2f, widthEnd = 4.2f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 5.5f
+        )
+        b.flushDirtRoadChunk()
         addAnnoSettlement(-1120f, -280f, scale = 3.6f, houseCount = 12, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true, skipEastSpoke = true, skipNorthSpoke = true, skipSouthSpoke = true)
         addAnnoSettlement(-640f, 560f, scale = 3.5f, houseCount = 10, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = false, hasPasture = true, hasWheat = true, skipEastSpoke = true, skipWestSpoke = true)
 

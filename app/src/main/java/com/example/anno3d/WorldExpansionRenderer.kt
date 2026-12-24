@@ -185,6 +185,7 @@ class WorldExpansionRenderer {
     private var oUWeatherB = -1
     private var oUBathyTex = -1
     private var oUWaveBrTex = -1
+    private var oUWaterOpticsTex = -1
     private var oAPos = -1
     private var oAUv = -1
 
@@ -241,6 +242,7 @@ class WorldExpansionRenderer {
         oUWeatherB = GLES20.glGetUniformLocation(oceanProgram, "uWeatherB")
         oUBathyTex = GLES20.glGetUniformLocation(oceanProgram, "uBathyTex")
         oUWaveBrTex = GLES20.glGetUniformLocation(oceanProgram, "uWaveBrTex")
+        oUWaterOpticsTex = GLES20.glGetUniformLocation(oceanProgram, "uWaterOpticsTex")
         oAPos = GLES20.glGetAttribLocation(oceanProgram, "aPos")
         oAUv = GLES20.glGetAttribLocation(oceanProgram, "aUv")
 
@@ -258,6 +260,7 @@ class WorldExpansionRenderer {
         GLES20.glUseProgram(oceanProgram)
         GLES20.glUniform1i(oUBathyTex, 0)
         GLES20.glUniform1i(oUWaveBrTex, 1)
+        GLES20.glUniform1i(oUWaterOpticsTex, 2)
         GLES20.glUseProgram(0)
 
         terrainVbos.clear()
@@ -806,7 +809,9 @@ class WorldExpansionRenderer {
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, bathyTexId)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, pbr.sandSnowBrTex)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, pbr.waterNormalTex)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, pbr.waterOpticsTex)
 
         val oStride = 5 * 4
         GLES20.glEnableVertexAttribArray(oAPos)
@@ -1999,18 +2004,19 @@ class WorldExpansionRenderer {
                     val x = minX + ix * dx
                     val idx = rowOff + ix
                     val s = WorldGeography.sampleTerrain(x, z)
-                    heights[idx] = s.height
+                    val safeH = if (s.height.isFinite()) s.height else 0f
+                    heights[idx] = safeH
                     val o = idx * VERTEX_FLOATS
                     verts[o] = x
-                    verts[o + 1] = s.height
+                    verts[o + 1] = safeH
                     verts[o + 2] = z
-                    verts[o + 6] = linTerrain(s.r)
-                    verts[o + 7] = linTerrain(s.g)
-                    verts[o + 8] = linTerrain(s.b)
-                    verts[o + 9] = s.roughness
-                    verts[o + 10] = s.lavaGlow
-                    verts[o + 11] = s.rockWeight
-                    verts[o + 12] = s.sandSnowWeight
+                    verts[o + 6] = linTerrain(if (s.r.isFinite()) s.r else 0.35f)
+                    verts[o + 7] = linTerrain(if (s.g.isFinite()) s.g else 0.45f)
+                    verts[o + 8] = linTerrain(if (s.b.isFinite()) s.b else 0.30f)
+                    verts[o + 9] = if (s.roughness.isFinite()) s.roughness.coerceIn(0.05f, 1f) else 0.85f
+                    verts[o + 10] = if (s.lavaGlow.isFinite()) s.lavaGlow.coerceIn(0f, 1f) else 0f
+                    verts[o + 11] = if (s.rockWeight.isFinite()) s.rockWeight.coerceIn(0f, 1f) else 0f
+                    verts[o + 12] = if (s.sandSnowWeight.isFinite()) s.sandSnowWeight.coerceIn(0f, 1f) else 0f
                 }
             }
 
@@ -2083,9 +2089,18 @@ class WorldExpansionRenderer {
                     val nx = -dhdx; val ny = 1f; val nz = -dhdz
                     val invLen = 1f / max(1e-5f, sqrt(nx * nx + ny * ny + nz * nz))
                     val o = (rowOff + ix) * VERTEX_FLOATS
-                    verts[o + 3] = nx * invLen
-                    verts[o + 4] = ny * invLen
-                    verts[o + 5] = nz * invLen
+                    val fnx = nx * invLen
+                    val fny = ny * invLen
+                    val fnz = nz * invLen
+                    if (fnx.isFinite() && fny.isFinite() && fnz.isFinite()) {
+                        verts[o + 3] = fnx
+                        verts[o + 4] = fny
+                        verts[o + 5] = fnz
+                    } else {
+                        verts[o + 3] = 0f
+                        verts[o + 4] = 1f
+                        verts[o + 5] = 0f
+                    }
                 }
             }
 
@@ -2531,8 +2546,8 @@ class WorldExpansionRenderer {
         }
 
         private fun buildOceanMesh(): FloatArray {
-            val cols = 128
-            val rows = 104
+            val cols = 168
+            val rows = 136
             val minX = -WorldGeography.HALF_W - 3600f
             val maxX = WorldGeography.HALF_W + 3600f
             val minZ = -WorldGeography.HALF_D - 3600f
@@ -2803,15 +2818,16 @@ class WorldExpansionRenderer {
 
                     // Exclude the dry inland meadow valley surrounding the locked village from coastal wet-mud darkening
                     float inlandDry = 1.0 - smoothstep(140.0, 230.0, max(abs(vWorldPos.x) - 72.0, abs(vWorldPos.z) - 62.0));
-                    if (uPropsMode < 0.5 && vWorldPos.y > -2.5 && vWorldPos.y < 3.4) {
-                        wet = (1.0 - smoothstep(-0.6, 3.4, vWorldPos.y)) * (1.0 - inlandDry);
-                        albedo *= mix(1.0, 0.74, wet * 0.50);
+                    if (uPropsMode < 0.5 && vWorldPos.y > -4.5 && vWorldPos.y < 3.6) {
+                        wet = (1.0 - smoothstep(-0.75, 3.4, vWorldPos.y)) * (1.0 - inlandDry);
+                        float tideGloss = (1.0 - smoothstep(-0.90, 1.45, vWorldPos.y)) * (1.0 - inlandDry);
+                        albedo *= mix(1.0, 0.66, wet * 0.56 + tideGloss * 0.18);
                     }
 
                     // Crisp close-up 3D micro-relief + distance-attenuated Toksvig-safe roughness (zero distant shimmer!)
                     float bumpGain = mix(0.52, 0.16, farBlend) * mix(0.80, 1.08, microBlend);
                     bumpXY = (pbrBr.rg * 2.0 - 1.0) * bumpGain;
-                    roughness = clamp(mix(vMatParams.x, pbrBr.b, mix(0.42, 0.62, microBlend)) - wet * 0.26 + farBlend * 0.14 + slope * 0.06, 0.22, 0.98);
+                    roughness = clamp(mix(vMatParams.x, pbrBr.b, mix(0.42, 0.62, microBlend)) - wet * 0.42 + farBlend * 0.14 + slope * 0.06, 0.16, 0.98);
                 }
 
                 float wOvercast = uWeatherA.x;
@@ -2964,15 +2980,36 @@ class WorldExpansionRenderer {
         """
 
         private const val OCEAN_VS = """
+            precision highp float;
             attribute vec3 aPos;
             attribute vec2 aUv;
             uniform mat4 uVP;
+            uniform float uTime;
+            uniform vec4 uWeatherB;
             varying vec3 vWorldPos;
             varying vec2 vUv;
+            varying float vWaveLift;
             void main() {
-                vWorldPos = aPos;
+                vec3 wp = aPos;
+                float lift = 0.0;
+                // Gentle 3D rolling Gerstner swells on open ocean only (inland rivers, lakes & basins stay flush with banks/piers)
+                if (aUv.x >= 0.0) {
+                    float wWind = clamp(uWeatherB.y, 0.6, 2.8);
+                    float wSpeed = 1.0 + max(wWind - 1.0, 0.0) * 0.42;
+                    float amp = 0.065 + max(wWind - 1.0, 0.0) * 0.075;
+                    float p1 = wp.x * 0.0085 + wp.z * 0.0052 + uTime * 1.12 * wSpeed;
+                    float p2 = wp.x * -0.0058 + wp.z * 0.0102 - uTime * 0.92 * wSpeed;
+                    float p3 = wp.x * 0.0155 - wp.z * 0.0135 + uTime * 1.48 * wSpeed;
+                    float h1 = sin(p1) + 0.24 * cos(p1 * 2.0);
+                    float h2 = sin(p2) + 0.20 * cos(p2 * 2.0);
+                    float h3 = sin(p3);
+                    lift = (h1 * 0.50 + h2 * 0.34 + h3 * 0.16) * amp;
+                    wp.y += lift;
+                }
+                vWorldPos = wp;
                 vUv = aUv;
-                gl_Position = uVP * vec4(aPos, 1.0);
+                vWaveLift = lift;
+                gl_Position = uVP * vec4(wp, 1.0);
             }
         """
 
@@ -2980,15 +3017,87 @@ class WorldExpansionRenderer {
             precision highp float;
             uniform sampler2D uBathyTex;
             uniform sampler2D uWaveBrTex;
+            uniform sampler2D uWaterOpticsTex;
             uniform vec3 uCamPos;
             uniform float uTime;
             uniform vec4 uWeatherA;
             uniform vec4 uWeatherB;
             varying vec3 vWorldPos;
             varying vec2 vUv;
+            varying float vWaveLift;
 
             vec3 acesFilm(vec3 x) {
                 return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+            }
+
+            float waterHash(vec2 p) {
+                return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+            }
+
+            // Physical expanding concentric raindrop impact ripples on a 2-layer staggered cellular grid
+            vec2 rainRippleSlope(vec2 xz, float t) {
+                vec2 cell = floor(xz);
+                vec2 f = fract(xz) - 0.5;
+                float h1 = waterHash(cell);
+                float h2 = waterHash(cell + vec2(37.2, 17.9));
+                vec2 center = (vec2(h1, h2) - 0.5) * 0.52;
+                vec2 d = f - center;
+                float r = length(d);
+                float phase = fract(t * 0.78 + h1 * 6.2831);
+                float ringR = phase * 0.48;
+                float band = exp(-((r - ringR) * (r - ringR)) * 115.0) * (1.0 - phase);
+                float wave = sin((r - ringR) * 44.0) * band;
+                return (d / max(r, 0.004)) * wave;
+            }
+
+            // Physically-matched atmospheric sky, warm afternoon horizon, Mie halo & reflected clouds
+            vec3 evalSkyReflection(
+                vec3 R,
+                vec3 L,
+                float wOvercast,
+                float wFogBoost,
+                float wFlash,
+                float wRain,
+                float wSnowFall,
+                float wWind
+            ) {
+                float rh = clamp(R.y, 0.0, 1.0);
+                vec3 zenith = vec3(0.15, 0.29, 0.52);
+                vec3 midSky = vec3(0.37, 0.49, 0.62);
+                vec3 horizon = vec3(0.68, 0.64, 0.54);
+
+                if (max(wOvercast, max(wFogBoost, wFlash)) > 0.001) {
+                    vec3 weatherHorizon = mix(vec3(0.64, 0.68, 0.72), vec3(0.32, 0.37, 0.45), clamp(wRain * 1.15, 0.0, 1.0));
+                    weatherHorizon = mix(weatherHorizon, vec3(0.70, 0.76, 0.84), clamp(wSnowFall * 1.15, 0.0, 1.0));
+                    vec3 weatherZenith = mix(vec3(0.34, 0.41, 0.50), vec3(0.13, 0.16, 0.22), clamp(wRain * 1.15, 0.0, 1.0));
+                    weatherZenith = mix(weatherZenith, vec3(0.42, 0.49, 0.59), clamp(wSnowFall * 1.15, 0.0, 1.0));
+                    vec3 weatherMid = mix(weatherHorizon, weatherZenith, 0.48);
+
+                    float skyT = clamp(max(wOvercast, wFogBoost * 0.85), 0.0, 1.0);
+                    zenith = mix(zenith, weatherZenith, skyT);
+                    midSky = mix(midSky, weatherMid, skyT);
+                    horizon = mix(horizon, weatherHorizon, clamp(max(wOvercast, wFogBoost), 0.0, 1.0));
+                }
+
+                vec3 sky = mix(horizon, midSky, smoothstep(0.0, 0.24, rh));
+                sky = mix(sky, zenith, smoothstep(0.18, 0.74, rh));
+
+                // Subtle sunlit cumulus cloud reflections mirrored on the water surface
+                vec2 cloudUv = R.xz / (rh + 0.22) * 0.14 + vec2(uTime * 0.0035 * wWind, -uTime * 0.0020 * wWind);
+                float cMask = texture2D(uWaterOpticsTex, cloudUv).b;
+                float cloudAmt = smoothstep(0.44, 0.86, cMask) * smoothstep(0.02, 0.24, rh) * (1.0 - wOvercast * 0.55) * 0.42;
+                vec3 cloudTint = mix(vec3(0.95, 0.91, 0.84), vec3(0.42, 0.46, 0.52), wOvercast);
+                sky = mix(sky, cloudTint, cloudAmt);
+
+                // Warm golden Mie solar aureole reflected near the sun direction
+                float sunVis = 1.0 - wOvercast * 0.88;
+                float rSun = max(dot(R, L), 0.0);
+                float r2 = rSun * rSun;
+                float r4 = r2 * r2;
+                float r8 = r4 * r4;
+                sky += vec3(0.55, 0.42, 0.24) * (r4 * 0.36 + r8 * 0.64) * sunVis;
+                sky += vec3(0.65, 0.75, 0.98) * wFlash;
+                return sky;
             }
 
             void main() {
@@ -2999,9 +3108,10 @@ class WorldExpansionRenderer {
                 float wOvercast = uWeatherA.x;
                 float wFogBoost = uWeatherA.w;
                 float wFlash = uWeatherB.x;
-                float wWind = uWeatherB.y;
+                float wWind = clamp(uWeatherB.y, 0.6, 2.8);
                 float wRain = uWeatherB.z;
                 float wSnowFall = uWeatherB.w;
+                float sunVis = 1.0 - wOvercast * 0.86;
 
                 bool isInlandFresh = vUv.x < 0.0;
                 float depth;
@@ -3018,90 +3128,236 @@ class WorldExpansionRenderer {
                     polar = bathy.b;
                 }
 
-                float waveSpeed = 1.0 + max(wWind - 1.0, 0.0) * 0.45;
-                float waveChop = 1.0 + max(wWind - 1.0, 0.0) * 0.65;
+                float waveSpeed = 1.0 + max(wWind - 1.0, 0.0) * 0.42;
+                float waveChop = 1.0 + max(wWind - 1.0, 0.0) * 0.58;
+                // 37-degree rotation matrix breaks all axis-aligned texture repetition
+                mat2 rot37 = mat2(0.7986, -0.6018, 0.6018, 0.7986);
+                vec2 rotXZ = rot37 * vWorldPos.xz;
+
                 vec3 N;
-                vec3 waterCol;
+                vec3 waterBody;
+                float crestH = 0.5;
+                float foamMask = 0.0;
                 float alpha;
+                float microDetailMask = 1.0 - smoothstep(65.0, 420.0, dist);
+                float farFade = smoothstep(550.0, 6800.0, dist);
 
                 if (isInlandFresh) {
-                    // Ultra-precision close-up animated ripples for Emerald Lake & downstream-flowing Aurelia River
-                    vec2 flowShift = vec2(-uTime * (0.045 + 0.165 * riverFlow), -uTime * (0.025 + 0.042 * riverFlow)) * waveSpeed;
-                    vec2 fUv1 = vWorldPos.xz * 0.052 + flowShift;
-                    vec2 fUv2 = vWorldPos.xz * 0.118 - flowShift * 0.62 + vec2(0.0, uTime * 0.032 * waveSpeed);
-                    vec2 fn1 = texture2D(uWaveBrTex, fUv1).rg * 2.0 - 1.0;
-                    vec2 fn2 = texture2D(uWaveBrTex, fUv2).rg * 2.0 - 1.0;
-                    float microW = sin(vWorldPos.x * 0.28 - uTime * (1.8 + 1.6 * riverFlow) + cos(vWorldPos.z * 0.24) * 1.4);
-                    float microW2 = cos(vWorldPos.z * 0.34 - uTime * 1.45 + sin(vWorldPos.x * 0.22) * 1.2);
-                    float rainRip = (wRain > 0.05 && dist < 240.0)
-                        ? sin(vWorldPos.x * 3.8 + uTime * 8.2) * cos(vWorldPos.z * 3.8 - uTime * 7.4) * wRain * 0.035
-                        : 0.0;
-                    vec2 slope = ((fn1 * 0.58 + fn2 * 0.48) * 0.042 + vec2(microW, microW2) * 0.016 + vec2(rainRip, -rainRip)) * waveChop;
+                    // --- HYPER-DETAILED INLAND RIVERS, EMERALD LAKES, HARBORS, FOUNTAINS & BASINS ---
+                    float centerVel = 0.58 + 0.42 * smoothstep(0.05, 0.65, depth);
+                    vec2 flowDir = vec2(-0.82, -0.57);
+                    vec2 flowA = flowDir * uTime * (0.022 + 0.148 * riverFlow * centerVel) * waveSpeed;
+                    vec2 flowB = vec2(-0.46, 0.88) * uTime * (0.018 + 0.068 * riverFlow * centerVel) * waveSpeed;
+
+                    // 3 non-commensurate physical wave spectrum octaves (broad flow + cross chop + crisp capillary)
+                    vec3 s1 = texture2D(uWaveBrTex, vWorldPos.xz * 0.036 + flowA).rgb;
+                    vec3 s2 = texture2D(uWaveBrTex, rotXZ * 0.078 + flowB).rgb;
+                    vec2 slope = (s1.rg * 2.0 - 1.0) * 0.052 + (s2.rg * 2.0 - 1.0) * 0.036;
+                    crestH = s1.b * 0.56 + s2.b * 0.44;
+
+                    if (microDetailMask > 0.02) {
+                        vec3 s3 = texture2D(uWaveBrTex, (vWorldPos.xz * 0.215) + flowA * 2.15 + vec2(0.0, -uTime * 0.048 * waveSpeed)).rgb;
+                        slope += (s3.rg * 2.0 - 1.0) * (0.024 * microDetailMask);
+                        crestH = mix(crestH, crestH * 0.72 + s3.b * 0.28, microDetailMask);
+                    }
+
+                    // Real concentric expanding raindrop impact ripples when raining
+                    if (wRain > 0.04 && dist < 260.0) {
+                        float rFade = (1.0 - smoothstep(100.0, 260.0, dist)) * wRain;
+                        vec2 r1 = rainRippleSlope(vWorldPos.xz * 0.68, uTime);
+                        vec2 r2 = rainRippleSlope(vWorldPos.xz * 0.68 + vec2(0.53, 0.47), uTime + 0.41);
+                        slope += (r1 + r2) * (0.068 * rFade);
+                    }
+
+                    // Gently calm slopes at hairline shoreline edge so water laps smoothly against banks
+                    float bankCalm = mix(0.45, 1.0, smoothstep(0.01, 0.18, depth));
+                    slope *= waveChop * bankCalm;
                     N = normalize(vec3(slope.x, 1.0, slope.y));
 
-                    vec3 lakeShallow = vec3(0.085, 0.375, 0.355);
-                    vec3 lakeDeep    = vec3(0.022, 0.148, 0.218);
-                    vec3 riverTint   = vec3(0.052, 0.265, 0.330);
-                    waterCol = mix(lakeShallow, lakeDeep, smoothstep(0.08, 0.85, depth));
-                    waterCol = mix(waterCol, riverTint, riverFlow * 0.42);
-                    waterCol = mix(waterCol, vec3(0.035, 0.062, 0.085), wOvercast * 0.52);
+                    // Beer-Lambert optical absorption through clear sunlit riverbed & alpine emerald water
+                    float opticalDepth = depth * mix(2.85, 2.35, riverFlow);
+                    vec3 transmittance = exp(-opticalDepth * vec3(1.92, 0.74, 0.54));
+                    vec3 bedColor = mix(vec3(0.44, 0.39, 0.28), vec3(0.32, 0.31, 0.24), riverFlow * 0.55);
+                    vec3 deepFresh = mix(vec3(0.014, 0.125, 0.185), vec3(0.024, 0.182, 0.235), riverFlow * 0.55);
+                    deepFresh = mix(deepFresh, vec3(0.025, 0.052, 0.072), wOvercast * 0.55);
 
-                    // Delicate natural shoreline foam + sparkling white river current streaks
-                    float shoreWave = sin(depth * 42.0 - uTime * 2.4 * waveSpeed + fn1.x * 2.8) * 0.5 + 0.5;
-                    float edgeFoam = smoothstep(0.015, 0.065, depth) * (1.0 - smoothstep(0.065, 0.20, depth)) * smoothstep(0.32, 0.82, shoreWave);
-                    float riverStreak = riverFlow * smoothstep(0.52, 0.92, fn1.x * 0.5 + 0.5) * smoothstep(0.42, 0.85, microW * 0.5 + 0.5) * 0.28;
-                    waterCol = mix(waterCol, vec3(0.84, 0.89, 0.90), clamp(edgeFoam * 0.54 + riverStreak, 0.0, 0.72));
-                    alpha = smoothstep(0.005, 0.11, depth) * mix(0.60, 0.94, smoothstep(0.06, 0.48, depth));
-                } else {
-                    vec2 wUv1 = vWorldPos.xz * 0.0065 + vec2(uTime * 0.022, uTime * 0.014) * waveSpeed;
-                    vec2 nTex1 = texture2D(uWaveBrTex, wUv1).rg * 2.0 - 1.0;
-                    vec2 nTex2 = nTex1;
-                    if (dist < 4200.0) {
-                        vec2 wUv2 = vWorldPos.xz * 0.0135 - vec2(uTime * 0.017, -uTime * 0.024) * waveSpeed;
-                        nTex2 = texture2D(uWaveBrTex, wUv2).rg * 2.0 - 1.0;
+                    // Dual-layer refracted Voronoi underwater caustics with subtle chromatic prism dispersion
+                    float caustVis = smoothstep(0.008, 0.075, depth) * (1.0 - smoothstep(0.24, 0.92, depth)) * sunVis * (1.0 - farFade * 0.85);
+                    vec3 caustGlow = vec3(0.0);
+                    if (caustVis > 0.01) {
+                        vec2 refr = N.xz * 0.11;
+                        vec2 cUvA = vWorldPos.xz * 0.088 + flowA * 0.72 + refr;
+                        vec2 cUvB = rotXZ * 0.112 - flowB * 0.58 + refr * 1.25;
+                        float cA = texture2D(uWaterOpticsTex, cUvA).r;
+                        float cB = texture2D(uWaterOpticsTex, cUvB).g;
+                        float cDisp = texture2D(uWaterOpticsTex, cUvA + N.xz * 0.018).r;
+                        float cCore = pow(max(clamp(cA * 0.55 + cB * 0.55 + cA * cB * 0.95, 0.0, 1.0), 0.0001), 1.45);
+                        vec3 prism = vec3(cDisp, cCore, mix(cCore, cB, 0.45));
+                        caustGlow = prism * vec3(1.12, 1.04, 0.86) * (0.52 * caustVis);
                     }
-                    float w1 = sin(vWorldPos.x * 0.016 + uTime * 1.10 * waveSpeed + cos(vWorldPos.z * 0.013) * 1.5);
-                    float w2 = cos(vWorldPos.z * 0.022 - uTime * 0.90 * waveSpeed + sin(vWorldPos.x * 0.015) * 1.3);
-                    float rippleFade = clamp(1.0 - smoothstep(900.0, 8200.0, dist), 0.16, 1.0);
-                    vec2 waveSlope = (vec2(w1, w2) * 0.024 + (nTex1 + nTex2 * 0.65) * 0.038) * rippleFade * waveChop;
-                    N = normalize(vec3(waveSlope.x, 1.0, waveSlope.y));
 
-                    vec3 deepSea = mix(vec3(0.014, 0.054, 0.135), vec3(0.024, 0.068, 0.125), polar);
-                    vec3 shallowSea = mix(vec3(0.044, 0.195, 0.255), vec3(0.08, 0.34, 0.38), polar * 0.35);
-                    vec3 coralTurquoise = vec3(0.062, 0.45, 0.43);
-                    waterCol = mix(shallowSea, deepSea, smoothstep(0.04, 0.65, depth));
-                    waterCol = mix(waterCol, coralTurquoise, reef * 0.88);
-                    waterCol = mix(waterCol, vec3(0.028, 0.048, 0.072), wOvercast * 0.58);
+                    vec3 litBed = bedColor * (0.58 + 0.55 * sunVis) + caustGlow;
+                    waterBody = mix(deepFresh, litBed, transmittance);
+                    waterBody += caustGlow * 0.22 * (1.0 - depth * 0.65);
 
-                    float foamWave = sin(depth * 58.0 - uTime * 2.2 * waveSpeed + w1 * 2.0 + nTex1.x * 2.4) * 0.5 + 0.5;
-                    float shoreFoam = (1.0 - smoothstep(0.005, 0.058, depth)) * smoothstep(0.32, 0.82, foamWave);
-                    float stormWhitecap = max(wWind - 1.6, 0.0) * 0.22 * smoothstep(0.55, 0.95, w1 * 0.5 + 0.5) * rippleFade;
-                    waterCol = mix(waterCol, vec3(0.78, 0.82, 0.82), clamp(shoreFoam * 0.65 + stormWhitecap, 0.0, 0.85));
-                    alpha = mix(0.84, 0.98, smoothstep(0.0, 0.12, depth));
+                    // Lacy organic riverbank foam + shimmering river current froth streaks
+                    float fLace1 = texture2D(uWaterOpticsTex, vWorldPos.xz * 0.145 + flowA * 1.15).b;
+                    float fLace2 = texture2D(uWaterOpticsTex, rotXZ * 0.265 - flowB * 0.85).b;
+                    float foamLace = clamp(fLace1 * 0.62 + fLace2 * 0.52, 0.0, 1.0);
+                    float bankWave = sin(depth * 46.0 - uTime * 2.5 * waveSpeed + fLace1 * 3.8) * 0.5 + 0.5;
+                    float edgeBand = smoothstep(0.008, 0.045, depth) * (1.0 - smoothstep(0.045, 0.19, depth));
+                    float bankFoam = edgeBand * smoothstep(0.28, 0.82, foamLace * 0.72 + bankWave * 0.48);
+                    float currentFroth = riverFlow * smoothstep(0.56, 0.90, crestH) * smoothstep(0.42, 0.82, foamLace) * smoothstep(0.14, 0.55, depth) * 0.42;
+                    foamMask = clamp(bankFoam * 0.72 + currentFroth, 0.0, 0.88);
+
+                    float closeClearFresh = 1.0 - smoothstep(260.0, 520.0, dist);
+                    float maxFreshAlpha = mix(0.93, 0.56, closeClearFresh);
+                    alpha = smoothstep(0.004, 0.085, depth) * mix(0.36, maxFreshAlpha, smoothstep(0.04, 0.58, depth));
+                } else {
+                    // --- HYPER-DETAILED OPEN OCEAN, CORAL REEFS, TURQUOISE LAGOONS & POLAR FJORDS ---
+                    vec2 drift1 = vec2(uTime * 0.012, uTime * 0.008) * waveSpeed;
+                    vec2 drift2 = vec2(-uTime * 0.015, uTime * 0.019) * waveSpeed;
+                    vec3 o1 = texture2D(uWaveBrTex, vWorldPos.xz * 0.0044 + drift1).rgb;
+                    vec3 o2 = o1;
+                    if (dist < 5600.0) {
+                        o2 = texture2D(uWaveBrTex, rotXZ * 0.0125 + drift2).rgb;
+                    }
+                    vec2 slope = (o1.rg * 2.0 - 1.0) * 0.048 + (o2.rg * 2.0 - 1.0) * 0.036;
+                    crestH = o1.b * 0.54 + o2.b * 0.46;
+
+                    // Mid-near wind wavelets & ultra-fine capillary facets (attenuated cleanly with distance)
+                    float nearOcean = 1.0 - smoothstep(140.0, 1450.0, dist);
+                    if (nearOcean > 0.02) {
+                        vec3 o3 = texture2D(uWaveBrTex, vWorldPos.xz * 0.046 + vec2(uTime * 0.032, -uTime * 0.024) * waveSpeed).rgb;
+                        slope += (o3.rg * 2.0 - 1.0) * (0.032 * nearOcean);
+                        crestH = mix(crestH, crestH * 0.70 + o3.b * 0.30, nearOcean);
+                    }
+                    if (microDetailMask > 0.02) {
+                        vec3 o4 = texture2D(uWaveBrTex, rotXZ * 0.165 - vec2(uTime * 0.045, uTime * 0.036) * waveSpeed).rgb;
+                        slope += (o4.rg * 2.0 - 1.0) * (0.022 * microDetailMask);
+                    }
+                    if (wRain > 0.04 && dist < 240.0) {
+                        float rFade = (1.0 - smoothstep(90.0, 240.0, dist)) * wRain;
+                        vec2 r1 = rainRippleSlope(vWorldPos.xz * 0.62, uTime);
+                        slope += r1 * (0.062 * rFade);
+                    }
+
+                    // Distance-attenuated slope (Toksvig stability — prevents horizon pixel shimmer)
+                    float rippleFade = clamp(1.0 - smoothstep(1000.0, 9200.0, dist), 0.22, 1.0);
+                    slope *= rippleFade * waveChop;
+                    N = normalize(vec3(slope.x, 1.0, slope.y));
+                    crestH = clamp(crestH + vWaveLift * 1.4, 0.0, 1.0);
+
+                    // Physical Beer-Lambert coastal depth absorption: golden sand shallows -> coral turquoise -> deep sapphire
+                    vec3 deepSea = mix(vec3(0.008, 0.044, 0.128), vec3(0.018, 0.062, 0.118), polar);
+                    vec3 shallowSea = mix(vec3(0.035, 0.215, 0.275), vec3(0.055, 0.275, 0.325), polar * 0.45);
+                    vec3 coralTurquoise = vec3(0.042, 0.475, 0.445);
+                    vec3 seaFloor = mix(vec3(0.56, 0.49, 0.35), vec3(0.68, 0.64, 0.48), reef);
+                    seaFloor = mix(seaFloor, vec3(0.32, 0.36, 0.38), polar * 0.72);
+
+                    float optD = depth * mix(4.2, 2.6, reef);
+                    vec3 ext = exp(-optD * vec3(2.40, 0.76, 0.44));
+                    vec3 deepGrad = mix(shallowSea, deepSea, smoothstep(0.04, 0.62, depth));
+                    deepGrad = mix(deepGrad, coralTurquoise, reef * (1.0 - smoothstep(0.18, 0.68, depth)) * 0.85);
+
+                    // Shimmering refracted underwater caustics on shallow coastal sand & tropical coral shelves
+                    float shoreCaustVis = (1.0 - smoothstep(0.04, 0.38, depth)) * sunVis * (1.0 - farFade * 0.88);
+                    vec3 shoreCaust = vec3(0.0);
+                    if (shoreCaustVis > 0.01) {
+                        vec2 refr = N.xz * 0.14;
+                        vec2 cUv1 = vWorldPos.xz * 0.042 + drift1 * 1.6 + refr;
+                        vec2 cUv2 = rotXZ * 0.064 - drift2 * 1.3 + refr * 1.2;
+                        float ca1 = texture2D(uWaterOpticsTex, cUv1).r;
+                        float ca2 = texture2D(uWaterOpticsTex, cUv2).g;
+                        float caD = texture2D(uWaterOpticsTex, cUv1 + N.xz * 0.022).r;
+                        float cNet = pow(max(clamp(ca1 * 0.55 + ca2 * 0.55 + ca1 * ca2 * 0.90, 0.0, 1.0), 0.0001), 1.45);
+                        shoreCaust = vec3(caD, cNet, mix(cNet, ca2, 0.45)) * vec3(1.12, 1.05, 0.88) * (0.62 * shoreCaustVis);
+                    }
+
+                    vec3 litFloor = seaFloor * (0.56 + 0.55 * sunVis) + shoreCaust;
+                    waterBody = mix(deepGrad, litFloor, ext * 0.88);
+                    waterBody = mix(waterBody, vec3(0.022, 0.042, 0.068), wOvercast * 0.54);
+
+                    // Multi-band lacy rolling shoreline surf + receding swash lace + storm whitecaps
+                    float f1 = texture2D(uWaterOpticsTex, vWorldPos.xz * 0.032 + drift1 * 1.4).b;
+                    float f2 = texture2D(uWaterOpticsTex, rotXZ * 0.082 - drift2 * 1.1).b;
+                    float foamLace = clamp(f1 * 0.58 + f2 * 0.56, 0.0, 1.0);
+
+                    float wavePhase = depth * 56.0 - uTime * 2.35 * waveSpeed + f1 * 3.2 + o1.r * 2.2;
+                    float breaker1 = sin(wavePhase) * 0.5 + 0.5;
+                    float breaker2 = sin(wavePhase * 1.65 + 1.8) * 0.5 + 0.5;
+                    float shoreZone = 1.0 - smoothstep(0.006, 0.072, depth);
+                    float tightEdge = 1.0 - smoothstep(0.002, 0.022, depth);
+                    float surfLace = shoreZone * smoothstep(0.30, 0.80, breaker1 * 0.62 + breaker2 * 0.25 + foamLace * 0.55);
+                    float swashRim = tightEdge * smoothstep(0.24, 0.72, foamLace + 0.22);
+
+                    float windWhitecap = smoothstep(1.18, 2.25, wWind) * smoothstep(0.60, 0.92, crestH) * smoothstep(0.36, 0.84, foamLace) * rippleFade * 0.78;
+                    foamMask = clamp(max(surfLace * 0.78, swashRim * 0.88) + windWhitecap, 0.0, 0.94);
+
+                    float closeClearSea = 1.0 - smoothstep(280.0, 560.0, dist);
+                    float maxSeaAlpha = mix(0.985, 0.60, closeClearSea);
+                    alpha = mix(0.50, maxSeaAlpha, smoothstep(0.0, 0.14, depth));
                 }
 
+                // --- PHYSICAL WATER OPTICS: LIGHTING, BACKLIT JADE SSS, FRESNEL SKY REFLECTION & GGX GLITTER ---
                 vec3 L = vec3(-0.5831, 0.6429, -0.4934);
                 vec3 H = normalize(L + V);
+                vec3 R = reflect(-V, N);
                 float ndotl = max(dot(N, L), 0.0);
                 float ndotv = max(dot(N, V), 0.001);
                 float ndoth = max(dot(N, H), 0.0);
 
-                float fresnel = 0.04 + 0.96 * pow(clamp(1.0 - ndotv, 0.0, 1.0), 4.2);
-                vec3 skyRefl = mix(vec3(0.28, 0.39, 0.54), vec3(0.28, 0.33, 0.40), wOvercast);
-                skyRefl += vec3(0.55, 0.65, 0.88) * wFlash;
-                vec3 sunCol = mix(vec3(1.92, 1.70, 1.36), vec3(0.30, 0.34, 0.42), wOvercast * 0.86);
-                float glintBlend = smoothstep(800.0, 7500.0, dist);
-                float glintExp = mix(92.0, 28.0, glintBlend);
-                float glintAmp = mix(1.30, 0.58, glintBlend);
-                float hSafe = max(ndoth, 0.0001);
-                float h2 = hSafe * hSafe;
-                float h4 = h2 * h2;
-                float h8 = h4 * h4;
-                float h18 = (h8 * h8) * h2;
-                float sunGlint = pow(hSafe, glintExp) * glintAmp + h18 * 0.14;
+                // Physical dielectric Fresnel for water (IOR 1.333 => F0 = 0.0204)
+                float oneMinusV = clamp(1.0 - ndotv, 0.0, 1.0);
+                float f2 = oneMinusV * oneMinusV;
+                float fresnel = 0.0204 + 0.9796 * (f2 * f2 * oneMinusV);
 
-                vec3 hdr = waterCol * (0.34 + 0.82 * ndotl * (1.0 - wOvercast * 0.55)) + skyRefl * fresnel * 0.88 + sunCol * sunGlint;
+                // Backlit wave-crest Subsurface Scattering (luminous jade-turquoise glow inside sunlit waves!)
+                vec3 sssDir = normalize(-L + N * 0.48);
+                float sssDot = clamp(dot(V, sssDir), 0.0, 1.0);
+                float sssAlign = sssDot * sssDot * sssDot;
+                float sssCrest = smoothstep(0.36, 0.92, crestH) * (0.28 + 0.72 * sssAlign);
+                vec3 sssTint = isInlandFresh
+                    ? vec3(0.05, 0.44, 0.36)
+                    : mix(vec3(0.04, 0.46, 0.42), vec3(0.08, 0.62, 0.54), reef);
+                vec3 sssLight = sssTint * sssCrest * sunVis * (0.42 + 0.58 * ndotl) * (1.0 - foamMask * 0.85);
 
+                // Full atmospheric sky, golden afternoon horizon, clouds & Mie aureole reflection
+                vec3 skyRefl = evalSkyReflection(R, L, wOvercast, wFogBoost, wFlash, wRain, wSnowFall, wWind);
+
+                // Dual-lobe GGX microfacet sun specular: warm golden sheen + razor-sharp sparkling diamond glints
+                vec3 sunCol = mix(vec3(2.15, 1.88, 1.46), vec3(0.34, 0.39, 0.48), wOvercast * 0.86);
+                sunCol += vec3(0.85, 0.95, 1.25) * wFlash;
+
+                // Toksvig-safe roughness widening with distance eliminates horizon sparkling noise
+                float rSharp = mix(0.024, 0.095, farFade) + wOvercast * 0.06;
+                float aS2 = rSharp * rSharp;
+                float dS = ndoth * ndoth * (aS2 - 1.0) + 1.0;
+                float ggxSharp = aS2 / (3.14159 * dS * dS + 0.0001);
+
+                float rBroad = mix(0.11, 0.24, farFade);
+                float aB2 = rBroad * rBroad;
+                float dB = ndoth * ndoth * (aB2 - 1.0) + 1.0;
+                float ggxBroad = aB2 / (3.14159 * dB * dB + 0.0001);
+
+                float sparkleBoost = 0.75 + 0.55 * smoothstep(0.45, 0.92, crestH);
+                float specVis = 0.25 / max(ndotl * ndotv + 0.14, 0.14);
+                float specTerm = min(ggxSharp * specVis * 0.32 * sparkleBoost + ggxBroad * specVis * 0.14, 3.8);
+                vec3 sunGlint = sunCol * specTerm * (0.18 + 0.82 * fresnel) * ndotl * (1.0 - foamMask * 0.88);
+
+                // Combine refracted water volume + jade SSS + energy-conserved Fresnel sky reflection + solar glitter
+                vec3 waterLit = waterBody * (0.40 + 0.78 * ndotl * (1.0 - wOvercast * 0.52)) + sssLight;
+                vec3 hdr = mix(waterLit, skyRefl, clamp(fresnel * 0.92, 0.0, 0.94)) + sunGlint;
+
+                // Blend matte sunlit frothy sea-foam cleanly over specular water surface
+                vec3 foamBase = mix(vec3(0.92, 0.94, 0.93), vec3(0.54, 0.58, 0.62), wOvercast * 0.78);
+                vec3 foamLit = foamBase * (0.48 + 0.64 * ndotl * (1.0 - wOvercast * 0.45));
+                hdr = mix(hdr, foamLit, foamMask);
+
+                // Grazing Fresnel & frothy foam increase visual opacity naturally while shallow overhead views stay crystal-clear
+                alpha = clamp(alpha + fresnel * 0.42 * smoothstep(0.004, 0.045, depth) + foamMask * 0.48, 0.0, 0.99);
+
+                // Atmospheric distance haze (1:1 matched to terrain & sky dome)
                 float baseFogScale = 0.0021 / (1.0 + max(uCamPos.y - 90.0, 0.0) * 0.0045);
                 float fogScale = baseFogScale * (1.0 + wFogBoost * 2.55);
                 float fogDist = dist * fogScale;

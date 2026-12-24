@@ -532,11 +532,13 @@ class LivingChickenSim {
             st.wingFlap += (targetFlap - st.wingFlap) * smoothMed
             st.sitBlend += (targetSit - st.sitBlend) * smoothSlow
 
-            val wx = ox + st.lx
-            val wz = oz + st.lz
+            val ls = WorldGeography.OUTER_LANDMARK_SCALE
+            val wx = ox + st.lx * ls
+            val wz = oz + st.lz * ls
             val wy = WorldPoultryFarmBuilder.chickenGroundY(wx, wz)
+            val effScale = st.scale * ls
 
-            if (visCount < MAX_BIRDS && frustum.isSphereVisible(wx, wy + 0.45f * st.scale, wz, 1.2f * st.scale)) {
+            if (visCount < MAX_BIRDS && frustum.isSphereVisible(wx, wy + 0.45f * effScale, wz, 1.2f * effScale)) {
                 val k = visCount++
                 visBreedOrd[k] = st.breed.ordinal
                 visX[k] = wx
@@ -546,7 +548,7 @@ class LivingChickenSim {
                 // so heading = atan2(dx, dz) maps cleanly to (cos(heading), sin(heading))!
                 visCos[k] = cos(st.heading)
                 visSin[k] = sin(st.heading)
-                visScale[k] = st.scale
+                visScale[k] = effScale
                 visGait[k] = st.gaitPhase
                 visWalk[k] = st.walkBlend
                 visPeck[k] = st.peckDip

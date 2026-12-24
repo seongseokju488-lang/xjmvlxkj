@@ -211,14 +211,18 @@ class ExpandedRiverSpec(
             val nx = -tz / tLen
             val nz = tx / tLen
             val s = i.toFloat() / SEGMENTS
-            val env = sin(s * PI.toFloat()).pow(0.65f)
+            // Note: in Float precision, PI.toFloat() > pi so sin(1f * PI.toFloat()) is slightly negative (-8.7e-8f).
+            // Raising a negative float to a fractional power produces NaN, which previously poisoned river mouths!
+            val env = if (i == 0 || i == SEGMENTS) 0f else max(0f, sin(s * PI.toFloat())).pow(0.65f)
             // Graceful broad European river S-curves (no tight high-frequency kinks that could fold a wide ribbon!)
             val wiggle = (
                 sin(s * PI.toFloat() * meanderFreq + meanderPhase) * 0.74f +
                     cos(s * PI.toFloat() * (meanderFreq * 1.42f) - meanderPhase * 0.8f) * 0.26f
                 ) * meanderAmp * env
-            ptsX[i] = rawX[i] + nx * wiggle
-            ptsZ[i] = rawZ[i] + nz * wiggle
+            val px = rawX[i] + nx * wiggle
+            val pz = rawZ[i] + nz * wiggle
+            ptsX[i] = if (px.isFinite()) px else rawX[i]
+            ptsZ[i] = if (pz.isFinite()) pz else rawZ[i]
         }
         // 5 passes of endpoint-pinned Laplacian smoothing guarantee large bend curvature radii (ZERO bow-tie folds!)
         val tmpX = FloatArray(SEGMENTS + 1)
@@ -232,6 +236,10 @@ class ExpandedRiverSpec(
             }
             System.arraycopy(tmpX, 0, ptsX, 0, SEGMENTS + 1)
             System.arraycopy(tmpZ, 0, ptsZ, 0, SEGMENTS + 1)
+        }
+        for (i in 0..SEGMENTS) {
+            if (!ptsX[i].isFinite()) ptsX[i] = rawX[i]
+            if (!ptsZ[i].isFinite()) ptsZ[i] = rawZ[i]
         }
         var xLo = Float.POSITIVE_INFINITY
         var xHi = Float.NEGATIVE_INFINITY
@@ -292,10 +300,12 @@ class ExpandedRiverSpec(
 
     fun waterYAtT(t: Float): Float {
         val prof = waterProfile
-        val f = (t.coerceIn(0f, 1f)) * SEGMENTS
+        val tc = if (t.isFinite()) t.coerceIn(0f, 1f) else 0f
+        val f = tc * SEGMENTS
         val i = floor(f).toInt().coerceIn(0, SEGMENTS - 1)
         val frac = f - i
-        return prof[i] + (prof[i + 1] - prof[i]) * frac
+        val wy = prof[i] + (prof[i + 1] - prof[i]) * frac
+        return if (wy.isFinite()) wy else -0.85f
     }
 
     /** Smooth rounded spring emergence taper (0 -> 1 over the first 3.5% of course); stays open into ocean at t -> 1. */
@@ -428,6 +438,9 @@ object WorldGeography {
     const val CATTLE_RANCH_HALF_W = 20.5f
     const val CATTLE_RANCH_HALF_D = 17.5f
 
+    // Global uniform scale factor applied to all generated structures & landmarks outside the locked ±72 x ±62 village
+    const val OUTER_LANDMARK_SCALE = 0.78f
+
     // Anno 1800 Old World Town Hall ("아노 시청") — sited immediately outside the locked village's
     // north border across the North Avenue from the Imperial Palace (strictly outside z = -62).
     const val TOWN_HALL_X = 38f
@@ -526,6 +539,358 @@ object WorldGeography {
     const val SAWMILL_HALF_W = 22.5f
     const val SAWMILL_HALF_D = 18.0f
 
+    // Anno 1800 Old World Medical Clinic & Apothecary Infirmary ("아노 의료소") — sited on the serene NE Health Terrace
+    // east of the Barracks & north of the East Suburb (strictly outside ±72 x ±62).
+    const val CLINIC_X = 152f
+    const val CLINIC_Z = -48f
+    const val CLINIC_HALF_W = 21.0f
+    const val CLINIC_HALF_D = 17.5f
+
+    // Anno 1800 Small Timber Warehouse ("소형 창고") — sited in the SE Trade & Logistics Quarter
+    // south of the East Suburb & northeast of the Grand Marketplace (strictly outside ±72 x ±62).
+    const val SMALL_WAREHOUSE_X = 168f
+    const val SMALL_WAREHOUSE_Z = 58f
+    const val SMALL_WAREHOUSE_HALF_W = 14.0f
+    const val SMALL_WAREHOUSE_HALF_D = 12.0f
+
+    // Anno 1800 Medium Brick Trading Warehouse ("중형 창고") — sited directly east of the Grand Marketplace
+    // and south of the Small Warehouse along the SE Logistics Corridor (strictly outside ±72 x ±62).
+    const val MEDIUM_WAREHOUSE_X = 174f
+    const val MEDIUM_WAREHOUSE_Z = 96f
+    const val MEDIUM_WAREHOUSE_HALF_W = 18.5f
+    const val MEDIUM_WAREHOUSE_HALF_D = 15.5f
+
+    // Anno 1800 Grand Imperial Large Warehouse & Rail Depot ("대형 창고") — sited on the broad eastern trade apron
+    // directly east of the Small & Medium Warehouses forming the 3-tier Logistics Hub (strictly outside ±72 x ±62).
+    const val LARGE_WAREHOUSE_X = 224f
+    const val LARGE_WAREHOUSE_Z = 82f
+    const val LARGE_WAREHOUSE_HALF_W = 24.5f
+    const val LARGE_WAREHOUSE_HALF_D = 20.5f
+
+    // Anno 1800 Artisan Pottery Workshop & Brick Kiln Estate ("아노 도예 공방") — sited on the sunlit NE Artisan Terrace
+    // north of the Medical Clinic and east of the Cavalry Training Grounds (strictly outside ±72 x ±62).
+    const val POTTERY_X = 152f
+    const val POTTERY_Z = -100f
+    const val POTTERY_HALF_W = 21.5f
+    const val POTTERY_HALF_D = 17.5f
+
+    // Anno 1800 Woodland Mushroom Cultivation Farm ("아노 버섯 재배장") — sited on the shady NW Forest Edge
+    // north of the Siege Workshop and northeast of the Sawmill along the Deep Forest corridor (strictly outside ±72 x ±62).
+    const val MUSHROOM_FARM_X = -98f
+    const val MUSHROOM_FARM_Z = -138f
+    const val MUSHROOM_FARM_HALF_W = 21.5f
+    const val MUSHROOM_FARM_HALF_D = 17.5f
+
+    // Anno 1800 Silk & Textile Production Chain ("누에 농가 -> 직조 공장 -> 의류 제작소")
+    // Forming a sunlit East-to-West Artisan Boulevard on the Northeast Terrace (strictly outside ±72 x ±62 village).
+    const val SILKWORM_FARM_X = 208f
+    const val SILKWORM_FARM_Z = -148f
+    const val SILKWORM_FARM_HALF_W = 22.0f
+    const val SILKWORM_FARM_HALF_D = 18.0f
+
+    const val WEAVING_MILL_X = 152f
+    const val WEAVING_MILL_Z = -152f
+    const val WEAVING_MILL_HALF_W = 22.0f
+    const val WEAVING_MILL_HALF_D = 18.0f
+
+    const val GARMENT_WORKSHOP_X = 98f
+    const val GARMENT_WORKSHOP_Z = -148f
+    const val GARMENT_WORKSHOP_HALF_W = 21.5f
+    const val GARMENT_WORKSHOP_HALF_D = 17.5f
+
+    // Anno 1800 Grand Riverfront Harbor ("아노 항구") & Imperial Shipyard ("아노 조선소")
+    // Anchored side-by-side along the west bank of the southbound river directly east of the locked village (river_south_sea).
+    const val HARBOR_RIVER_T = 0.158f
+    const val SHIPYARD_RIVER_T = 0.175f
+
+    data class RiverfrontSitePose(
+        val centerX: Float,
+        val centerZ: Float,
+        val alongX: Float,
+        val alongZ: Float,
+        val toWaterX: Float,
+        val toWaterZ: Float,
+        val waterY: Float,
+        val quayY: Float,
+        val effHalfWidth: Float,
+        val landGateX: Float,
+        val landGateZ: Float
+    )
+
+    private fun computeSouthRiverWestBankPose(t: Float): RiverfrontSitePose {
+        val river = expandedRivers[2] // river_south_sea — flows southward immediately east of the locked village
+        val rcx = river.pointXAt(t)
+        val rcz = river.pointZAt(t)
+        val ang = river.tangentAngleAt(t)
+        val alongX = cos(ang)
+        val alongZ = sin(ang)
+        var toLandX = -sin(ang)
+        var toLandZ = cos(ang)
+        // Guarantee toLand always points toward the locked village (West bank) and toWater points east into the river
+        if ((-rcx) * toLandX + (-rcz) * toLandZ < 0f) {
+            toLandX = -toLandX
+            toLandZ = -toLandZ
+        }
+        val toWaterX = -toLandX
+        val toWaterZ = -toLandZ
+        val effW = river.effectiveHalfWidthAt(t)
+        val waterY = river.waterYAtT(t)
+        // Seat the stone seawall front line right at the visible turquoise shoreline (0.90 * effW)
+        val shoreDist = effW * 0.90f
+        val centerX = rcx + toLandX * shoreDist
+        val centerZ = rcz + toLandZ * shoreDist
+
+        val ls = OUTER_LANDMARK_SCALE
+        var sumBank = 0f
+        var maxBank = Float.NEGATIVE_INFINITY
+        val probeOffsets = floatArrayOf(-18f, 0f, 18f)
+        for (pzOff in probeOffsets) {
+            val px = centerX + toLandX * (32f * ls) + alongX * (pzOff * ls)
+            val pz = centerZ + toLandZ * (32f * ls) + alongZ * (pzOff * ls)
+            val h = sampleTerrain(px, pz).height
+            sumBank += h
+            if (h > maxBank) maxBank = h
+        }
+        val avgBank = sumBank / probeOffsets.size
+        val quayY = max(waterY + 2.75f, min(waterY + 7.2f, max(avgBank + 0.35f, maxBank - 0.35f)))
+        val landGateX = centerX + toLandX * (42f * ls)
+        val landGateZ = centerZ + toLandZ * (42f * ls)
+        return RiverfrontSitePose(
+            centerX = centerX,
+            centerZ = centerZ,
+            alongX = alongX,
+            alongZ = alongZ,
+            toWaterX = toWaterX,
+            toWaterZ = toWaterZ,
+            waterY = waterY,
+            quayY = quayY,
+            effHalfWidth = effW,
+            landGateX = landGateX,
+            landGateZ = landGateZ
+        )
+    }
+
+    val harborSite: RiverfrontSitePose by lazy { computeSouthRiverWestBankPose(HARBOR_RIVER_T) }
+    val shipyardSite: RiverfrontSitePose by lazy { computeSouthRiverWestBankPose(SHIPYARD_RIVER_T) }
+
+    fun isNearHarborOrShipyard(x: Float, z: Float, extraPad: Float = 0f): Boolean {
+        if (x < 920f || x > 1460f || z < 20f || z > 580f) return false
+        val r = 46f + extraPad
+        val r2 = r * r
+        val h = harborSite
+        val hdx = x - (h.centerX - h.toWaterX * 10f)
+        val hdz = z - (h.centerZ - h.toWaterZ * 10f)
+        if (hdx * hdx + hdz * hdz < r2) return true
+        val s = shipyardSite
+        val sdx = x - (s.centerX - s.toWaterX * 10f)
+        val sdz = z - (s.centerZ - s.toWaterZ * 10f)
+        return (sdx * sdx + sdz * sdz) < r2
+    }
+
+    // =========================================================================
+    // COASTAL SALT PAN ("아노 염전") & COASTAL SUGARCANE PLANTATION ("아노 사탕수수 재배지")
+    // Anchored along Aurelia's warm, sunlit Southeastern Sandy Seashore (clear of rivers & lakes).
+    // =========================================================================
+    data class CoastalSitePose(
+        val centerX: Float,
+        val centerZ: Float,
+        val toSeaX: Float,
+        val toSeaZ: Float,
+        val alongX: Float,
+        val alongZ: Float,
+        val baseY: Float
+    )
+
+    private fun computeCoastalSitePose(angleRad: Float, inlandMask: Float): CoastalSitePose {
+        val dx = cos(angleRad)
+        val dz = sin(angleRad)
+        // March radially outward from Aurelia SE mainland toward the sunlit turquoise ocean shoreline
+        var shoreR = 4200f
+        var r = 2400f
+        while (r < 7200f) {
+            val px = dx * r
+            val pz = dz * r
+            if (continentMask(px, pz) <= 0.015f) {
+                shoreR = r
+                break
+            }
+            r += 16f
+        }
+        // Step gently inland from the ocean edge until we reach the target sunlit coastal terrace
+        var siteR = shoreR - 24f
+        var bestX = dx * siteR
+        var bestZ = dz * siteR
+        var step = 0
+        while (step < 60) {
+            val px = dx * siteR
+            val pz = dz * siteR
+            val m = continentMask(px, pz)
+            val s = sampleTerrain(px, pz)
+            if (m >= inlandMask && s.waterDepth <= 0f && s.height >= 1.4f && !isNearAnyExpandedRiver(px, pz, 90f)) {
+                bestX = px
+                bestZ = pz
+                break
+            }
+            siteR -= 14f
+            step++
+        }
+        // Estimate local outward coastline normal via finite-difference gradient of continentMask
+        val eps = 28f
+        val gx = continentMask(bestX + eps, bestZ) - continentMask(bestX - eps, bestZ)
+        val gz = continentMask(bestX, bestZ + eps) - continentMask(bestX, bestZ - eps)
+        val gLen = max(1e-4f, hypot(gx, gz))
+        // -gradient points toward lower mask = toward the sea
+        val toSeaX = -gx / gLen
+        val toSeaZ = -gz / gLen
+        val alongX = -toSeaZ
+        val alongZ = toSeaX
+        val baseY = sampleTerrain(bestX, bestZ).height
+        return CoastalSitePose(bestX, bestZ, toSeaX, toSeaZ, alongX, alongZ, baseY)
+    }
+
+    val saltPanSite: CoastalSitePose by lazy { computeCoastalSitePose(angleRad = 0.86f, inlandMask = 0.055f) }
+    val sugarcaneSite: CoastalSitePose by lazy { computeCoastalSitePose(angleRad = 0.79f, inlandMask = 0.115f) }
+
+    fun isNearCoastalEstate(x: Float, z: Float, extraPad: Float = 0f): Boolean {
+        if (x < 1800f || x > 6200f || z < 1600f || z > 6200f) return false
+        val r = 42f + extraPad
+        val r2 = r * r
+        val sp = saltPanSite
+        val dx1 = x - sp.centerX; val dz1 = z - sp.centerZ
+        if (dx1 * dx1 + dz1 * dz1 < r2) return true
+        val sc = sugarcaneSite
+        val dx2 = x - sc.centerX; val dz2 = z - sc.centerZ
+        return (dx2 * dx2 + dz2 * dz2) < r2
+    }
+
+    // =========================================================================
+    // MULTI-CONTINENT FLOWER MEADOWS ("꽃지대") WITH ANIMATED 3D BEES & BUTTERFLIES
+    // Spanning Inner Aurelia (near village), Expanded Aurelia, and ALL 4 Outer Continents!
+    // =========================================================================
+    enum class FlowerMeadowStyle {
+        TEMPERATE_GARDEN,
+        ALPINE_BLOOM,
+        MESA_MARIGOLD,
+        OASIS_BOUGAINVILLEA,
+        TROPICAL_ORCHID
+    }
+
+    data class FlowerMeadowSpec(
+        val id: String,
+        val nameKo: String,
+        val subtitleKo: String,
+        val x: Float,
+        val z: Float,
+        val radius: Float,
+        val isAurelia: Boolean,
+        val style: FlowerMeadowStyle,
+        val seed: Int
+    )
+
+    const val HERO_FLOWER_X = -98f
+    const val HERO_FLOWER_Z = 146f
+    const val HERO_FLOWER_R = 23.0f
+
+    const val NW_FLOWER_X = -152f
+    const val NW_FLOWER_Z = -152f
+    const val NW_FLOWER_R = 20.5f
+
+    private fun resolveSafeFlowerSpot(prefX: Float, prefZ: Float, minMask: Float = 0.24f): FloatArray {
+        fun isDryValid(px: Float, pz: Float): Boolean {
+            if (continentMask(px, pz) < minMask) return false
+            val s = sampleTerrain(px, pz)
+            if (s.waterDepth > 0f || s.height < 2.2f || s.height > 175f) return false
+            if (isOnCentralAureliaMountain(px, pz, margin = 120f)) return false
+            if (isNearAnyExpandedRiver(px, pz, extraMargin = 140f)) return false
+            for (l in expandedLakes) {
+                if (hypot(px - l.x, pz - l.z) < max(l.rx, l.rz) + 120f) return false
+            }
+            return true
+        }
+        if (isDryValid(prefX, prefZ)) return floatArrayOf(prefX, prefZ)
+        for (ring in 1..14) {
+            val rad = ring * 135f
+            for (k in 0 until 12) {
+                val a = k * (PI.toFloat() * 2f / 12f) + ring * 0.35f
+                val cx = prefX + cos(a) * rad
+                val cz = prefZ + sin(a) * rad
+                if (isDryValid(cx, cz)) return floatArrayOf(cx, cz)
+            }
+        }
+        return floatArrayOf(prefX, prefZ)
+    }
+
+    val flowerMeadowSites: List<FlowerMeadowSpec> by lazy {
+        val list = ArrayList<FlowerMeadowSpec>(20)
+        // 1-2. Inner Aurelia Hero Flower Meadows right near the village (immediately accessible!)
+        list.add(FlowerMeadowSpec("flower_hero", "아노 꽃지대", "형형색색 튤립·해바라기·라벤더·작약 꽃밭 · 정원 아치 · 양봉 벌통 · 날아다니는 벌과 나비", HERO_FLOWER_X, HERO_FLOWER_Z, HERO_FLOWER_R, true, FlowerMeadowStyle.TEMPERATE_GARDEN, 501))
+        list.add(FlowerMeadowSpec("flower_nw", "북서 숲 꽃지대", "숲 가장자리 야생화·수레국화·장미 꽃밭 · 벌통 · 날아다니는 벌과 나비", NW_FLOWER_X, NW_FLOWER_Z, NW_FLOWER_R, true, FlowerMeadowStyle.TEMPERATE_GARDEN, 502))
+
+        // 3-8. Expanded Aurelia Mainland Flower Zones across all cardinal plains
+        val aureliaPrefs = arrayOf(
+            Triple("flower_au_e", "동부 평원 꽃지대", floatArrayOf(1850f, -680f, 36f)),
+            Triple("flower_au_se", "남동 해안 꽃지대", floatArrayOf(2420f, 1780f, 36f)),
+            Triple("flower_au_s", "남부 언덕 꽃지대", floatArrayOf(-1280f, 1960f, 36f)),
+            Triple("flower_au_w", "서부 초원 꽃지대", floatArrayOf(-2180f, 760f, 36f)),
+            Triple("flower_au_nw", "북서 고원 꽃지대", floatArrayOf(-2450f, -1520f, 36f)),
+            Triple("flower_au_ne", "북동 계곡 꽃지대", floatArrayOf(2150f, -2050f, 36f))
+        )
+        for (i in aureliaPrefs.indices) {
+            val p = aureliaPrefs[i]
+            val pos = resolveSafeFlowerSpot(p.third[0], p.third[1])
+            list.add(FlowerMeadowSpec(p.first, p.second, "만개한 오색 들꽃 · 튤립·해바라기·라벤더 · 벌과 나비 군무", pos[0], pos[1], p.third[2], true, FlowerMeadowStyle.TEMPERATE_GARDEN, 510 + i))
+        }
+
+        // 9-11. Nordheim Continent (NW) — Alpine Wildflower Meadows
+        val nordPrefs = arrayOf(
+            Triple("flower_no_1", "노르드하임 설원 꽃지대", floatArrayOf(-17200f, -12400f, 44f)),
+            Triple("flower_no_2", "노르드하임 피오르드 꽃지대", floatArrayOf(-14200f, -14600f, 44f)),
+            Triple("flower_no_3", "노르드하임 남부 꽃지대", floatArrayOf(-16400f, -8600f, 44f))
+        )
+        for (i in nordPrefs.indices) {
+            val p = nordPrefs[i]
+            val pos = resolveSafeFlowerSpot(p.third[0], p.third[1])
+            list.add(FlowerMeadowSpec(p.first, p.second, "고산 용담·헤더·설강화·금잔화 꽃밭 · 날아다니는 벌과 나비", pos[0], pos[1], p.third[2], false, FlowerMeadowStyle.ALPINE_BLOOM, 520 + i))
+        }
+
+        // 12-14. Solaris Continent (NE) — Sunlit Canyon Marigold & Poppy Meadows
+        val solPrefs = arrayOf(
+            Triple("flower_so_1", "솔라리스 황금 꽃지대", floatArrayOf(15200f, -12000f, 44f)),
+            Triple("flower_so_2", "솔라리스 협곡 꽃지대", floatArrayOf(11000f, -12400f, 44f)),
+            Triple("flower_so_3", "솔라리스 동부 꽃지대", floatArrayOf(18200f, -10600f, 44f))
+        )
+        for (i in solPrefs.indices) {
+            val p = solPrefs[i]
+            val pos = resolveSafeFlowerSpot(p.third[0], p.third[1])
+            list.add(FlowerMeadowSpec(p.first, p.second, "붉은 양귀비·황금 메리골드·해바라기 꽃밭 · 날아다니는 벌과 나비", pos[0], pos[1], p.third[2], false, FlowerMeadowStyle.MESA_MARIGOLD, 530 + i))
+        }
+
+        // 15-17. Saharania Continent (SW) — Oasis & Savanna Blossom Gardens
+        val sahPrefs = arrayOf(
+            Triple("flower_sa_1", "사하라니아 오아시스 꽃지대", floatArrayOf(-14600f, 9800f, 44f)),
+            Triple("flower_sa_2", "사하라니아 사바나 꽃지대", floatArrayOf(-13800f, 13400f, 44f)),
+            Triple("flower_sa_3", "사하라니아 서부 꽃지대", floatArrayOf(-17800f, 9800f, 44f))
+        )
+        for (i in sahPrefs.indices) {
+            val p = sahPrefs[i]
+            val pos = resolveSafeFlowerSpot(p.third[0], p.third[1])
+            list.add(FlowerMeadowSpec(p.first, p.second, "부겐빌레아·자스민·히비스커스 꽃밭 · 날아다니는 벌과 나비", pos[0], pos[1], p.third[2], false, FlowerMeadowStyle.OASIS_BOUGAINVILLEA, 540 + i))
+        }
+
+        // 18-20. Verdantia Continent (SE) — Tropical Orchid & Hibiscus Flower Groves
+        val verPrefs = arrayOf(
+            Triple("flower_ve_1", "베르단티아 열대 꽃지대", floatArrayOf(14800f, 11400f, 44f)),
+            Triple("flower_ve_2", "베르단티아 북서 꽃지대", floatArrayOf(11400f, 9200f, 44f)),
+            Triple("flower_ve_3", "베르단티아 남동 꽃지대", floatArrayOf(18000f, 13800f, 44f))
+        )
+        for (i in verPrefs.indices) {
+            val p = verPrefs[i]
+            val pos = resolveSafeFlowerSpot(p.third[0], p.third[1])
+            list.add(FlowerMeadowSpec(p.first, p.second, "열대 난초·히비스커스·극락조화 꽃밭 · 날아다니는 벌과 나비", pos[0], pos[1], p.third[2], false, FlowerMeadowStyle.TROPICAL_ORCHID, 550 + i))
+        }
+        list
+    }
+
     /** Deterministic sinuous center-Z of the winding Aurelia Valley River flowing smoothly into Emerald Lake. */
     fun valleyRiverCenterZ(x: Float): Float {
         val t = ((x + 120f) / 545f).coerceIn(0f, 1.45f)
@@ -586,66 +951,106 @@ object WorldGeography {
         if (hypot(x - MEADOW_X, z - MEADOW_Z) < 46f) return true
         if (hypot(x - QUARRY_X, z - QUARRY_Z) < 44f) return true
         if (hypot(x - (LAKE_X - 60f), z - (LAKE_Z + 40f)) < 25f) return true
+        val s = OUTER_LANDMARK_SCALE
+        val pad = 1.6f
         // Anno 1800 Cattle Ranch footprint (strictly outside locked x = +72 village edge)
-        if (x in (CATTLE_RANCH_X - CATTLE_RANCH_HALF_W)..(CATTLE_RANCH_X + CATTLE_RANCH_HALF_W) &&
-            z in (CATTLE_RANCH_Z - CATTLE_RANCH_HALF_D)..(CATTLE_RANCH_Z + CATTLE_RANCH_HALF_D)
+        if (abs(x - CATTLE_RANCH_X) <= CATTLE_RANCH_HALF_W * s + pad &&
+            abs(z - CATTLE_RANCH_Z) <= CATTLE_RANCH_HALF_D * s + pad
         ) return true
         // Anno 1800 Town Hall civic plaza footprint (strictly outside locked z = -62 village edge)
-        if (x in (TOWN_HALL_X - TOWN_HALL_HALF_W)..(TOWN_HALL_X + TOWN_HALL_HALF_W) &&
-            z in (TOWN_HALL_Z - TOWN_HALL_HALF_D)..(TOWN_HALL_Z + TOWN_HALL_HALF_D)
+        if (abs(x - TOWN_HALL_X) <= TOWN_HALL_HALF_W * s + pad &&
+            abs(z - TOWN_HALL_Z) <= TOWN_HALL_HALF_D * s + pad
         ) return true
         // Anno 1800 Pig Farm compound footprint (strictly outside locked z = +62 village edge)
-        if (x in (PIG_FARM_X - PIG_FARM_HALF_W)..(PIG_FARM_X + PIG_FARM_HALF_W) &&
-            z in (PIG_FARM_Z - PIG_FARM_HALF_D)..(PIG_FARM_Z + PIG_FARM_HALF_D)
+        if (abs(x - PIG_FARM_X) <= PIG_FARM_HALF_W * s + pad &&
+            abs(z - PIG_FARM_Z) <= PIG_FARM_HALF_D * s + pad
         ) return true
         // Anno 1800 Poultry Farm compound footprint (strictly outside locked z = -62 village edge)
-        if (x in (POULTRY_FARM_X - POULTRY_FARM_HALF_W)..(POULTRY_FARM_X + POULTRY_FARM_HALF_W) &&
-            z in (POULTRY_FARM_Z - POULTRY_FARM_HALF_D)..(POULTRY_FARM_Z + POULTRY_FARM_HALF_D)
+        if (abs(x - POULTRY_FARM_X) <= POULTRY_FARM_HALF_W * s + pad &&
+            abs(z - POULTRY_FARM_Z) <= POULTRY_FARM_HALF_D * s + pad
         ) return true
         // Anno 1800 Royal Garrison Barracks compound footprint (strictly outside locked x = +72 village edge)
-        if (x in (BARRACKS_X - BARRACKS_HALF_W)..(BARRACKS_X + BARRACKS_HALF_W) &&
-            z in (BARRACKS_Z - BARRACKS_HALF_D)..(BARRACKS_Z + BARRACKS_HALF_D)
+        if (abs(x - BARRACKS_X) <= BARRACKS_HALF_W * s + pad &&
+            abs(z - BARRACKS_Z) <= BARRACKS_HALF_D * s + pad
         ) return true
         // Anno 1800 Archery Training Barracks compound footprint (strictly outside locked x = -72 village edge)
-        if (x in (ARCHERY_BARRACKS_X - ARCHERY_BARRACKS_HALF_W)..(ARCHERY_BARRACKS_X + ARCHERY_BARRACKS_HALF_W) &&
-            z in (ARCHERY_BARRACKS_Z - ARCHERY_BARRACKS_HALF_D)..(ARCHERY_BARRACKS_Z + ARCHERY_BARRACKS_HALF_D)
+        if (abs(x - ARCHERY_BARRACKS_X) <= ARCHERY_BARRACKS_HALF_W * s + pad &&
+            abs(z - ARCHERY_BARRACKS_Z) <= ARCHERY_BARRACKS_HALF_D * s + pad
         ) return true
         // Anno 1800 Spearman Barracks compound footprint (strictly outside locked x = -72 village edge)
-        if (x in (SPEAR_BARRACKS_X - SPEAR_BARRACKS_HALF_W)..(SPEAR_BARRACKS_X + SPEAR_BARRACKS_HALF_W) &&
-            z in (SPEAR_BARRACKS_Z - SPEAR_BARRACKS_HALF_D)..(SPEAR_BARRACKS_Z + SPEAR_BARRACKS_HALF_D)
+        if (abs(x - SPEAR_BARRACKS_X) <= SPEAR_BARRACKS_HALF_W * s + pad &&
+            abs(z - SPEAR_BARRACKS_Z) <= SPEAR_BARRACKS_HALF_D * s + pad
         ) return true
         // Anno 1800 Cavalry Training Grounds & Stables footprint (strictly outside locked ±72 x ±62 village)
-        if (x in (CAVALRY_BARRACKS_X - CAVALRY_BARRACKS_HALF_W)..(CAVALRY_BARRACKS_X + CAVALRY_BARRACKS_HALF_W) &&
-            z in (CAVALRY_BARRACKS_Z - CAVALRY_BARRACKS_HALF_D)..(CAVALRY_BARRACKS_Z + CAVALRY_BARRACKS_HALF_D)
+        if (abs(x - CAVALRY_BARRACKS_X) <= CAVALRY_BARRACKS_HALF_W * s + pad &&
+            abs(z - CAVALRY_BARRACKS_Z) <= CAVALRY_BARRACKS_HALF_D * s + pad
         ) return true
         // Anno 1800 Horse Stables & Pasture footprint (strictly outside locked z = +62 village edge)
-        if (x in (HORSE_STABLE_X - HORSE_STABLE_HALF_W)..(HORSE_STABLE_X + HORSE_STABLE_HALF_W) &&
-            z in (HORSE_STABLE_Z - HORSE_STABLE_HALF_D)..(HORSE_STABLE_Z + HORSE_STABLE_HALF_D)
+        if (abs(x - HORSE_STABLE_X) <= HORSE_STABLE_HALF_W * s + pad &&
+            abs(z - HORSE_STABLE_Z) <= HORSE_STABLE_HALF_D * s + pad
         ) return true
         // Anno 1800 Master Siege Workshop footprint (strictly outside locked ±72 x ±62 village)
-        if (x in (SIEGE_WORKSHOP_X - SIEGE_WORKSHOP_HALF_W)..(SIEGE_WORKSHOP_X + SIEGE_WORKSHOP_HALF_W) &&
-            z in (SIEGE_WORKSHOP_Z - SIEGE_WORKSHOP_HALF_D)..(SIEGE_WORKSHOP_Z + SIEGE_WORKSHOP_HALF_D)
+        if (abs(x - SIEGE_WORKSHOP_X) <= SIEGE_WORKSHOP_HALF_W * s + pad &&
+            abs(z - SIEGE_WORKSHOP_Z) <= SIEGE_WORKSHOP_HALF_D * s + pad
         ) return true
         // Anno 1800 Grand Troop Rally Point footprint (strictly outside locked ±72 x ±62 village)
-        if (x in (RALLY_POINT_X - RALLY_POINT_HALF_W)..(RALLY_POINT_X + RALLY_POINT_HALF_W) &&
-            z in (RALLY_POINT_Z - RALLY_POINT_HALF_D)..(RALLY_POINT_Z + RALLY_POINT_HALF_D)
+        if (abs(x - RALLY_POINT_X) <= RALLY_POINT_HALF_W * s + pad &&
+            abs(z - RALLY_POINT_Z) <= RALLY_POINT_HALF_D * s + pad
         ) return true
         // Anno 1800 Grand Marketplace footprint (strictly outside locked ±72 x ±62 village)
-        if (x in (MARKETPLACE_X - MARKETPLACE_HALF_W)..(MARKETPLACE_X + MARKETPLACE_HALF_W) &&
-            z in (MARKETPLACE_Z - MARKETPLACE_HALF_D)..(MARKETPLACE_Z + MARKETPLACE_HALF_D)
+        if (abs(x - MARKETPLACE_X) <= MARKETPLACE_HALF_W * s + pad &&
+            abs(z - MARKETPLACE_Z) <= MARKETPLACE_HALF_D * s + pad
         ) return true
         // Anno 1800 Industrial Smelter & Iron Foundry footprint (strictly outside locked ±72 x ±62 village)
-        if (x in (SMELTER_X - SMELTER_HALF_W)..(SMELTER_X + SMELTER_HALF_W) &&
-            z in (SMELTER_Z - SMELTER_HALF_D)..(SMELTER_Z + SMELTER_HALF_D)
+        if (abs(x - SMELTER_X) <= SMELTER_HALF_W * s + pad &&
+            abs(z - SMELTER_Z) <= SMELTER_HALF_D * s + pad
         ) return true
         // Anno 1800 Sunlit Fruit Orchard footprint (strictly outside locked ±72 x ±62 village)
-        if (x in (ORCHARD_X - ORCHARD_HALF_W)..(ORCHARD_X + ORCHARD_HALF_W) &&
-            z in (ORCHARD_Z - ORCHARD_HALF_D)..(ORCHARD_Z + ORCHARD_HALF_D)
+        if (abs(x - ORCHARD_X) <= ORCHARD_HALF_W * s + pad &&
+            abs(z - ORCHARD_Z) <= ORCHARD_HALF_D * s + pad
         ) return true
         // Anno 1800 Water-Powered Timber Sawmill footprint (strictly outside locked ±72 x ±62 village)
-        if (x in (SAWMILL_X - SAWMILL_HALF_W)..(SAWMILL_X + SAWMILL_HALF_W) &&
-            z in (SAWMILL_Z - SAWMILL_HALF_D)..(SAWMILL_Z + SAWMILL_HALF_D)
+        if (abs(x - SAWMILL_X) <= SAWMILL_HALF_W * s + pad &&
+            abs(z - SAWMILL_Z) <= SAWMILL_HALF_D * s + pad
         ) return true
+        // Anno 1800 Medical Clinic & Infirmary footprint (strictly outside locked ±72 x ±62 village)
+        if (abs(x - CLINIC_X) <= CLINIC_HALF_W * s + pad &&
+            abs(z - CLINIC_Z) <= CLINIC_HALF_D * s + pad
+        ) return true
+        // Anno 1800 Small, Medium, and Large Warehouse footprints (strictly outside locked ±72 x ±62 village)
+        if (abs(x - SMALL_WAREHOUSE_X) <= SMALL_WAREHOUSE_HALF_W * s + pad &&
+            abs(z - SMALL_WAREHOUSE_Z) <= SMALL_WAREHOUSE_HALF_D * s + pad
+        ) return true
+        if (abs(x - MEDIUM_WAREHOUSE_X) <= MEDIUM_WAREHOUSE_HALF_W * s + pad &&
+            abs(z - MEDIUM_WAREHOUSE_Z) <= MEDIUM_WAREHOUSE_HALF_D * s + pad
+        ) return true
+        if (abs(x - LARGE_WAREHOUSE_X) <= LARGE_WAREHOUSE_HALF_W * s + pad &&
+            abs(z - LARGE_WAREHOUSE_Z) <= LARGE_WAREHOUSE_HALF_D * s + pad
+        ) return true
+        // Anno 1800 Artisan Pottery Workshop & Kiln Estate footprint (strictly outside locked ±72 x ±62 village)
+        if (abs(x - POTTERY_X) <= POTTERY_HALF_W * s + pad &&
+            abs(z - POTTERY_Z) <= POTTERY_HALF_D * s + pad
+        ) return true
+        // Anno 1800 Woodland Mushroom Cultivation Farm footprint (strictly outside locked ±72 x ±62 village)
+        if (abs(x - MUSHROOM_FARM_X) <= MUSHROOM_FARM_HALF_W * s + pad &&
+            abs(z - MUSHROOM_FARM_Z) <= MUSHROOM_FARM_HALF_D * s + pad
+        ) return true
+        // Anno 1800 Silkworm Farm, Weaving Mill & Garment Workshop footprints (NE Silk & Textile Boulevard)
+        if (abs(x - SILKWORM_FARM_X) <= SILKWORM_FARM_HALF_W * s + pad &&
+            abs(z - SILKWORM_FARM_Z) <= SILKWORM_FARM_HALF_D * s + pad
+        ) return true
+        if (abs(x - WEAVING_MILL_X) <= WEAVING_MILL_HALF_W * s + pad &&
+            abs(z - WEAVING_MILL_Z) <= WEAVING_MILL_HALF_D * s + pad
+        ) return true
+        if (abs(x - GARMENT_WORKSHOP_X) <= GARMENT_WORKSHOP_HALF_W * s + pad &&
+            abs(z - GARMENT_WORKSHOP_Z) <= GARMENT_WORKSHOP_HALF_D * s + pad
+        ) return true
+        // Anno 1800 Riverfront Harbor & Shipyard footprints along the eastern southbound river
+        if (isNearHarborOrShipyard(x, z, extraPad = 6f)) return true
+        // Coastal Salt Pan, Coastal Sugarcane Plantation & Inner Hero Flower Meadows
+        if (isNearCoastalEstate(x, z, extraPad = 6f)) return true
+        if (hypot(x - HERO_FLOWER_X, z - HERO_FLOWER_Z) < HERO_FLOWER_R + 3f) return true
+        if (hypot(x - NW_FLOWER_X, z - NW_FLOWER_Z) < NW_FLOWER_R + 3f) return true
         // Expanded Aurelia Mainland Terrain Zones (O(1) spatial grid lookup + squared distance, zero sqrt/hypot)
         if (abs(x) < 5600f && abs(z) < 4400f) {
             val gx = ((x - EZ_MIN_X) * EZ_INV_CELL_X).toInt().coerceIn(0, EZ_GRID_COLS - 1)
@@ -768,8 +1173,12 @@ object WorldGeography {
         for (i in 0..n) {
             val t = i.toFloat() / n
             val cx = river.ptsX[i]; val cz = river.ptsZ[i]
+            if (!cx.isFinite() || !cz.isFinite()) {
+                raw[i] = oceanY
+                continue
+            }
             val mask = continentMask(cx, cz)
-            if (mask <= 0.02f) {
+            if (!mask.isFinite() || mask <= 0.02f) {
                 raw[i] = oceanY
                 continue
             }
@@ -783,7 +1192,8 @@ object WorldGeography {
             val baseWy = max(oceanY, min(hC, min(hL, hR)) - cutDown)
             // Smoothly converge to exact ocean surface level y = -0.85f as the river reaches the coast!
             val coastFade = smoothstep(0.03f, 0.24f, mask)
-            raw[i] = lerp(oceanY, baseWy, coastFade)
+            val candidate = lerp(oceanY, baseWy, coastFade)
+            raw[i] = if (candidate.isFinite()) candidate else oceanY
         }
         // Smooth longitudinal elevation profile (prevents sudden vertical steps & floating water ledges)
         val smooth = FloatArray(n + 1)
@@ -793,11 +1203,16 @@ object WorldGeography {
             for (k in -rad..rad) {
                 val j = (i + k).coerceIn(0, n)
                 val wt = (rad + 1 - abs(k)).toFloat()
-                acc += raw[j] * wt; w += wt
+                val v = raw[j]
+                if (v.isFinite()) {
+                    acc += v * wt; w += wt
+                }
             }
+            val avg = if (w > 0f) acc / w else oceanY
             val cx = river.ptsX[i]; val cz = river.ptsZ[i]
-            val coastFade = smoothstep(0.02f, 0.20f, continentMask(cx, cz))
-            smooth[i] = lerp(oceanY, acc / w, coastFade)
+            val coastFade = if (cx.isFinite() && cz.isFinite()) smoothstep(0.02f, 0.20f, continentMask(cx, cz)) else 0f
+            val finalY = lerp(oceanY, avg, coastFade)
+            smooth[i] = if (finalY.isFinite()) finalY else oceanY
         }
         return smooth
     }
@@ -1616,17 +2031,21 @@ object WorldGeography {
             else -> tier7HeightCache
         }
         if (dst.size == heights.size) {
-            System.arraycopy(heights, 0, dst, 0, heights.size)
+            for (i in heights.indices) {
+                val h = heights[i]
+                dst[i] = if (h.isFinite()) h else 0f
+            }
         }
     }
 
     private fun cachedTierHeight(cache: FloatArray, vx: Int, ix: Int, iz: Int, wx: Float, wz: Float): Float {
         val idx = iz * vx + ix
         val h = cache[idx]
-        if (!h.isNaN()) return h
+        if (h.isFinite()) return h
         val computed = sampleTerrain(wx, wz).height
-        cache[idx] = computed
-        return computed
+        val safe = if (computed.isFinite()) computed else 0f
+        cache[idx] = safe
+        return safe
     }
 
     /** Pre-warms all lazy geography tables once so parallel terrain builders suffer zero lock contention. */
@@ -1635,34 +2054,54 @@ object WorldGeography {
         outerZoneGrid
         for (r in expandedRivers) r.waterProfile
         for (l in expandedLakes) l.waterY
+        harborSite
+        shipyardSite
+        saltPanSite
+        sugarcaneSite
+        flowerMeadowSites
         polarIcebergs
     }
 
     private fun fastDist(dx: Float, dz: Float): Float = sqrt(dx * dx + dz * dz)
 
     // Key navigable destinations for the World Atlas HUD
-    val landmarks: List<WorldLandmarkPoint> = listOf(
-        WorldLandmarkPoint("village", "아노 마을", "중앙 왕관 대륙 · 온대 평원", 2.5f, 8.5f, 102f, 0xFFE5C17B),
-        WorldLandmarkPoint("town_hall", "아노 시청", "붉은 벽돌 · 슬레이트 지붕 · 청동 시계 종탑 · 시민 광장", TOWN_HALL_X, TOWN_HALL_Z + 1f, 44f, 0xFFB85B46),
-        WorldLandmarkPoint("cattle_ranch", "아노 소 목장", "얼룩 젖소 · 황소 목초지 · 외양간 · 풍차 급수대", CATTLE_RANCH_X, CATTLE_RANCH_Z, 56f, 0xFF9C7648),
-        WorldLandmarkPoint("pig_farm", "아노 돼지 농장", "진흙 목장 · 초정밀 분홍·얼룩 돼지 · 진흙 웅덩이 · 테라코타 돈사", PIG_FARM_X, PIG_FARM_Z, 52f, 0xFFD98B84),
-        WorldLandmarkPoint("poultry_farm", "아노 양계장", "방목 닭장 · 수탉·암탉·병아리 무리 · 모이통 · 달걀 선별 오두막", POULTRY_FARM_X, POULTRY_FARM_Z, 48f, 0xFFE6B552),
-        WorldLandmarkPoint("horse_stable", "아노 마구간", "6칸 개방형 목조 마구간 · 건초 도르래 · 편자 대장간 · 마차고 · 급수대 · 방목 말과 망아지", HORSE_STABLE_X, HORSE_STABLE_Z, 54f, 0xFFA66B3C),
-        WorldLandmarkPoint("barracks", "아노 보병 병영", "검병 전용 병영 · 2층 병영 본관 · 연병장 · 목인 검술 훈련 · 검 무기고 · 검병대", BARRACKS_X, BARRACKS_Z + 1f, 54f, 0xFFC43B3B),
-        WorldLandmarkPoint("archery_barracks", "아노 궁수 훈련소", "궁수 전용 훈련소 · 장궁 사격장 · 8개 과녁 · 화살 비행 사격 훈련 · 궁수대", ARCHERY_BARRACKS_X, ARCHERY_BARRACKS_Z + 1f, 54f, 0xFF2B8A4E),
-        WorldLandmarkPoint("spear_barracks", "아노 창병 병영", "창병 전용 병영 · 2층 창병 본관 · 장창 찌르기 훈련장 · 창 무기고 · 창병대", SPEAR_BARRACKS_X, SPEAR_BARRACKS_Z + 1f, 54f, 0xFF2E5DB8),
-        WorldLandmarkPoint("cavalry_barracks", "아노 기병 훈련소", "기병 전용 훈련소 · 2층 왕립 마구간 · 타원 마장 질주 · 장애물 도약 · 기마 창병대", CAVALRY_BARRACKS_X, CAVALRY_BARRACKS_Z + 1f, 58f, 0xFF8C243B),
-        WorldLandmarkPoint("siege_workshop", "아노 공성제작소", "대형 공성 병기 제작관 · 실시간 발사 투석기 · 공성추 · 공성탑 · 발리스타 · 대장간 · 공병대", SIEGE_WORKSHOP_X, SIEGE_WORKSHOP_Z + 1f, 58f, 0xFFD07A28),
-        WorldLandmarkPoint("rally_point", "아노 병력 집결지", "4개 병과 집결 구역 · 사령관 천막 · 중앙 나침반 광장 · 황실 대군기 · 군수 보급 마차 · 집결 개선문", RALLY_POINT_X, RALLY_POINT_Z + 1f, 62f, 0xFFC89B3C),
-        WorldLandmarkPoint("marketplace", "아노 대시장", "2층 아케이드 대시장 본관 · 8각 중앙 분수대 · 10개 테마 노점(과일·빵·치즈·비단·꽃·향신료) · 상인과 시민", MARKETPLACE_X, MARKETPLACE_Z + 1f, 56f, 0xFFE29638),
-        WorldLandmarkPoint("smelter", "아노 제련소", "쌍둥이 대형 용광로·굴뚝 · 쇳물 주조장 · 광석 레일·광차 · 강철 주괴 야적장 · 제련공 작업", SMELTER_X, SMELTER_Z + 1f, 58f, 0xFFD95B26),
-        WorldLandmarkPoint("orchard", "아노 과수원", "24그루 사과·배·복숭아 과수 숲 · 2층 사과주 양조·선별관 · 수확 사다리·과일 마차 · 양봉장 · 농부", ORCHARD_X, ORCHARD_Z + 1f, 56f, 0xFF66A832),
-        WorldLandmarkPoint("sawmill", "아노 제재소", "실시간 회전 물레방아 수로 · 개방형 제재소 본관 · 목재 기중기 · 통나무·각재 건조장 · 벌목·제재공", SAWMILL_X, SAWMILL_Z + 1f, 56f, 0xFFA8763E),
-        WorldLandmarkPoint("forest", "깊은 숲", "참나무·전나무 원시림 · 나무꾼 오두막", FOREST_X, FOREST_Z, 128f, 0xFF4B8E4B),
-        WorldLandmarkPoint("iron_mine", "철광산", "적철광 갱도 · 광차 레일 · 제련소", IRON_MINE_X, IRON_MINE_Z, 126f, 0xFFB85D3B),
-        WorldLandmarkPoint("meadow", "야생화 초원", "바람에 흔들리는 들꽃 언덕 · 목장 울타리", MEADOW_X, MEADOW_Z, 124f, 0xFF8CC850),
-        WorldLandmarkPoint("lake", "에메랄드 호수", "잔잔한 수정 호수 · 나무 부두 · 나룻배", LAKE_X - 18f, LAKE_Z + 12f, 138f, 0xFF2FB8B2),
-        WorldLandmarkPoint("stone_quarry", "화강암 석산", "계단식 화강암 절벽 · 채석장 기중기", QUARRY_X - 12f, QUARRY_Z + 8f, 140f, 0xFFB2B8BE),
+    val landmarks: List<WorldLandmarkPoint> by lazy {
+        listOf(
+            WorldLandmarkPoint("village", "아노 마을", "중앙 왕관 대륙 · 온대 평원", 2.5f, 8.5f, 102f, 0xFFE5C17B),
+            WorldLandmarkPoint("town_hall", "아노 시청", "붉은 벽돌 · 슬레이트 지붕 · 청동 시계 종탑 · 시민 광장", TOWN_HALL_X, TOWN_HALL_Z + 1f, 38f, 0xFFB85B46),
+            WorldLandmarkPoint("cattle_ranch", "아노 소 목장", "얼룩 젖소 · 황소 목초지 · 외양간 · 풍차 급수대", CATTLE_RANCH_X, CATTLE_RANCH_Z, 46f, 0xFF9C7648),
+            WorldLandmarkPoint("pig_farm", "아노 돼지 농장", "진흙 목장 · 초정밀 분홍·얼룩 돼지 · 진흙 웅덩이 · 테라코타 돈사", PIG_FARM_X, PIG_FARM_Z, 44f, 0xFFD98B84),
+            WorldLandmarkPoint("poultry_farm", "아노 양계장", "방목 닭장 · 수탉·암탉·병아리 무리 · 모이통 · 달걀 선별 오두막", POULTRY_FARM_X, POULTRY_FARM_Z, 40f, 0xFFE6B552),
+            WorldLandmarkPoint("horse_stable", "아노 마구간", "6칸 개방형 목조 마구간 · 건초 도르래 · 편자 대장간 · 마차고 · 급수대 · 방목 말과 망아지", HORSE_STABLE_X, HORSE_STABLE_Z, 45f, 0xFFA66B3C),
+            WorldLandmarkPoint("barracks", "아노 보병 병영", "검병 전용 병영 · 2층 병영 본관 · 연병장 · 목인 검술 훈련 · 검 무기고 · 검병대", BARRACKS_X, BARRACKS_Z + 1f, 45f, 0xFFC43B3B),
+            WorldLandmarkPoint("archery_barracks", "아노 궁수 훈련소", "궁수 전용 훈련소 · 장궁 사격장 · 8개 과녁 · 화살 비행 사격 훈련 · 궁수대", ARCHERY_BARRACKS_X, ARCHERY_BARRACKS_Z + 1f, 45f, 0xFF2B8A4E),
+            WorldLandmarkPoint("spear_barracks", "아노 창병 병영", "창병 전용 병영 · 2층 창병 본관 · 장창 찌르기 훈련장 · 창 무기고 · 창병대", SPEAR_BARRACKS_X, SPEAR_BARRACKS_Z + 1f, 45f, 0xFF2E5DB8),
+            WorldLandmarkPoint("cavalry_barracks", "아노 기병 훈련소", "기병 전용 훈련소 · 2층 왕립 마구간 · 타원 마장 질주 · 장애물 도약 · 기마 창병대", CAVALRY_BARRACKS_X, CAVALRY_BARRACKS_Z + 1f, 48f, 0xFF8C243B),
+            WorldLandmarkPoint("siege_workshop", "아노 공성제작소", "대형 공성 병기 제작관 · 실시간 발사 투석기 · 공성추 · 공성탑 · 발리스타 · 대장간 · 공병대", SIEGE_WORKSHOP_X, SIEGE_WORKSHOP_Z + 1f, 48f, 0xFFD07A28),
+            WorldLandmarkPoint("rally_point", "아노 병력 집결지", "4개 병과 집결 구역 · 사령관 천막 · 중앙 나침반 광장 · 황실 대군기 · 군수 보급 마차 · 집결 개선문", RALLY_POINT_X, RALLY_POINT_Z + 1f, 52f, 0xFFC89B3C),
+            WorldLandmarkPoint("marketplace", "아노 대시장", "2층 아케이드 대시장 본관 · 8각 중앙 분수대 · 10개 테마 노점(과일·빵·치즈·비단·꽃·향신료) · 상인과 시민", MARKETPLACE_X, MARKETPLACE_Z + 1f, 46f, 0xFFE29638),
+            WorldLandmarkPoint("smelter", "아노 제련소", "쌍둥이 대형 용광로·굴뚝 · 쇳물 주조장 · 광석 레일·광차 · 강철 주괴 야적장 · 제련공 작업", SMELTER_X, SMELTER_Z + 1f, 48f, 0xFFD95B26),
+            WorldLandmarkPoint("orchard", "아노 과수원", "24그루 사과·배·복숭아 과수 숲 · 2층 사과주 양조·선별관 · 수확 사다리·과일 마차 · 양봉장 · 농부", ORCHARD_X, ORCHARD_Z + 1f, 46f, 0xFF66A832),
+            WorldLandmarkPoint("sawmill", "아노 제재소", "실시간 회전 물레방아 수로 · 개방형 제재소 본관 · 목재 기중기 · 통나무·각재 건조장 · 벌목·제재공", SAWMILL_X, SAWMILL_Z + 1f, 46f, 0xFFA8763E),
+            WorldLandmarkPoint("clinic", "아노 의료소", "2층 적십자 중앙 병원관 · 구리 돔 종탑 · 약초 치유 정원·온실 · 구급 마차 · 의사와 간호사", CLINIC_X, CLINIC_Z + 1f, 44f, 0xFFD63B3B),
+            WorldLandmarkPoint("small_warehouse", "소형 창고", "단층 반목조 소형 보관고 · 다락 도르래·곡물 자루 · 목재 하역대 · 수레와 오크통", SMALL_WAREHOUSE_X, SMALL_WAREHOUSE_Z + 1f, 34f, 0xFFC28C4E),
+            WorldLandmarkPoint("medium_warehouse", "중형 창고", "2층 붉은 벽돌 상업 창고 · 쌍둥이 호이스트·회전 크레인 · 덮개 화물 마차 · 하역장 · 검수원", MEDIUM_WAREHOUSE_X, MEDIUM_WAREHOUSE_Z + 1f, 42f, 0xFFB8633B),
+            WorldLandmarkPoint("large_warehouse", "대형 창고", "3층 황실 대물류창고 · 중앙 시계 지휘탑 · 쌍둥이 갠트리 크레인 · 화물 철도·화차 · 물류 작업반", LARGE_WAREHOUSE_X, LARGE_WAREHOUSE_Z + 1f, 54f, 0xFF7D5A44),
+            WorldLandmarkPoint("harbor", "아노 항구", "동부 강변 석조 부두 · 세관·항만청 · 줄무늬 등대 · 3개 목조 잔교 · 회전 크레인 · 정박 범선 2척 · 항만 인부", harborSite.centerX, harborSite.centerZ, 88f, 0xFF2F84C4),
+            WorldLandmarkPoint("shipyard", "아노 조선소", "대형 선박 건조관 · 2기 경사 진수대(선대) · 건조 중인 3돛 범선 뼈대·비계 · 대형 갠트리 크레인 · 의장 부두 · 조선공", shipyardSite.centerX, shipyardSite.centerZ, 92f, 0xFF9E5A34),
+            WorldLandmarkPoint("pottery", "아노 도예 공방", "2층 도예·유약 공방관 · 물레 작업장 4기 · 쌍둥이 돔 벽돌 가마 · 점토 수비조 · 청자·백자·테라코타 건조대 · 도공", POTTERY_X, POTTERY_Z + 1f, 44f, 0xFFCC6838),
+            WorldLandmarkPoint("mushroom_farm", "아노 버섯 재배장", "2층 균사 접종·건조 본관 · 그늘 버섯 재배사 2동 · 참나무 원목 표고 재배장 · 원목 침수 수조 · 햇볕 건조대·수확 마차 · 재배 농부", MUSHROOM_FARM_X, MUSHROOM_FARM_Z + 1f, 44f, 0xFF8E6A42),
+            WorldLandmarkPoint("silkworm_farm", "아노 누에 농가", "2층 통풍 잠실 본관 · 뽕나무 과수원 14그루 · 대나무 누에 채반 · 고치 삶기·제사 가마솥 · 실뽑기 물레 · 누에 농부", SILKWORM_FARM_X, SILKWORM_FARM_Z + 1f, 45f, 0xFF7CB84E),
+            WorldLandmarkPoint("weaving_mill", "아노 직조 공장", "톱니 채광창 붉은 벽돌 방직공장 · 대형 굴뚝·증기 플라이휠 · 동력 베틀 3기 · 4색 천연 염색 수조 · 오색 비단 건조대 · 직공", WEAVING_MILL_X, WEAVING_MILL_Z + 1f, 46f, 0xFF3A6FA8),
+            WorldLandmarkPoint("garment_workshop", "아노 의류 제작소", "프랑스식 망사르 지붕 양장 본관 · 고급 비단 재단실 · 6기 마네킹 의상 쇼룸 · 의복 행거 · 중앙 정원 분수 · 재단사와 재봉사", GARMENT_WORKSHOP_X, GARMENT_WORKSHOP_Z + 1f, 44f, 0xFFB83E5E),
+            WorldLandmarkPoint("salt_pan", "아노 염전", "해안가 바닷물 증발지·결정지 9면 · 하얀 천일염 소금 산 · 해수 양수 풍차 · 소금 창고·잔교 · 염전 인부", saltPanSite.centerX, saltPanSite.centerZ, 68f, 0xFF88D4E8),
+            WorldLandmarkPoint("sugarcane_farm", "아노 사탕수수 재배지", "해안가 햇볕 사탕수수 밭 · 관개 수로 · 2층 제당소·압착 물레방아 · 당밀 가마솥 · 사탕수수 농부", sugarcaneSite.centerX, sugarcaneSite.centerZ, 68f, 0xFF56B846),
+            WorldLandmarkPoint("flower_meadow", "아노 꽃지대", "형형색색 튤립·해바라기·라벤더·작약 꽃밭 · 정원 아치 · 양봉 벌통 · 실시간 비행 벌과 나비", HERO_FLOWER_X, HERO_FLOWER_Z, 44f, 0xFFE8568C),
+            WorldLandmarkPoint("forest", "깊은 숲", "참나무·전나무 원시림 · 나무꾼 오두막", FOREST_X, FOREST_Z, 128f, 0xFF4B8E4B),
+            WorldLandmarkPoint("iron_mine", "철광산", "적철광 갱도 · 광차 레일 · 제련소", IRON_MINE_X, IRON_MINE_Z, 126f, 0xFFB85D3B),
+            WorldLandmarkPoint("meadow", "야생화 초원", "바람에 흔들리는 들꽃 언덕 · 목장 울타리", MEADOW_X, MEADOW_Z, 124f, 0xFF8CC850),
+            WorldLandmarkPoint("lake", "에메랄드 호수", "잔잔한 수정 호수 · 나무 부두 · 나룻배", LAKE_X - 18f, LAKE_Z + 12f, 138f, 0xFF2FB8B2),
+            WorldLandmarkPoint("stone_quarry", "화강암 석산", "계단식 화강암 절벽 · 채석장 기중기", QUARRY_X - 12f, QUARRY_Z + 8f, 140f, 0xFFB2B8BE),
         // Navigable Expanded Main Continent & 4 Equal-Sized Distinct Outer Continents
         WorldLandmarkPoint("aurelia", "아우렐리아 대륙", "중앙 메인 대륙 · 4대 강 · 6대 호수 · 석산·철광·숲 75", 0f, 0f, 8800f, 0xFF88B866),
         WorldLandmarkPoint("world_all", "전체 5대륙", "동일 크기 5대륙 · 각기 다른 대륙 지형 · 초정밀 다대륙 월드", 0f, 0f, 38500f, 0xFF7CB8D9),
@@ -1684,7 +2123,8 @@ object WorldGeography {
         WorldLandmarkPoint("pelagia", "펠라기아 산호군도", "산호 환초 · 에메랄드 라군 · 백사장", 11600f, 1200f, 2400f, 0xFF39C4BD),
         WorldLandmarkPoint("polar_north", "북극 빙산군도", "만년빙 빙붕 · 표류 빙산", 800f, -14800f, 3800f, 0xFFD6F1FA),
         WorldLandmarkPoint("polar_south", "남극 빙하대륙", "남극 만년빙 · 빙하 설봉", -600f, 15200f, 4000f, 0xFFC5E5F5)
-    )
+        )
+    }
 
     private class LandBlob(
         val cx: Float, val cz: Float,
@@ -1919,7 +2359,7 @@ object WorldGeography {
         var mask = field + coastDetail - 0.44f
 
         // A. NORDHEIM (NW) — Carve deep central Grand Fjord Sea (C-crescent silhouette) + jagged Nordic coastal fjords
-        if (x < -8200f && z < -6000f) {
+        if (x < -7600f && z < -5600f) {
             val bx = (wx - (-13100f)) / 2400f
             val bz = (wz - (-10200f)) / 1700f
             val bayD2 = bx * bx + bz * bz
@@ -1932,9 +2372,10 @@ object WorldGeography {
             if (mouthD2 < 2.0f) {
                 mask -= exp(-mouthD2 * 1.55f) * 0.72f
             }
+            val fjordEdgeFade = smoothstep(-7600f, -8600f, x) * smoothstep(-5600f, -6600f, z)
             val fjordWave = abs(sin((x * 0.0040f + z * 0.0028f) + fbm(x * 0.002f, z * 0.002f, 2) * 3.5f))
-            if (mask in -0.05f..0.28f && fjordWave < 0.24f) {
-                mask -= (0.24f - fjordWave) * 0.72f
+            if (fjordEdgeFade > 0.001f && mask in -0.05f..0.28f && fjordWave < 0.24f) {
+                mask -= (0.24f - fjordWave) * 0.72f * fjordEdgeFade
             }
         }
 
@@ -2089,14 +2530,9 @@ object WorldGeography {
         val inVerdantia = smoothstep(7400f, 9200f, x) * smoothstep(5200f, 6800f, z)
         val polarSouth = smoothstep(13200f, 15400f, z) * (1f - smoothstep(5200f, 8400f, abs(x)))
 
-        val alpineBeltNord = inNordheim * smoothstep(0.32f, 0.70f, ridge)
         val alpineBeltSolaris = inSolaris * smoothstep(0.48f, 0.82f, ridge)
-        val alpineBeltVerd = inVerdantia * smoothstep(0.58f, 0.88f, ridge)
         val alpineBeltSouth = polarSouth * smoothstep(0.30f, 0.72f, ridge)
-        val mountainFactor = max(
-            max(alpineBeltNord * 0.98f, alpineBeltSolaris * 0.88f),
-            max(alpineBeltVerd * 0.68f, alpineBeltSouth * 0.90f)
-        )
+        val mountainFactor = max(alpineBeltSolaris * 0.88f, alpineBeltSouth * 0.90f)
         elev += inland * mountainFactor * 340f
 
         if (inSolaris > 0.05f && inland > 0.12f) {
@@ -2212,13 +2648,11 @@ object WorldGeography {
         val alpineBeltAureliaOuter = exp(-((z - (-3450f)) * (z - (-3450f))) / (520f * 520f)) *
             smoothstep(-3400f, -1800f, x) * (1f - smoothstep(1800f, 3400f, x)) * northRiverPass
         val alpineBeltAurelia = max(alpineBeltAureliaInner, alpineBeltAureliaOuter * 0.92f)
-        val alpineBeltNord = inNordheim * smoothstep(0.32f, 0.70f, ridge)
         val alpineBeltSolaris = inSolaris * smoothstep(0.48f, 0.82f, ridge)
-        val alpineBeltVerd = inVerdantia * smoothstep(0.58f, 0.88f, ridge)
         val alpineBeltSouth = polarSouth * smoothstep(0.30f, 0.72f, ridge)
         val mountainFactor = max(
-            max(alpineBeltAurelia * (0.45f + 0.85f * ridge), alpineBeltNord * 0.98f),
-            max(alpineBeltSolaris * 0.88f, max(alpineBeltVerd * 0.68f, alpineBeltSouth * 0.90f))
+            alpineBeltAurelia * (0.45f + 0.85f * ridge),
+            max(alpineBeltSolaris * 0.88f, alpineBeltSouth * 0.90f)
         )
         elev += inland * mountainFactor * 360f
 
@@ -2270,7 +2704,7 @@ object WorldGeography {
         var volcanoFactor = 0f
         var lavaGlow = 0f
         if (dIgnis < 740f) {
-            val vT = 1f - (dIgnis / 740f)
+            val vT = (1f - (dIgnis / 740f)).coerceAtLeast(0f)
             volcanoFactor = smoothstep(0.08f, 0.65f, vT)
             val coneH = vT.pow(1.35f) * 375f + ridge * 38f * vT
             if (dIgnis < 150f) {
@@ -2282,7 +2716,7 @@ object WorldGeography {
             }
         }
         if (dEastVolc < 620f) {
-            val vT = 1f - (dEastVolc / 620f)
+            val vT = (1f - (dEastVolc / 620f)).coerceAtLeast(0f)
             volcanoFactor = max(volcanoFactor, smoothstep(0.18f, 0.72f, vT))
             val coneH = vT.pow(1.4f) * 305f + ridge * 30f * vT
             if (dEastVolc < 120f) {
@@ -2528,30 +2962,32 @@ object WorldGeography {
                 val haloR = chanR * 1.82f + 24f
                 if (d < haloR) {
                     val localWy = river.waterYAtT(t)
-                    if (d < chanR) {
-                        val u = (d / chanR).coerceIn(0f, 1f)
-                        val depthScale = (0.78f + 0.22f * smoothstep(0.0f, 0.30f, t))
-                        val bedDepth = (6.2f + (1f - u * u) * 6.8f) * depthScale * srcFade
-                        val bedMask = (1f - smoothstep(0.72f, 1.0f, u)) * srcFade
-                        val targetBedY = localWy - bedDepth
-                        elev = min(elev, lerp(elev, targetBedY, smoothstep(0f, 0.50f, bedMask)))
-                    }
-                    val coastBankFade = smoothstep(0.04f, 0.16f, mask)
-                    val slopeCradleScale = lerp(0.58f, 0.38f, smoothstep(68f, 130f, elev))
-                    val bankWeight = srcFade * coastBankFade * slopeCradleScale
-                    if (d in (chanR * 1.04f)..haloR && bankWeight > 0.01f) {
-                        val bankCradle = smoothstep(chanR * 1.04f, chanR * 1.34f, d) *
-                            (1f - smoothstep(chanR * 1.48f, haloR, d)) * bankWeight
-                        if (bankCradle > 0.001f) {
-                            val rimLift = lerp(1.1f, 2.0f, smoothstep(0.08f, 0.38f, t))
-                            elev = lerp(elev, max(elev, localWy + rimLift), bankCradle)
+                    if (localWy.isFinite()) {
+                        if (d < chanR) {
+                            val u = (d / chanR).coerceIn(0f, 1f)
+                            val depthScale = (0.78f + 0.22f * smoothstep(0.0f, 0.30f, t))
+                            val bedDepth = (6.2f + (1f - u * u) * 6.8f) * depthScale * srcFade
+                            val bedMask = (1f - smoothstep(0.72f, 1.0f, u)) * srcFade
+                            val targetBedY = localWy - bedDepth
+                            elev = min(elev, lerp(elev, targetBedY, smoothstep(0f, 0.50f, bedMask)))
                         }
+                        val coastBankFade = smoothstep(0.04f, 0.16f, mask)
+                        val slopeCradleScale = lerp(0.58f, 0.38f, smoothstep(68f, 130f, elev))
+                        val bankWeight = srcFade * coastBankFade * slopeCradleScale
+                        if (d in (chanR * 1.04f)..haloR && bankWeight > 0.01f) {
+                            val bankCradle = smoothstep(chanR * 1.04f, chanR * 1.34f, d) *
+                                (1f - smoothstep(chanR * 1.48f, haloR, d)) * bankWeight
+                            if (bankCradle > 0.001f) {
+                                val rimLift = lerp(1.1f, 2.0f, smoothstep(0.08f, 0.38f, t))
+                                elev = lerp(elev, max(elev, localWy + rimLift), bankCradle)
+                            }
+                        }
+                        val depth = max(0f, localWy - elev) * srcFade
+                        zoneWaterDepth = max(zoneWaterDepth, depth)
+                        val riverEnv = (1f - smoothstep(effW * 0.90f, chanR * 1.28f, d)) * srcFade
+                        val rawShore = 1f - smoothstep(-0.32f, 2.2f, elev - localWy)
+                        zoneShoreT = max(zoneShoreT, max(smoothstep(0f, 0.30f, depth), rawShore * riverEnv))
                     }
-                    val depth = max(0f, localWy - elev) * srcFade
-                    zoneWaterDepth = max(zoneWaterDepth, depth)
-                    val riverEnv = (1f - smoothstep(effW * 0.90f, chanR * 1.28f, d)) * srcFade
-                    val rawShore = 1f - smoothstep(-0.32f, 2.2f, elev - localWy)
-                    zoneShoreT = max(zoneShoreT, max(smoothstep(0f, 0.30f, depth), rawShore * riverEnv))
                 }
             }
         }
@@ -2577,10 +3013,7 @@ object WorldGeography {
         }
 
         // 2. Polar Glaciers & Ice Caps (smooth frost transition into tundra/taiga; rivers cut cleanly through!)
-        val glacierBlend = max(
-            smoothstep(0.36f, 0.72f, polarFactor),
-            if (inNordheim > 0.45f) smoothstep(138f, 188f, elev) * inNordheim else 0f
-        )
+        val glacierBlend = smoothstep(0.36f, 0.72f, polarFactor)
         if (glacierBlend > 0.50f && zoneWaterDepth <= 0.05f) {
             val iceT = smoothstep(0.45f, 0.92f, glacierBlend)
             return TerrainSample(
@@ -2596,8 +3029,8 @@ object WorldGeography {
         }
 
         // 3. Snow-Capped Alpine Mountain Ranges (let river channels cut cleanly through!)
-        val snowLine = 185f - polarFactor * 80f - inNordheim * 25f + nDetail * 24f
-        if (elev > snowLine - 48f && zoneWaterDepth <= 0.05f) {
+        val snowLine = 185f - polarFactor * 80f + nDetail * 24f
+        if (inNordheim < 0.5f && inVerdantia < 0.5f && elev > snowLine - 48f && zoneWaterDepth <= 0.05f) {
             val rockT = smoothstep(snowLine - 48f, snowLine, elev)
             val snowT = smoothstep(snowLine, snowLine + 55f, elev)
             val baseR = lerp(0.38f, 0.52f, rockT)
@@ -2918,8 +3351,8 @@ object WorldGeography {
         val atlasBmp = Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888)
         atlasBmp.setPixels(atlasPx, 0, mw, 0, 0, mw, mh)
 
-        // 2. Ocean Bathymetry & Coastal Reef Texture (224 x 192 — sharp shorelines around all 5 continents)
-        val bw = 224; val bh = 192
+        // 2. Ultra-Precision Ocean Bathymetry & Coastal Reef Texture (512 x 448 — crisp shorelines, reefs & shallow shelves)
+        val bw = 512; val bh = 448
         val bathyPx = IntArray(bw * bh)
         for (py in 0 until bh) {
             val wz = ((py + 0.5f) / bh - 0.5f) * WORLD_DEPTH
@@ -2927,9 +3360,9 @@ object WorldGeography {
             for (px in 0 until bw) {
                 val wx = ((px + 0.5f) / bw - 0.5f) * WORLD_WIDTH
                 val m = continentMask(wx, wz)
-                val depthNorm = ((-m * 2.2f).coerceIn(0f, 1f))
+                val depthNorm = ((-m * 2.25f).coerceIn(0f, 1f))
                 val isTrop = if ((wz > 4200f && wx > 7600f) || hypot(wx - 11600f, wz - 1200f) < 2200f) 1f else 0f
-                val reefFactor = (isTrop * (1f - smoothstep(0.02f, 0.34f, depthNorm))).coerceIn(0f, 1f)
+                val reefFactor = (isTrop * (1f - smoothstep(0.015f, 0.36f, depthNorm))).coerceIn(0f, 1f)
                 val polarNorthB = smoothstep(-12600f, -15200f, wz) * (1f - smoothstep(4800f, 8200f, abs(wx)))
                 val polarSouthB = smoothstep(12800f, 15400f, wz) * (1f - smoothstep(5200f, 8400f, abs(wx)))
                 val nordCold = smoothstep(-7400f, -10000f, wx) * smoothstep(-5200f, -7200f, wz) * 0.65f
@@ -2954,6 +3387,7 @@ object WorldGeography {
      * so every building, quarry cliff, rail, shadow & tree sits 100% flush with zero floating!
      */
     fun renderedTerrainY(px: Float, pz: Float): Float {
+        if (!px.isFinite() || !pz.isFinite()) return 0f
         val minX: Float; val minZ: Float; val dx: Float; val dz: Float; val cols: Int; val rows: Int
         val cache: FloatArray
         when {
@@ -3009,13 +3443,14 @@ object WorldGeography {
         val vx = cols + 1
         val h00 = cachedTierHeight(cache, vx, ix, iz, x0, z0)
         val h11 = cachedTierHeight(cache, vx, ix + 1, iz + 1, x1, z1)
-        return if (u <= v) {
+        val res = if (u <= v) {
             val h01 = cachedTierHeight(cache, vx, ix, iz + 1, x0, z1)
             h00 + (h01 - h00) * v + (h11 - h01) * u
         } else {
             val h10 = cachedTierHeight(cache, vx, ix + 1, iz, x1, z0)
             h00 + (h10 - h00) * u + (h11 - h10) * v
         }
+        return if (res.isFinite()) res else 0f
     }
 
     /**
@@ -3023,6 +3458,10 @@ object WorldGeography {
      * Writes [height, nx, ny, nz] into out4.
      */
     fun renderedTerrainSurface(px: Float, pz: Float, out4: FloatArray) {
+        if (!px.isFinite() || !pz.isFinite()) {
+            out4[0] = 0f; out4[1] = 0f; out4[2] = 1f; out4[3] = 0f
+            return
+        }
         val minX: Float; val minZ: Float; val dx: Float; val dz: Float; val cols: Int; val rows: Int
         val cache: FloatArray
         when {
@@ -3095,10 +3534,14 @@ object WorldGeography {
         var nx = -dhdx; var ny = 1f; var nz = -dhdz
         val invLen = 1f / max(1e-5f, sqrt(nx * nx + ny * ny + nz * nz))
         nx *= invLen; ny *= invLen; nz *= invLen
-        out4[0] = h
-        out4[1] = nx
-        out4[2] = ny
-        out4[3] = nz
+        if (h.isFinite() && nx.isFinite() && ny.isFinite() && nz.isFinite()) {
+            out4[0] = h
+            out4[1] = nx
+            out4[2] = ny
+            out4[3] = nz
+        } else {
+            out4[0] = 0f; out4[1] = 0f; out4[2] = 1f; out4[3] = 0f
+        }
     }
 
     /**
@@ -3151,6 +3594,52 @@ object WorldGeography {
         if (distance < 420f && abs(x - SAWMILL_X) < SAWMILL_HALF_W + 22f && abs(z - SAWMILL_Z) < SAWMILL_HALF_D + 22f) {
             return "아노 제재소" to "실시간 회전 물레방아 수로 · 제재소 본관 · 목재 기중기 · 통나무 연못 · 각재 야적장 · 제재공"
         }
+        if (distance < 420f && abs(x - CLINIC_X) < CLINIC_HALF_W + 20f && abs(z - CLINIC_Z) < CLINIC_HALF_D + 20f) {
+            return "아노 의료소" to "2층 적십자 중앙 병원관 · 구리 돔 종탑 · 약초 치유 정원·분수대 · 유리 온실 · 구급 마차 · 의사와 간호사"
+        }
+        if (distance < 420f && abs(x - SMALL_WAREHOUSE_X) < SMALL_WAREHOUSE_HALF_W + 14f && abs(z - SMALL_WAREHOUSE_Z) < SMALL_WAREHOUSE_HALF_D + 14f) {
+            return "아노 소형 창고" to "반목조 소형 보관고 · 다락 도르래 · 목재 하역대 · 수레 · 곡물 자루·오크통 · 창고 관리인"
+        }
+        if (distance < 420f && abs(x - MEDIUM_WAREHOUSE_X) < MEDIUM_WAREHOUSE_HALF_W + 16f && abs(z - MEDIUM_WAREHOUSE_Z) < MEDIUM_WAREHOUSE_HALF_D + 16f) {
+            return "아노 중형 창고" to "2층 붉은 벽돌 상업 창고 · 쌍둥이 호이스트·목재 크레인 · 덮개 화물 마차 · 하역장 · 검수원"
+        }
+        if (distance < 420f && abs(x - LARGE_WAREHOUSE_X) < LARGE_WAREHOUSE_HALF_W + 20f && abs(z - LARGE_WAREHOUSE_Z) < LARGE_WAREHOUSE_HALF_D + 20f) {
+            return "아노 대형 창고" to "3층 황실 대물류창고 · 중앙 시계 지휘탑 · 쌍둥이 갠트리 크레인 · 화물 철도·화차 · 물류 작업반"
+        }
+        if (distance < 520f && hypot(x - harborSite.centerX, z - harborSite.centerZ) < 62f) {
+            return "아노 항구" to "동부 강변 석조 부두 · 세관·항만청 · 줄무늬 등대 · 목조 잔교 · 회전 크레인 · 정박 범선 · 항만 인부"
+        }
+        if (distance < 520f && hypot(x - shipyardSite.centerX, z - shipyardSite.centerZ) < 64f) {
+            return "아노 조선소" to "대형 선박 건조관 · 경사 진수대(선대) · 건조 중인 범선 골조·비계 · 갠트리 크레인 · 의장 부두 · 조선공"
+        }
+        if (distance < 420f && abs(x - POTTERY_X) < POTTERY_HALF_W + 20f && abs(z - POTTERY_Z) < POTTERY_HALF_D + 20f) {
+            return "아노 도예 공방" to "2층 도예·유약 공방관 · 물레 작업장 4기 · 쌍둥이 돔 벽돌 가마 · 점토 수비조 · 도자기 건조대·전시대 · 도공"
+        }
+        if (distance < 420f && abs(x - MUSHROOM_FARM_X) < MUSHROOM_FARM_HALF_W + 20f && abs(z - MUSHROOM_FARM_Z) < MUSHROOM_FARM_HALF_D + 20f) {
+            return "아노 버섯 재배장" to "2층 균사 접종·건조 본관 · 그늘 버섯 재배사 2동 · 참나무 원목 표고 재배장 · 원목 침수 수조 · 햇볕 건조대 · 재배 농부"
+        }
+        if (distance < 420f && abs(x - SILKWORM_FARM_X) < SILKWORM_FARM_HALF_W + 20f && abs(z - SILKWORM_FARM_Z) < SILKWORM_FARM_HALF_D + 20f) {
+            return "아노 누에 농가" to "2층 통풍 잠실 본관 · 뽕나무 밭 14그루 · 대나무 누에 채반 · 고치 삶기·제사 가마솥 · 실뽑기 작업장 · 누에 농부"
+        }
+        if (distance < 420f && abs(x - WEAVING_MILL_X) < WEAVING_MILL_HALF_W + 20f && abs(z - WEAVING_MILL_Z) < WEAVING_MILL_HALF_D + 20f) {
+            return "아노 직조 공장" to "붉은 벽돌 채광창 방직공장 · 벽돌 굴뚝 · 동력 베틀 작업장 · 4색 염색 수조 · 형형색색 비단 건조대 · 직공"
+        }
+        if (distance < 420f && abs(x - GARMENT_WORKSHOP_X) < GARMENT_WORKSHOP_HALF_W + 20f && abs(z - GARMENT_WORKSHOP_Z) < GARMENT_WORKSHOP_HALF_D + 20f) {
+            return "아노 의류 제작소" to "망사르 지붕 왕립 양장 본관 · 비단 재단실 · 마네킹 의복 쇼룸 · 의상 진열대 · 정원 분수 · 재단사와 재봉사"
+        }
+        if (distance < 520f && hypot(x - saltPanSite.centerX, z - saltPanSite.centerZ) < 62f) {
+            return "아노 염전" to "해안가 바닷물 증발지·결정지 · 하얀 천일염 소금 산 · 해수 양수 풍차 · 소금 창고·잔교 · 염전 인부"
+        }
+        if (distance < 520f && hypot(x - sugarcaneSite.centerX, z - sugarcaneSite.centerZ) < 64f) {
+            return "아노 사탕수수 재배지" to "해안가 사탕수수 밭 · 관개 수로 · 2층 제당소·압착 방아 · 당밀 가마솥 · 사탕수수 농부"
+        }
+        if (distance < 540f) {
+            for (fm in flowerMeadowSites) {
+                if (hypot(x - fm.x, z - fm.z) < fm.radius + 24f) {
+                    return fm.nameKo to fm.subtitleKo
+                }
+            }
+        }
         if (abs(x) < 160f && abs(z) < 150f && distance < 320f) {
             return "아노 1800 왕관 마을" to "아우렐리아 중앙 온대 평원"
         }
@@ -3163,7 +3652,7 @@ object WorldGeography {
                 hypot(x - MEADOW_X, z - MEADOW_Z) < MEADOW_R + 24f ->
                     return "야생화 바람 초원" to "들꽃 언덕 · 목장 울타리 · 건초 목초지"
                 emeraldLakeNormDist(x, z) < 1.38f ->
-                    return "에메랄드 호수" to "수정 호수 · 나무 낚시 부두 · 나룻배"
+                    return "에메랄드 호수" to "민물 서식지 · 비단잉어·황금 붕어·무지개 송어·쏘가리"
                 hypot(x - QUARRY_X, z - QUARRY_Z) < QUARRY_R + 26f ->
                     return "화강암 석산" to "계단식 화강암 절벽 · 채석장 기중기"
             }
@@ -3176,13 +3665,15 @@ object WorldGeography {
         if (distance < 1800f) {
             for (lake in expandedLakes) {
                 if (abs(x - lake.x) <= lake.maxBoundR && abs(z - lake.z) <= lake.maxBoundR && lake.normDist(x, z) < 1.36f) {
-                    return lake.nameKo to lake.subtitleKo
+                    val sub = if (distance < 520f) "민물 서식지 · 비단잉어·무지개 송어·붕어·쏘가리" else lake.subtitleKo
+                    return lake.nameKo to sub
                 }
             }
             val rDesc = riverQueryTls.get()!!
             for (river in expandedRivers) {
                 if (river.closestTo(x, z, rDesc) && rDesc[0] < river.effectiveHalfWidthAt(rDesc[1]) + 85f) {
-                    return river.nameKo to river.subtitleKo
+                    val sub = if (distance < 520f) "민물 서식지 · 강 연어·무지개 송어·비단잉어·쏘가리" else river.subtitleKo
+                    return river.nameKo to sub
                 }
             }
         }
@@ -3201,6 +3692,15 @@ object WorldGeography {
             abs(x) < 6600f && abs(z) < 5400f -> "아우렐리아 대륙"
             else -> "대양 해역"
         }
-        return region to sample.biome.labelKo
+        val biomeSub = if (distance < 520f && (sample.biome == WorldBiome.CORAL_REEF || sample.biome == WorldBiome.DEEP_OCEAN)) {
+            if (sample.biome == WorldBiome.CORAL_REEF) {
+                "바다 서식지 · 열대 산호어·블루탱·바다 가오리·만새기"
+            } else {
+                "바다 서식지 · 참다랑어·참돔·만새기·바다 가오리"
+            }
+        } else {
+            sample.biome.labelKo
+        }
+        return region to biomeSub
     }
 }

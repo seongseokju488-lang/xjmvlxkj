@@ -1293,26 +1293,27 @@ object WorldMilitaryUnitsBuilder {
     fun buildArcheryActors(): List<ArcheryActor> {
         val ox = WorldGeography.ARCHERY_BARRACKS_X
         val oz = WorldGeography.ARCHERY_BARRACKS_Z
+        val ls = WorldGeography.OUTER_LANDMARK_SCALE
         val list = ArrayList<ArcheryActor>(12)
         val targetXs = floatArrayOf(-9.6f, -6.9f, -4.2f, -1.5f, 1.5f, 4.2f, 6.9f, 9.6f)
         for ((i, lx) in targetXs.withIndex()) {
-            val wx = ox + lx; val wz = oz + 1.35f
-            val wy = WorldMilitaryBarracksBuilder.renderedTerrainY(wx, wz) + 0.085f
-            val tx = ox + lx; val tz = oz + 10.05f
-            val ty = WorldMilitaryBarracksBuilder.renderedTerrainY(tx, tz) + 1.30f
+            val wx = ox + lx * ls; val wz = oz + 1.35f * ls
+            val wy = WorldMilitaryBarracksBuilder.renderedTerrainY(wx, wz) + 0.085f * ls
+            val tx = ox + lx * ls; val tz = oz + 10.05f * ls
+            val ty = WorldMilitaryBarracksBuilder.renderedTerrainY(tx, tz) + 1.30f * ls
             list.add(ArcheryActor(wx, wy, wz, yaw = 0f, isOfficer = false, isShooting = true, phase = i * 0.62f, targetX = tx, targetY = ty, targetZ = tz))
         }
         // Master Bowyer Officer supervising behind the firing line (z = -2.2, facing South 0f)
         run {
-            val wx = ox; val wz = oz - 2.2f
-            val wy = WorldMilitaryBarracksBuilder.renderedTerrainY(wx, wz) + 0.085f
-            list.add(ArcheryActor(wx, wy, wz, yaw = 0f, isOfficer = true, isShooting = false, phase = 0.4f, targetX = wx, targetY = wy + 1.2f, targetZ = wz + 6f))
+            val wx = ox; val wz = oz - 2.2f * ls
+            val wy = WorldMilitaryBarracksBuilder.renderedTerrainY(wx, wz) + 0.085f * ls
+            list.add(ArcheryActor(wx, wy, wz, yaw = 0f, isOfficer = true, isShooting = false, phase = 0.4f, targetX = wx, targetY = wy + 1.2f * ls, targetZ = wz + 6f * ls))
         }
         // 2 North Gatehouse Sentries flanking the entrance facing North (PI)
         for ((idx, gx) in floatArrayOf(-2.55f, 2.55f).withIndex()) {
-            val wx = ox + gx; val wz = oz - 13.8f
-            val wy = WorldMilitaryBarracksBuilder.renderedTerrainY(wx, wz) + 0.085f
-            list.add(ArcheryActor(wx, wy, wz, yaw = PI.toFloat(), isOfficer = false, isShooting = false, phase = 1.2f + idx * 1.9f, targetX = wx, targetY = wy + 1.2f, targetZ = wz - 6f))
+            val wx = ox + gx * ls; val wz = oz - 13.8f * ls
+            val wy = WorldMilitaryBarracksBuilder.renderedTerrainY(wx, wz) + 0.085f * ls
+            list.add(ArcheryActor(wx, wy, wz, yaw = PI.toFloat(), isOfficer = false, isShooting = false, phase = 1.2f + idx * 1.9f, targetX = wx, targetY = wy + 1.2f * ls, targetZ = wz - 6f * ls))
         }
         return list
     }
@@ -1321,10 +1322,11 @@ object WorldMilitaryUnitsBuilder {
     fun buildSpearmanActors(): List<SpearmanActor> {
         val ox = WorldGeography.SPEAR_BARRACKS_X
         val oz = WorldGeography.SPEAR_BARRACKS_Z
+        val ls = WorldGeography.OUTER_LANDMARK_SCALE
         val list = ArrayList<SpearmanActor>(22)
         fun add(lx: Float, lz: Float, yaw: Float, officer: Boolean, training: Boolean, phase: Float, style: Int) {
-            val wx = ox + lx; val wz = oz + lz
-            val wy = WorldMilitaryBarracksBuilder.renderedTerrainY(wx, wz) + 0.085f
+            val wx = ox + lx * ls; val wz = oz + lz * ls
+            val wy = WorldMilitaryBarracksBuilder.renderedTerrainY(wx, wz) + 0.085f * ls
             list.add(SpearmanActor(wx, wy, wz, yaw, officer, training, phase, style))
         }
         // 6 Spearmen actively thrusting their 2.3m spears into the 6 padded pell posts!
@@ -1354,6 +1356,7 @@ object WorldMilitaryUnitsBuilder {
     fun buildCavalryActors(): List<CavalryActor> {
         val ox = WorldGeography.CAVALRY_BARRACKS_X
         val oz = WorldGeography.CAVALRY_BARRACKS_Z
+        val ls = WorldGeography.OUTER_LANDMARK_SCALE
         val list = ArrayList<CavalryActor>(8)
         // 6 Galloping Cavalry Knights circling the white-railed oval sand arena (distinct warhorse coat colors!)
         val coats = arrayOf(
@@ -1381,8 +1384,8 @@ object WorldMilitaryUnitsBuilder {
         }
         // 2 Mounted Royal Cavalry Gatehouse Sentries flanking the South Gate!
         for ((idx, gx) in floatArrayOf(-3.2f, 3.2f).withIndex()) {
-            val wx = ox + gx; val wz = oz + 15.6f
-            val wy = WorldMilitaryBarracksBuilder.renderedTerrainY(wx, wz) + 0.085f
+            val wx = ox + gx * ls; val wz = oz + 15.6f * ls
+            val wy = WorldMilitaryBarracksBuilder.renderedTerrainY(wx, wz) + 0.085f * ls
             list.add(
                 CavalryActor(
                     isRiderOnTrack = false,
@@ -1409,8 +1412,9 @@ object WorldMilitaryUnitsBuilder {
     fun buildStableHorseActors(): List<StableHorseActor> {
         val ox = WorldGeography.HORSE_STABLE_X
         val oz = WorldGeography.HORSE_STABLE_Z
+        val ls = WorldGeography.OUTER_LANDMARK_SCALE
         val list = ArrayList<StableHorseActor>(14)
-        fun wy(lx: Float, lz: Float): Float = WorldHorseStableBuilder.renderedTerrainY(ox + lx, oz + lz) + 0.085f
+        fun wy(lx: Float, lz: Float): Float = WorldHorseStableBuilder.renderedTerrainY(ox + lx * ls, oz + lz * ls) + 0.085f * ls
 
         // 1. Four Stall Horses standing inside Stalls #1 (-8.25), #2 (-4.95), #4 (+1.65), #6 (+8.25),
         //    extending their graceful necks & heads right out over the Dutch half-doors (lz = -7.60)!
@@ -1425,8 +1429,8 @@ object WorldMilitaryUnitsBuilder {
             list.add(
                 StableHorseActor(
                     mode = StableHorseMode.STALL_PEEK,
-                    x = ox + lx, y = wy(lx, lz) + 0.14f, z = oz + lz,
-                    yaw = 0f, phase = sp[4], speed = 0f, orbitRx = 0f, orbitRz = 0f, scale = 1.0f,
+                    x = ox + lx * ls, y = wy(lx, lz) + 0.14f * ls, z = oz + lz * ls,
+                    yaw = 0f, phase = sp[4], speed = 0f, orbitRx = 0f, orbitRz = 0f, scale = 1.0f * ls,
                     coatR = sp[1], coatG = sp[2], coatB = sp[3], maneR = 1f, maneG = 1f, maneB = 1f
                 )
             )
@@ -1436,8 +1440,8 @@ object WorldMilitaryUnitsBuilder {
         list.add(
             StableHorseActor(
                 mode = StableHorseMode.HITCHED_REST,
-                x = ox + 10.6f, y = wy(10.6f, -5.4f), z = oz - 5.4f,
-                yaw = PI.toFloat() * 0.5f, phase = 0.8f, speed = 0f, orbitRx = 0f, orbitRz = 0f, scale = 1.0f,
+                x = ox + 10.6f * ls, y = wy(10.6f, -5.4f), z = oz - 5.4f * ls,
+                yaw = PI.toFloat() * 0.5f, phase = 0.8f, speed = 0f, orbitRx = 0f, orbitRz = 0f, scale = 1.0f * ls,
                 coatR = 0.48f, coatG = 0.30f, coatB = 0.19f, maneR = 1f, maneG = 1f, maneB = 1f
             )
         )
@@ -1446,16 +1450,16 @@ object WorldMilitaryUnitsBuilder {
         list.add(
             StableHorseActor(
                 mode = StableHorseMode.DRINKING,
-                x = ox - 11.4f, y = wy(-11.4f, 6.25f), z = oz + 6.25f,
-                yaw = PI.toFloat() - 0.12f, phase = 0.4f, speed = 0f, orbitRx = 0f, orbitRz = 0f, scale = 1.0f,
+                x = ox - 11.4f * ls, y = wy(-11.4f, 6.25f), z = oz + 6.25f * ls,
+                yaw = PI.toFloat() - 0.12f, phase = 0.4f, speed = 0f, orbitRx = 0f, orbitRz = 0f, scale = 1.0f * ls,
                 coatR = 0.72f, coatG = 0.50f, coatB = 0.30f, maneR = 1f, maneG = 1f, maneB = 1f
             )
         )
         list.add(
             StableHorseActor(
                 mode = StableHorseMode.DRINKING,
-                x = ox - 9.3f, y = wy(-9.3f, 6.25f), z = oz + 6.25f,
-                yaw = PI.toFloat() + 0.15f, phase = 2.6f, speed = 0f, orbitRx = 0f, orbitRz = 0f, scale = 1.0f,
+                x = ox - 9.3f * ls, y = wy(-9.3f, 6.25f), z = oz + 6.25f * ls,
+                yaw = PI.toFloat() + 0.15f, phase = 2.6f, speed = 0f, orbitRx = 0f, orbitRz = 0f, scale = 1.0f * ls,
                 coatR = 0.84f, coatG = 0.80f, coatB = 0.74f, maneR = 1f, maneG = 1f, maneB = 1f
             )
         )
@@ -1470,8 +1474,8 @@ object WorldMilitaryUnitsBuilder {
             list.add(
                 StableHorseActor(
                     mode = StableHorseMode.RING_TROT,
-                    x = ox + 3.5f, y = wy(3.5f, 9.2f), z = oz + 9.2f,
-                    yaw = 0f, phase = idx * (TWO_PI / 3f), speed = rc[3], orbitRx = rc[4], orbitRz = rc[5], scale = 1.0f,
+                    x = ox + 3.5f * ls, y = wy(3.5f, 9.2f), z = oz + 9.2f * ls,
+                    yaw = 0f, phase = idx * (TWO_PI / 3f), speed = rc[3], orbitRx = rc[4] * ls, orbitRz = rc[5] * ls, scale = 1.0f * ls,
                     coatR = rc[0], coatG = rc[1], coatB = rc[2], maneR = 1f, maneG = 1f, maneB = 1f
                 )
             )
@@ -1481,16 +1485,16 @@ object WorldMilitaryUnitsBuilder {
         list.add(
             StableHorseActor(
                 mode = StableHorseMode.GRAZING,
-                x = ox - 14.0f, y = wy(-14.0f, 9.4f), z = oz + 9.4f,
-                yaw = 0.65f, phase = 0.9f, speed = 0f, orbitRx = 0f, orbitRz = 0f, scale = 1.0f,
+                x = ox - 14.0f * ls, y = wy(-14.0f, 9.4f), z = oz + 9.4f * ls,
+                yaw = 0.65f, phase = 0.9f, speed = 0f, orbitRx = 0f, orbitRz = 0f, scale = 1.0f * ls,
                 coatR = 0.54f, coatG = 0.32f, coatB = 0.20f, maneR = 1f, maneG = 1f, maneB = 1f
             )
         )
         list.add(
             StableHorseActor(
                 mode = StableHorseMode.GRAZING,
-                x = ox - 7.4f, y = wy(-7.4f, 11.4f), z = oz + 11.4f,
-                yaw = -0.85f, phase = 3.1f, speed = 0f, orbitRx = 0f, orbitRz = 0f, scale = 1.0f,
+                x = ox - 7.4f * ls, y = wy(-7.4f, 11.4f), z = oz + 11.4f * ls,
+                yaw = -0.85f, phase = 3.1f, speed = 0f, orbitRx = 0f, orbitRz = 0f, scale = 1.0f * ls,
                 coatR = 0.30f, coatG = 0.24f, coatB = 0.21f, maneR = 1f, maneG = 1f, maneB = 1f
             )
         )
@@ -1498,8 +1502,8 @@ object WorldMilitaryUnitsBuilder {
         list.add(
             StableHorseActor(
                 mode = StableHorseMode.FOAL_PLAY,
-                x = ox - 11.2f, y = wy(-11.2f, 12.2f), z = oz + 12.2f,
-                yaw = 0f, phase = 0.5f, speed = 0.78f, orbitRx = 2.0f, orbitRz = 1.35f, scale = 0.68f,
+                x = ox - 11.2f * ls, y = wy(-11.2f, 12.2f), z = oz + 12.2f * ls,
+                yaw = 0f, phase = 0.5f, speed = 0.78f, orbitRx = 2.0f * ls, orbitRz = 1.35f * ls, scale = 0.68f * ls,
                 coatR = 0.74f, coatG = 0.50f, coatB = 0.30f, maneR = 1f, maneG = 1f, maneB = 1f
             )
         )
@@ -1507,8 +1511,8 @@ object WorldMilitaryUnitsBuilder {
         list.add(
             StableHorseActor(
                 mode = StableHorseMode.FOAL_PLAY,
-                x = ox + 14.0f, y = wy(14.0f, 9.8f), z = oz + 9.8f,
-                yaw = 0f, phase = 2.4f, speed = 0.72f, orbitRx = 1.85f, orbitRz = 1.65f, scale = 0.68f,
+                x = ox + 14.0f * ls, y = wy(14.0f, 9.8f), z = oz + 9.8f * ls,
+                yaw = 0f, phase = 2.4f, speed = 0.72f, orbitRx = 1.85f * ls, orbitRz = 1.65f * ls, scale = 0.68f * ls,
                 coatR = 0.86f, coatG = 0.78f, coatB = 0.66f, maneR = 1f, maneG = 1f, maneB = 1f
             )
         )
@@ -1857,14 +1861,15 @@ object WorldMilitaryUnitsBuilder {
     fun buildTrebuchetActors(): List<TrebuchetActor> {
         val ox = WorldGeography.SIEGE_WORKSHOP_X
         val oz = WorldGeography.SIEGE_WORKSHOP_Z
+        val ls = WorldGeography.OUTER_LANDMARK_SCALE
         val list = ArrayList<TrebuchetActor>(2)
         val lzArr = floatArrayOf(2.2f, 8.2f)
         val phases = floatArrayOf(0.0f, 2.65f)
         for (i in 0 until 2) {
-            val wx = ox + 4.8f; val wz = oz + lzArr[i]
-            val wy = WorldSiegeWorkshopBuilder.renderedTerrainY(wx, wz) + 0.075f
-            val tx = ox + 16.7f; val tz = wz
-            val ty = WorldSiegeWorkshopBuilder.renderedTerrainY(tx, tz) + 2.25f
+            val wx = ox + 4.8f * ls; val wz = oz + lzArr[i] * ls
+            val wy = WorldSiegeWorkshopBuilder.renderedTerrainY(wx, wz) + 0.075f * ls
+            val tx = ox + 16.7f * ls; val tz = wz
+            val ty = WorldSiegeWorkshopBuilder.renderedTerrainY(tx, tz) + 2.25f * ls
             list.add(TrebuchetActor(wx, wy, wz, (PI * 0.5).toFloat(), phases[i], tx, ty, tz))
         }
         return list
@@ -1873,30 +1878,33 @@ object WorldMilitaryUnitsBuilder {
     fun buildSiegeEngineerActors(): List<SiegeEngineerActor> {
         val ox = WorldGeography.SIEGE_WORKSHOP_X
         val oz = WorldGeography.SIEGE_WORKSHOP_Z
-        fun wy(lx: Float, lz: Float): Float = WorldSiegeWorkshopBuilder.renderedTerrainY(ox + lx, oz + lz) + 0.08f
+        val ls = WorldGeography.OUTER_LANDMARK_SCALE
+        fun sx(lx: Float): Float = ox + lx * ls
+        fun sz(lz: Float): Float = oz + lz * ls
+        fun wy(lx: Float, lz: Float): Float = WorldSiegeWorkshopBuilder.renderedTerrainY(sx(lx), sz(lz)) + 0.08f * ls
         val list = ArrayList<SiegeEngineerActor>(10)
 
         // 1-2. Foundry Master Blacksmiths hammering rhythmically at the steel anvil & cast-bronze Demi-Culverin!
-        list.add(SiegeEngineerActor(ox + 10.6f, wy(10.6f, -8.8f), oz - 8.8f, PI.toFloat(), SiegeEngineerRole.HAMMERING, 0.2f, 0.78f, 0.34f, 0.18f))
-        list.add(SiegeEngineerActor(ox + 8.8f,  wy(8.8f,  -5.8f), oz - 5.8f, 0.45f,        SiegeEngineerRole.HAMMERING, 1.4f, 0.74f, 0.46f, 0.20f))
+        list.add(SiegeEngineerActor(sx(10.6f), wy(10.6f, -8.8f), sz(-8.8f), PI.toFloat(), SiegeEngineerRole.HAMMERING, 0.2f, 0.78f, 0.34f, 0.18f))
+        list.add(SiegeEngineerActor(sx(8.8f),  wy(8.8f,  -5.8f), sz(-5.8f), 0.45f,        SiegeEngineerRole.HAMMERING, 1.4f, 0.74f, 0.46f, 0.20f))
 
         // 3-4. Timber Carpenters SAWING fresh oak siege beams at the Sawhorse Bench (-15.8, -1.8) & Armored Battering Ram!
-        list.add(SiegeEngineerActor(ox - 15.8f, wy(-15.8f, -1.02f), oz - 1.02f, PI.toFloat(), SiegeEngineerRole.SAWING, 0.4f, 0.34f, 0.46f, 0.62f))
-        list.add(SiegeEngineerActor(ox - 11.4f, wy(-11.4f,  3.60f), oz + 3.60f, -2.55f,       SiegeEngineerRole.SAWING, 1.9f, 0.80f, 0.62f, 0.28f))
+        list.add(SiegeEngineerActor(sx(-15.8f), wy(-15.8f, -1.02f), sz(-1.02f), PI.toFloat(), SiegeEngineerRole.SAWING, 0.4f, 0.34f, 0.46f, 0.62f))
+        list.add(SiegeEngineerActor(sx(-11.4f), wy(-11.4f,  3.60f), sz(3.60f), -2.55f,       SiegeEngineerRole.SAWING, 1.9f, 0.80f, 0.62f, 0.28f))
 
         // 5-6. Siege Tower Builder & Torsion Ballista Artificer hammering iron armor plates & tuning ratchet gears!
-        list.add(SiegeEngineerActor(ox - 10.4f, wy(-10.4f, 11.2f), oz + 11.2f, -1.65f,     SiegeEngineerRole.HAMMERING, 1.1f, 0.76f, 0.48f, 0.22f))
-        list.add(SiegeEngineerActor(ox - 4.4f,  wy(-4.4f,  8.4f),  oz + 8.4f,  2.55f,      SiegeEngineerRole.HAMMERING, 2.7f, 0.38f, 0.52f, 0.44f))
+        list.add(SiegeEngineerActor(sx(-10.4f), wy(-10.4f, 11.2f), sz(11.2f), -1.65f,     SiegeEngineerRole.HAMMERING, 1.1f, 0.76f, 0.48f, 0.22f))
+        list.add(SiegeEngineerActor(sx(-4.4f),  wy(-4.4f,  8.4f),  sz(8.4f),  2.55f,      SiegeEngineerRole.HAMMERING, 2.7f, 0.38f, 0.52f, 0.44f))
 
         // 7-8. Trebuchet Crewmen cranking the treadwheel winches, signaling "FIRE!", & tracking the soaring boulders!
-        list.add(SiegeEngineerActor(ox + 3.4f,  wy(3.4f,  4.5f),   oz + 4.5f,  1.42f,      SiegeEngineerRole.TREBUCHET_CREW, 0.0f, 0.82f, 0.50f, 0.16f))
-        list.add(SiegeEngineerActor(ox + 3.4f,  wy(3.4f, 10.6f),   oz + 10.6f, 1.65f,      SiegeEngineerRole.TREBUCHET_CREW, 2.65f, 0.32f, 0.44f, 0.60f))
+        list.add(SiegeEngineerActor(sx(3.4f),  wy(3.4f,  4.5f),   sz(4.5f),  1.42f,      SiegeEngineerRole.TREBUCHET_CREW, 0.0f, 0.82f, 0.50f, 0.16f))
+        list.add(SiegeEngineerActor(sx(3.4f),  wy(3.4f, 10.6f),   sz(10.6f), 1.65f,      SiegeEngineerRole.TREBUCHET_CREW, 2.65f, 0.32f, 0.44f, 0.60f))
 
         // 9. Master Siege Architect in burgundy velvet tunic measuring blueprints & glancing up at the Siege Tower!
-        list.add(SiegeEngineerActor(ox - 5.6f,  wy(-5.6f, -0.9f),  oz - 0.9f,  PI.toFloat(), SiegeEngineerRole.ARCHITECT_INSPECT, 0.6f, 0.62f, 0.16f, 0.22f))
+        list.add(SiegeEngineerActor(sx(-5.6f),  wy(-5.6f, -0.9f),  sz(-0.9f),  PI.toFloat(), SiegeEngineerRole.ARCHITECT_INSPECT, 0.6f, 0.62f, 0.16f, 0.22f))
 
         // 10. Senior Gate Artificer standing guard with natural weight-shifts & scanning at the South Wagon Arch!
-        list.add(SiegeEngineerActor(ox - 3.2f,  wy(-3.2f, 14.8f),  oz + 14.8f, 0.25f,      SiegeEngineerRole.GATE_WARDEN, 1.9f, 0.76f, 0.56f, 0.22f))
+        list.add(SiegeEngineerActor(sx(-3.2f),  wy(-3.2f, 14.8f),  sz(14.8f), 0.25f,      SiegeEngineerRole.GATE_WARDEN, 1.9f, 0.76f, 0.56f, 0.22f))
 
         return list
     }

@@ -1508,11 +1508,12 @@ object WorldBarracksBuilder {
     fun buildBarracksInfantryActors(): List<BarracksInfantryActor> {
         val ox = WorldGeography.BARRACKS_X
         val oz = WorldGeography.BARRACKS_Z
+        val ls = WorldGeography.OUTER_LANDMARK_SCALE
         val list = ArrayList<BarracksInfantryActor>(24)
         fun add(lx: Float, lz: Float, yaw: Float, officer: Boolean, training: Boolean, phase: Float, style: Int) {
-            val wx = ox + lx
-            val wz = oz + lz
-            val wy = renderedTerrainY(wx, wz) + 0.085f
+            val wx = ox + lx * ls
+            val wz = oz + lz * ls
+            val wy = renderedTerrainY(wx, wz) + 0.085f * ls
             list.add(BarracksInfantryActor(wx, wy, wz, yaw, officer, training, phase, style))
         }
 

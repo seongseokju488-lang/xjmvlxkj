@@ -71,11 +71,14 @@ object WorldCattleRanchBuilder {
             }
         }
         val pumpBaseY = hi + 0.04f
-        return floatArrayOf(
-            ox + WINDPUMP_LOCAL_X,
-            pumpBaseY + WINDPUMP_TOWER_H + WINDPUMP_HUB_OFFSET_Y,
-            oz + WINDPUMP_LOCAL_Z
-        )
+        val origX = ox + WINDPUMP_LOCAL_X
+        val origZ = oz + WINDPUMP_LOCAL_Z
+        val origY = pumpBaseY + WINDPUMP_TOWER_H + WINDPUMP_HUB_OFFSET_Y
+        val ls = WorldGeography.OUTER_LANDMARK_SCALE
+        val newX = ox + WINDPUMP_LOCAL_X * ls
+        val newZ = oz + WINDPUMP_LOCAL_Z * ls
+        val newY = renderedTerrainY(newX, newZ) + (origY - renderedTerrainY(origX, origZ)) * ls
+        return floatArrayOf(newX, newY, newZ)
     }
 
     /** Exact pasture turf elevation matching addPastureTurfBed() so living cows' hooves stay planted on the grass! */

@@ -1067,22 +1067,238 @@ object WorldTerrainZonesBuilder {
             }))
         }
 
-        // 5. Landmark buildings (Aurelia only) & inland freshwater mesh concurrently
-        val cattleRanchF = if (includeAurelia) pool.submit(Callable { WorldCattleRanchBuilder.buildCattleRanch() }) else null
-        val townHallF = if (includeAurelia) pool.submit(Callable { WorldTownHallBuilder.buildTownHall() }) else null
-        val pigFarmF = if (includeAurelia) pool.submit(Callable { WorldPigFarmBuilder.buildPigFarm() }) else null
-        val poultryFarmF = if (includeAurelia) pool.submit(Callable { WorldPoultryFarmBuilder.buildPoultryFarm() }) else null
-        val barracksF = if (includeAurelia) pool.submit(Callable { WorldBarracksBuilder.buildBarracks() }) else null
-        val archeryBarracksF = if (includeAurelia) pool.submit(Callable { WorldMilitaryBarracksBuilder.buildArcheryBarracks() }) else null
-        val spearBarracksF = if (includeAurelia) pool.submit(Callable { WorldMilitaryBarracksBuilder.buildSpearmanBarracks() }) else null
-        val cavalryBarracksF = if (includeAurelia) pool.submit(Callable { WorldMilitaryBarracksBuilder.buildCavalryBarracks() }) else null
-        val horseStableF = if (includeAurelia) pool.submit(Callable { WorldHorseStableBuilder.buildHorseStable() }) else null
-        val siegeWorkshopF = if (includeAurelia) pool.submit(Callable { WorldSiegeWorkshopBuilder.buildSiegeWorkshop() }) else null
-        val rallyPointF = if (includeAurelia) pool.submit(Callable { WorldRallyPointBuilder.buildRallyPoint() }) else null
-        val marketplaceF = if (includeAurelia) pool.submit(Callable { WorldMarketplaceBuilder.buildMarketplace() }) else null
-        val smelterF = if (includeAurelia) pool.submit(Callable { WorldSmelterBuilder.buildSmelter() }) else null
-        val orchardF = if (includeAurelia) pool.submit(Callable { WorldOrchardBuilder.buildOrchard() }) else null
-        val sawmillF = if (includeAurelia) pool.submit(Callable { WorldSawmillBuilder.buildSawmill() }) else null
+        // Terrain-hugging uniform scale helper for all 15 outer landmarks outside the locked ±72 x ±62 village
+        val ls = WorldGeography.OUTER_LANDMARK_SCALE
+        fun scaleLandmarkChunks(chunks: List<WorldMatChunk>, cx: Float, cz: Float): List<WorldMatChunk> {
+            if (ls == 1f) return chunks
+            return chunks.map { ch ->
+                val v = ch.verts.copyOf()
+                var minX = Float.POSITIVE_INFINITY; var maxX = Float.NEGATIVE_INFINITY
+                var minY = Float.POSITIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY
+                var minZ = Float.POSITIVE_INFINITY; var maxZ = Float.NEGATIVE_INFINITY
+                var o = 0
+                while (o < v.size) {
+                    val ox = v[o]; val oy = v[o + 1]; val oz = v[o + 2]
+                    val nx = cx + (ox - cx) * ls
+                    val nz = cz + (oz - cz) * ls
+                    val hAbove = oy - WorldGeography.renderedTerrainY(ox, oz)
+                    val scaledH = if (hAbove in 0.015f..0.10f) max(hAbove * ls, min(hAbove, 0.032f)) else hAbove * ls
+                    val ny = WorldGeography.renderedTerrainY(nx, nz) + scaledH
+                    v[o] = nx; v[o + 1] = ny; v[o + 2] = nz
+                    if (nx < minX) minX = nx; if (nx > maxX) maxX = nx
+                    if (ny < minY) minY = ny; if (ny > maxY) maxY = ny
+                    if (nz < minZ) minZ = nz; if (nz > maxZ) maxZ = nz
+                    o += VERTEX_FLOATS
+                }
+                val bx = (minX + maxX) * 0.5f
+                val by = (minY + maxY) * 0.5f
+                val bz = (minZ + maxZ) * 0.5f
+                val hx = (maxX - minX) * 0.5f
+                val hy = (maxY - minY) * 0.5f
+                val hz = (maxZ - minZ) * 0.5f
+                val rad = sqrt(hx * hx + hy * hy + hz * hz) + 0.5f
+                WorldMatChunk(ch.mat, v, ch.indices, bx, by, bz, rad, ch.customMat)
+            }
+        }
+        fun scaleLandmarkShadows(verts: FloatArray, cx: Float, cz: Float): FloatArray {
+            if (verts.isEmpty()) return verts
+            // Detect 5-float (x, y, z, u, v) shadow quads vs legacy 3-float (x, y, z) shadow fans
+            val isFiveFloat = verts.size >= 30 && verts.size % 30 == 0 &&
+                abs(verts[3]) <= 1.05f && abs(verts[4]) <= 1.05f &&
+                abs(verts[8]) <= 1.05f && abs(verts[9]) <= 1.05f
+            if (isFiveFloat) {
+                if (ls == 1f) return verts
+                val out = verts.copyOf()
+                var o = 0
+                while (o + 4 < out.size) {
+                    val ox = out[o]; val oy = out[o + 1]; val oz = out[o + 2]
+                    val nx = cx + (ox - cx) * ls
+                    val nz = cz + (oz - cz) * ls
+                    val hAbove = oy - WorldGeography.renderedTerrainY(ox, oz)
+                    val ny = WorldGeography.renderedTerrainY(nx, nz) + max(0.032f, hAbove * ls)
+                    out[o] = nx; out[o + 1] = ny; out[o + 2] = nz
+                    o += 5
+                }
+                return out
+            }
+            // Upgrade legacy 3-float radial triangle-fan shadows into valid 5-float (x, y, z, u, v) shadows aligned to primFloats=30
+            val triCount = (verts.size / 9) and 1.inv() // even number of triangles so floats = triCount * 15 is a multiple of 30
+            if (triCount <= 0) return FloatArray(0)
+            val out = FloatArray(triCount * 15)
+            var dst = 0
+            for (t in 0 until triCount) {
+                val base = t * 9
+                for (k in 0 until 3) {
+                    val ox = verts[base + k * 3]
+                    val oy = verts[base + k * 3 + 1]
+                    val oz = verts[base + k * 3 + 2]
+                    val nx = cx + (ox - cx) * ls
+                    val nz = cz + (oz - cz) * ls
+                    val hAbove = oy - WorldGeography.renderedTerrainY(ox, oz)
+                    val ny = WorldGeography.renderedTerrainY(nx, nz) + max(0.032f, hAbove * ls)
+                    out[dst++] = nx; out[dst++] = ny; out[dst++] = nz
+                    when (k) {
+                        0 -> { out[dst++] = 0f; out[dst++] = 0f }
+                        1 -> { out[dst++] = 1.0f; out[dst++] = 0f }
+                        else -> { out[dst++] = 0.809f; out[dst++] = 0.588f }
+                    }
+                }
+            }
+            return out
+        }
+        fun scaleLandmarkWater(verts: FloatArray, cx: Float, cz: Float): FloatArray {
+            if (ls == 1f || verts.isEmpty()) return verts
+            val out = verts.copyOf()
+            var o = 0
+            while (o + 4 < out.size) {
+                val ox = out[o]; val oy = out[o + 1]; val oz = out[o + 2]
+                val nx = cx + (ox - cx) * ls
+                val nz = cz + (oz - cz) * ls
+                val hAbove = oy - WorldGeography.renderedTerrainY(ox, oz)
+                val ny = WorldGeography.renderedTerrainY(nx, nz) + hAbove * ls
+                out[o] = nx; out[o + 1] = ny; out[o + 2] = nz
+                o += 5
+            }
+            return out
+        }
+
+        // 5. Landmark buildings (Aurelia only) & inland freshwater mesh concurrently — all scaled uniformly by OUTER_LANDMARK_SCALE
+        val cattleRanchF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldCattleRanchBuilder.buildCattleRanch()
+            val cx = WorldGeography.CATTLE_RANCH_X; val cz = WorldGeography.CATTLE_RANCH_Z
+            WorldCattleRanchData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        val townHallF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldTownHallBuilder.buildTownHall()
+            val cx = WorldGeography.TOWN_HALL_X; val cz = WorldGeography.TOWN_HALL_Z
+            WorldTownHallData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz))
+        }) else null
+        val pigFarmF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldPigFarmBuilder.buildPigFarm()
+            val cx = WorldGeography.PIG_FARM_X; val cz = WorldGeography.PIG_FARM_Z
+            WorldPigFarmData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        val poultryFarmF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldPoultryFarmBuilder.buildPoultryFarm()
+            val cx = WorldGeography.POULTRY_FARM_X; val cz = WorldGeography.POULTRY_FARM_Z
+            WorldPoultryFarmData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        val barracksF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldBarracksBuilder.buildBarracks()
+            val cx = WorldGeography.BARRACKS_X; val cz = WorldGeography.BARRACKS_Z
+            WorldBarracksData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz))
+        }) else null
+        val archeryBarracksF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldMilitaryBarracksBuilder.buildArcheryBarracks()
+            val cx = WorldGeography.ARCHERY_BARRACKS_X; val cz = WorldGeography.ARCHERY_BARRACKS_Z
+            WorldBarracksData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz))
+        }) else null
+        val spearBarracksF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldMilitaryBarracksBuilder.buildSpearmanBarracks()
+            val cx = WorldGeography.SPEAR_BARRACKS_X; val cz = WorldGeography.SPEAR_BARRACKS_Z
+            WorldBarracksData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz))
+        }) else null
+        val cavalryBarracksF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldMilitaryBarracksBuilder.buildCavalryBarracks()
+            val cx = WorldGeography.CAVALRY_BARRACKS_X; val cz = WorldGeography.CAVALRY_BARRACKS_Z
+            WorldBarracksData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz))
+        }) else null
+        val horseStableF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldHorseStableBuilder.buildHorseStable()
+            val cx = WorldGeography.HORSE_STABLE_X; val cz = WorldGeography.HORSE_STABLE_Z
+            WorldHorseStableData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        val siegeWorkshopF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldSiegeWorkshopBuilder.buildSiegeWorkshop()
+            val cx = WorldGeography.SIEGE_WORKSHOP_X; val cz = WorldGeography.SIEGE_WORKSHOP_Z
+            WorldSiegeWorkshopData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        val rallyPointF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldRallyPointBuilder.buildRallyPoint()
+            val cx = WorldGeography.RALLY_POINT_X; val cz = WorldGeography.RALLY_POINT_Z
+            WorldRallyPointData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        val marketplaceF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldMarketplaceBuilder.buildMarketplace()
+            val cx = WorldGeography.MARKETPLACE_X; val cz = WorldGeography.MARKETPLACE_Z
+            WorldMarketplaceData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        val smelterF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldSmelterBuilder.buildSmelter()
+            val cx = WorldGeography.SMELTER_X; val cz = WorldGeography.SMELTER_Z
+            WorldSmelterData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        val orchardF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldOrchardBuilder.buildOrchard()
+            val cx = WorldGeography.ORCHARD_X; val cz = WorldGeography.ORCHARD_Z
+            WorldOrchardData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        val sawmillF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldSawmillBuilder.buildSawmill()
+            val cx = WorldGeography.SAWMILL_X; val cz = WorldGeography.SAWMILL_Z
+            WorldSawmillData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        val clinicF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldClinicBuilder.buildClinic()
+            val cx = WorldGeography.CLINIC_X; val cz = WorldGeography.CLINIC_Z
+            WorldClinicData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        val smallWarehouseF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldWarehouseBuilder.buildSmallWarehouse()
+            val cx = WorldGeography.SMALL_WAREHOUSE_X; val cz = WorldGeography.SMALL_WAREHOUSE_Z
+            WorldWarehouseData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        val mediumWarehouseF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldWarehouseBuilder.buildMediumWarehouse()
+            val cx = WorldGeography.MEDIUM_WAREHOUSE_X; val cz = WorldGeography.MEDIUM_WAREHOUSE_Z
+            WorldWarehouseData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        val largeWarehouseF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldWarehouseBuilder.buildLargeWarehouse()
+            val cx = WorldGeography.LARGE_WAREHOUSE_X; val cz = WorldGeography.LARGE_WAREHOUSE_Z
+            WorldWarehouseData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        // Harbor & Shipyard apply OUTER_LANDMARK_SCALE internally around exact flat waterY/quayY planes (no riverbed terrain re-projection)
+        val harborF = if (includeAurelia) pool.submit(Callable { WorldHarborBuilder.buildHarbor() }) else null
+        val shipyardF = if (includeAurelia) pool.submit(Callable { WorldShipyardBuilder.buildShipyard() }) else null
+        val potteryF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldPotteryWorkshopBuilder.buildPotteryWorkshop()
+            val cx = WorldGeography.POTTERY_X; val cz = WorldGeography.POTTERY_Z
+            WorldPotteryData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        val mushroomFarmF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldMushroomFarmBuilder.buildMushroomFarm()
+            val cx = WorldGeography.MUSHROOM_FARM_X; val cz = WorldGeography.MUSHROOM_FARM_Z
+            WorldMushroomFarmData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        val silkwormFarmF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldSilkwormFarmBuilder.buildSilkwormFarm()
+            val cx = WorldGeography.SILKWORM_FARM_X; val cz = WorldGeography.SILKWORM_FARM_Z
+            WorldSilkwormFarmData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        val weavingMillF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldWeavingMillBuilder.buildWeavingMill()
+            val cx = WorldGeography.WEAVING_MILL_X; val cz = WorldGeography.WEAVING_MILL_Z
+            WorldWeavingMillData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        val garmentWorkshopF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldGarmentWorkshopBuilder.buildGarmentWorkshop()
+            val cx = WorldGeography.GARMENT_WORKSHOP_X; val cz = WorldGeography.GARMENT_WORKSHOP_Z
+            WorldGarmentWorkshopData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        val saltPanF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldCoastalEstatesBuilder.buildSaltPan()
+            val s = WorldGeography.saltPanSite
+            WorldSaltPanData(scaleLandmarkChunks(d.matChunks, s.centerX, s.centerZ), scaleLandmarkShadows(d.shadowVerts, s.centerX, s.centerZ), scaleLandmarkWater(d.waterVerts, s.centerX, s.centerZ))
+        }) else null
+        val sugarcaneF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldCoastalEstatesBuilder.buildSugarcaneFarm()
+            val s = WorldGeography.sugarcaneSite
+            WorldSugarcaneFarmData(scaleLandmarkChunks(d.matChunks, s.centerX, s.centerZ), scaleLandmarkShadows(d.shadowVerts, s.centerX, s.centerZ), scaleLandmarkWater(d.waterVerts, s.centerX, s.centerZ))
+        }) else null
+        val flowerMeadowsF = pool.submit(Callable {
+            WorldFlowerMeadowsBuilder.buildFlowerMeadows(includeAurelia, includeOuter)
+        })
         val baseWaterF = pool.submit(Callable { buildInlandFreshwaterMesh(includeAurelia, includeOuter) })
 
         return {
@@ -1108,9 +1324,23 @@ object WorldTerrainZonesBuilder {
             val smelter = smelterF?.get()
             val orchard = orchardF?.get()
             val sawmill = sawmillF?.get()
+            val clinic = clinicF?.get()
+            val smallWarehouse = smallWarehouseF?.get()
+            val mediumWarehouse = mediumWarehouseF?.get()
+            val largeWarehouse = largeWarehouseF?.get()
+            val harbor = harborF?.get()
+            val shipyard = shipyardF?.get()
+            val pottery = potteryF?.get()
+            val mushroomFarm = mushroomFarmF?.get()
+            val silkwormFarm = silkwormFarmF?.get()
+            val weavingMill = weavingMillF?.get()
+            val garmentWorkshop = garmentWorkshopF?.get()
+            val saltPan = saltPanF?.get()
+            val sugarcane = sugarcaneF?.get()
+            val flowerMeadows = flowerMeadowsF.get()
             val baseWater = baseWaterF.get()
 
-            val allChunks = ArrayList<WorldMatChunk>(parts.size * 12 + 140)
+            val allChunks = ArrayList<WorldMatChunk>(parts.size * 12 + 240)
             for (p in parts) allChunks.addAll(p.meshChunks)
             for (p in parts) allChunks.addAll(p.forestChunks)
             cattleRanch?.let { allChunks.addAll(it.matChunks) }
@@ -1128,6 +1358,20 @@ object WorldTerrainZonesBuilder {
             smelter?.let { allChunks.addAll(it.matChunks) }
             orchard?.let { allChunks.addAll(it.matChunks) }
             sawmill?.let { allChunks.addAll(it.matChunks) }
+            clinic?.let { allChunks.addAll(it.matChunks) }
+            smallWarehouse?.let { allChunks.addAll(it.matChunks) }
+            mediumWarehouse?.let { allChunks.addAll(it.matChunks) }
+            largeWarehouse?.let { allChunks.addAll(it.matChunks) }
+            harbor?.let { allChunks.addAll(it.matChunks) }
+            shipyard?.let { allChunks.addAll(it.matChunks) }
+            pottery?.let { allChunks.addAll(it.matChunks) }
+            mushroomFarm?.let { allChunks.addAll(it.matChunks) }
+            silkwormFarm?.let { allChunks.addAll(it.matChunks) }
+            weavingMill?.let { allChunks.addAll(it.matChunks) }
+            garmentWorkshop?.let { allChunks.addAll(it.matChunks) }
+            saltPan?.let { allChunks.addAll(it.matChunks) }
+            sugarcane?.let { allChunks.addAll(it.matChunks) }
+            allChunks.addAll(flowerMeadows.matChunks)
 
             val combinedShadows = FloatArray(
                 totalShadowFloats +
@@ -1145,7 +1389,21 @@ object WorldTerrainZonesBuilder {
                     (marketplace?.shadowVerts?.size ?: 0) +
                     (smelter?.shadowVerts?.size ?: 0) +
                     (orchard?.shadowVerts?.size ?: 0) +
-                    (sawmill?.shadowVerts?.size ?: 0)
+                    (sawmill?.shadowVerts?.size ?: 0) +
+                    (clinic?.shadowVerts?.size ?: 0) +
+                    (smallWarehouse?.shadowVerts?.size ?: 0) +
+                    (mediumWarehouse?.shadowVerts?.size ?: 0) +
+                    (largeWarehouse?.shadowVerts?.size ?: 0) +
+                    (harbor?.shadowVerts?.size ?: 0) +
+                    (shipyard?.shadowVerts?.size ?: 0) +
+                    (pottery?.shadowVerts?.size ?: 0) +
+                    (mushroomFarm?.shadowVerts?.size ?: 0) +
+                    (silkwormFarm?.shadowVerts?.size ?: 0) +
+                    (weavingMill?.shadowVerts?.size ?: 0) +
+                    (garmentWorkshop?.shadowVerts?.size ?: 0) +
+                    (saltPan?.shadowVerts?.size ?: 0) +
+                    (sugarcane?.shadowVerts?.size ?: 0) +
+                    flowerMeadows.shadowVerts.size
             )
             var sOff = 0
             for (p in parts) {
@@ -1169,7 +1427,24 @@ object WorldTerrainZonesBuilder {
             marketplace?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
             smelter?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
             orchard?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
-            sawmill?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size) }
+            sawmill?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            clinic?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            smallWarehouse?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            mediumWarehouse?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            largeWarehouse?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            harbor?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            shipyard?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            pottery?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            mushroomFarm?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            silkwormFarm?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            weavingMill?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            garmentWorkshop?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            saltPan?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            sugarcane?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            if (flowerMeadows.shadowVerts.isNotEmpty()) {
+                System.arraycopy(flowerMeadows.shadowVerts, 0, combinedShadows, sOff, flowerMeadows.shadowVerts.size)
+                sOff += flowerMeadows.shadowVerts.size
+            }
 
             val combinedWater = FloatArray(
                 baseWater.size +
@@ -1182,7 +1457,18 @@ object WorldTerrainZonesBuilder {
                     (marketplace?.waterVerts?.size ?: 0) +
                     (smelter?.waterVerts?.size ?: 0) +
                     (orchard?.waterVerts?.size ?: 0) +
-                    (sawmill?.waterVerts?.size ?: 0)
+                    (sawmill?.waterVerts?.size ?: 0) +
+                    (clinic?.waterVerts?.size ?: 0) +
+                    (smallWarehouse?.waterVerts?.size ?: 0) +
+                    (mediumWarehouse?.waterVerts?.size ?: 0) +
+                    (largeWarehouse?.waterVerts?.size ?: 0) +
+                    (pottery?.waterVerts?.size ?: 0) +
+                    (mushroomFarm?.waterVerts?.size ?: 0) +
+                    (silkwormFarm?.waterVerts?.size ?: 0) +
+                    (weavingMill?.waterVerts?.size ?: 0) +
+                    (garmentWorkshop?.waterVerts?.size ?: 0) +
+                    (saltPan?.waterVerts?.size ?: 0) +
+                    (sugarcane?.waterVerts?.size ?: 0)
             )
             var wOff = 0
             System.arraycopy(baseWater, 0, combinedWater, wOff, baseWater.size); wOff += baseWater.size
@@ -1195,7 +1481,18 @@ object WorldTerrainZonesBuilder {
             marketplace?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
             smelter?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
             orchard?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
-            sawmill?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size) }
+            sawmill?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            clinic?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            smallWarehouse?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            mediumWarehouse?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            largeWarehouse?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            pottery?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            mushroomFarm?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            silkwormFarm?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            weavingMill?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            garmentWorkshop?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            saltPan?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            sugarcane?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
 
             WorldTerrainZonesData(allChunks, combinedShadows, combinedWater)
         }
@@ -2733,6 +3030,7 @@ object WorldTerrainZonesBuilder {
                 if (WorldGeography.continentMask(px, pz) < 0.08f) continue
                 if (WorldGeography.isOnCentralAureliaMountain(px, pz, 34f)) continue
                 if (WorldGeography.isNearAnyExpandedRiver(px, pz, extraMargin = 16f)) continue
+                if (WorldGeography.isNearHarborOrShipyard(px, pz, 14f)) continue
 
                 val py = terrainY(px, pz)
                 if (localWy < 95f && py in (localWy + 0.35f)..(localWy + 3.2f)) {
@@ -2749,6 +3047,7 @@ object WorldTerrainZonesBuilder {
                     if (WorldGeography.continentMask(tx, tz) < 0.10f) continue
                     if (WorldGeography.isOnCentralAureliaMountain(tx, tz, 36f)) continue
                     if (WorldGeography.isNearAnyExpandedRiver(tx, tz, extraMargin = 28f)) continue
+                    if (WorldGeography.isNearHarborOrShipyard(tx, tz, 18f)) continue
                     val ty = terrainY(tx, tz)
                     if (ty > localWy + 1.15f && ty < 140f) {
                         val sc = 1.45f + rng.nextFloat() * 0.98f
@@ -3060,8 +3359,8 @@ object WorldTerrainZonesBuilder {
             val isOuterRiver = !isAureliaCoord(river.pointXAt(0.5f), river.pointZAt(0.5f))
             if (!isOuterRiver && !includeAurelia) continue
             if (isOuterRiver && !includeOuter) continue
-            val alongSteps = if (isOuterRiver) 120 else 200
-            val acrossSteps = if (isOuterRiver) 6 else 8
+            val alongSteps = if (isOuterRiver) 136 else 240
+            val acrossSteps = if (isOuterRiver) 8 else 12
             val stride = acrossSteps + 1
             val totalPts = (alongSteps + 1) * stride
             val gridX = FloatArray(totalPts)
@@ -3107,11 +3406,12 @@ object WorldTerrainZonesBuilder {
                 val tDirZ = (centerZ[iNext] - centerZ[iPrev]) / ds
                 // Signed curvature kappa: positive means +normal side is on the inside of the bend
                 val kappa = -(dnx * tDirX + dnz * tDirZ) / ds
-                val wyBase = river.waterYAtT(t)
+                val rawWyBase = river.waterYAtT(t)
+                val wyBase = if (rawWyBase.isFinite()) rawWyBase else oceanY
                 val effW = river.effectiveHalfWidthAt(t)
                 val halfSpan = effW * 1.06f
-                val maxPosSpan = if (kappa > 1e-4f) min(halfSpan, 0.82f / kappa) else halfSpan
-                val maxNegSpan = if (kappa < -1e-4f) min(halfSpan, 0.82f / (-kappa)) else halfSpan
+                val maxPosSpan = if (kappa.isFinite() && kappa > 1e-4f) min(halfSpan, 0.82f / kappa) else halfSpan
+                val maxNegSpan = if (kappa.isFinite() && kappa < -1e-4f) min(halfSpan, 0.82f / (-kappa)) else halfSpan
                 val flowVal = 1.0f - 0.12f * smooth01((t - 0.25f) / 0.55f)
                 val rowOff = ia * stride
                 for (ib in 0..acrossSteps) {
@@ -3122,7 +3422,8 @@ object WorldTerrainZonesBuilder {
                     val px = cx + nx * (s * sideSpan)
                     val pz = cz + nz * (s * sideSpan)
                     // Cached exact GPU terrain triangle height (eliminates ~60k redundant sampleTerrain calls!)
-                    val h = WorldGeography.renderedTerrainY(px, pz)
+                    val rawH = WorldGeography.renderedTerrainY(px, pz)
+                    val h = if (rawH.isFinite()) rawH else oceanY
                     val ptMask = WorldGeography.continentMask(px, pz)
                     // Keep water surface silky-flat at wyBase, with a gentle local safety lift against the
                     // exact GPU terrain triangle height so water NEVER disconnects, clips, or tears!
@@ -3131,7 +3432,7 @@ object WorldTerrainZonesBuilder {
                     val rawWy = wyBase + (safeCoreY - wyBase) * coreLiftMask
                     // Smoothly meet the exact ocean plane (y = -0.85f) with a tiny +0.03f anti-Z-fight bias while fading out!
                     val oceanMouthFade = smooth01((ptMask - 0.01f) / 0.13f)
-                    val finalWy = max(rawWy, oceanY + 0.03f)
+                    val finalWy = max(if (rawWy.isFinite()) rawWy else oceanY, oceanY + 0.03f)
                     val realDepth = max(0f, finalWy - h)
                     // Smooth rounded spring cove at t = 0..0.04 + silky Catmull-Rom spline bank feathering + seamless ocean fade!
                     val springCap = smooth01(t / 0.042f + (1f - s2) * 0.32f - 0.16f)
@@ -3178,11 +3479,11 @@ object WorldTerrainZonesBuilder {
         }
 
         // 3. 6 SCENIC EXPANDED EMERALD LAKES (Calm turquoise-emerald freshwater basins, v = 0.0f)
-        val lakeStep = 14f
         for (lake in WorldGeography.expandedLakes) {
             val isOuterLake = !isAureliaCoord(lake.x, lake.z)
             if (!isOuterLake && !includeAurelia) continue
             if (isOuterLake && !includeOuter) continue
+            val lakeStep = if (isOuterLake) 13f else 9f
             val wy = lake.waterY
             val pad = max(lake.rx, lake.rz) * 1.32f
             val lMinX = lake.x - pad

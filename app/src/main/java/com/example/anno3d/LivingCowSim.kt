@@ -562,10 +562,12 @@ class LivingCowSim {
 
             if (!ranchVisible) continue
 
-            val wx = ox + st.lx
-            val wz = oz + st.lz
+            val ls = WorldGeography.OUTER_LANDMARK_SCALE
+            val wx = ox + st.lx * ls
+            val wz = oz + st.lz * ls
             val wy = WorldCattleRanchBuilder.cowGroundY(wx, wz)
-            if (!worldExpansion.isSphereVisible(wx, wy + 0.90f * st.scale, wz, 2.15f * st.scale)) continue
+            val effScale = st.scale * ls
+            if (!worldExpansion.isSphereVisible(wx, wy + 0.90f * effScale, wz, 2.15f * effScale)) continue
 
             val k = visCount++
             visBreedOrd[k] = st.breed.ordinal
@@ -574,7 +576,7 @@ class LivingCowSim {
             visZ[k] = wz
             visCos[k] = cos(st.heading)
             visSin[k] = sin(st.heading)
-            visScale[k] = st.scale
+            visScale[k] = effScale
             visGait[k] = st.gaitPhase
             visWalk[k] = st.walkBlend
             visNeckDip[k] = st.neckDip
