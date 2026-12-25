@@ -27,7 +27,13 @@ enum class CustomWorldMat {
     PIG_MUD_GROUND,
     PIG_SKIN,
     COW_HIDE,
-    STABLE_SAND
+    STABLE_SAND,
+    MARKET_COBBLESTONE,
+    MARKET_BRICK,
+    MARKET_AWNING,
+    SMELTER_BRICK,
+    SMELTER_IRON,
+    SMELTER_MOLTEN
 }
 
 class WorldMatChunk(
@@ -1044,11 +1050,22 @@ object WorldSettlementBuilder {
                 val sz = 1.85f + row * 2.25f
                 val c = stallColors[i]
                 addBoxLocal(MatId.TIMBER_BARN, sx, 0.42f, sz, 1.55f, 0.84f, 1.05f, uScale = 1f, vScale = 0.6f)
+                // Colorful merchandise crates on counter
+                addBoxLocal(MatId.CANVAS_COLOR, sx - 0.36f, 0.94f, sz + 0.05f, 0.56f, 0.22f, 0.58f, lr = lin(c[0] * 0.95f), lg = lin(c[1] * 0.95f), lb = lin(c[2] * 0.95f))
+                addBoxLocal(MatId.CANVAS_COLOR, sx + 0.36f, 0.94f, sz + 0.05f, 0.56f, 0.22f, 0.58f, lr = lin(0.95f), lg = lin(0.76f), lb = lin(0.24f))
                 addBoxLocal(MatId.TIMBER_DARK, sx - 0.70f, 0.85f, sz - 0.42f, 0.11f, 1.70f, 0.11f)
                 addBoxLocal(MatId.TIMBER_DARK, sx + 0.70f, 0.85f, sz - 0.42f, 0.11f, 1.70f, 0.11f)
                 addBoxLocal(MatId.TIMBER_DARK, sx - 0.70f, 0.85f, sz + 0.42f, 0.11f, 1.70f, 0.11f)
                 addBoxLocal(MatId.TIMBER_DARK, sx + 0.70f, 0.85f, sz + 0.42f, 0.11f, 1.70f, 0.11f)
-                addBoxLocal(MatId.CANVAS_COLOR, sx, 1.72f, sz, 1.82f, 0.24f, 1.38f, lr = lin(c[0]), lg = lin(c[1]), lb = lin(c[2]), botAO = 0.88f, topAO = 1.06f)
+                // 5-stripe crisp alternating colored & cream awning roof
+                for (st in 0 until 5) {
+                    val alt = (st % 2 == 1)
+                    val sr = if (alt) 0.98f else c[0]
+                    val sg = if (alt) 0.95f else c[1]
+                    val sb = if (alt) 0.88f else c[2]
+                    val stX = sx - 0.74f + st * 0.37f
+                    addBoxLocal(MatId.CANVAS_COLOR, stX, 1.72f, sz, 0.37f, 0.22f, 1.42f, lr = lin(sr), lg = lin(sg), lb = lin(sb), botAO = 0.88f, topAO = 1.06f)
+                }
             }
             addShadow(x, z - 1.6f * scale, 4.4f * scale, 1.48f)
         }
@@ -1978,6 +1995,25 @@ object WorldSettlementBuilder {
             widthStart = 2.4f, widthEnd = 2.3f,
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
         )
+        // Grand Glassworks Artisan Boulevard Connections:
+        // 1. Glassworks West Gate -> Pottery Workshop East Edge (Ceramic & Crystal Artisan Row)
+        b.addCurvedDirtRoad(
+            WorldGeography.GLASSWORKS_X - 21.0f * ls, WorldGeography.GLASSWORKS_Z,
+            186.0f, -97.0f,
+            176.0f, -99.0f,
+            WorldGeography.POTTERY_X + 20.6f * ls, WorldGeography.POTTERY_Z,
+            widthStart = 2.6f, widthEnd = 2.5f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // 2. Glassworks North Gate -> Silkworm Farm South Edge (NE Artisan Quarter Link)
+        b.addCurvedDirtRoad(
+            WorldGeography.GLASSWORKS_X, WorldGeography.GLASSWORKS_Z - 17.0f * ls,
+            208.0f, -118.0f,
+            208.0f, -126.0f,
+            WorldGeography.SILKWORM_FARM_X, WorldGeography.SILKWORM_FARM_Z + 17.0f * ls,
+            widthStart = 2.4f, widthEnd = 2.4f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
         // NE Silk & Textile Production Chain Boulevard:
         // 1. Silkworm Farm West Gate -> Weaving Mill East Gate (Raw Silk Supply Road)
         b.addCurvedDirtRoad(
@@ -2035,6 +2071,15 @@ object WorldSettlementBuilder {
             6.0f, -43.94f, 6.0f, -72.0f, 16.0f, -106.0f, 16.0f, -138.6f,
             widthStart = 2.5f, widthEnd = 2.7f * 1.08f * ls,
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = true, maxStepLen = 4.0f
+        )
+        // Grand Imperial Town Hall Ceremonial Boulevard: North Avenue -> Town Hall West-South Grand Plaza Entrance!
+        b.addCurvedDirtRoad(
+            8.5f, -79.5f,
+            15.0f, -81.2f,
+            22.5f, -83.4f,
+            WorldGeography.TOWN_HALL_X - 16.2f, -85.0f,
+            widthStart = 2.6f, widthEnd = 2.8f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
         )
         addAnnoSettlement(
             16f, -142f, scale = 1.08f, houseCount = 8, style = RegionStyle.EUROPEAN,
@@ -2138,6 +2183,34 @@ object WorldSettlementBuilder {
             widthStart = 2.2f, widthEnd = 2.3f,
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
         )
+        // Sunlit Vineyard & Winery Estate Road Network (SW Agricultural Terrace):
+        // 1. Vineyard North Gate -> West Suburb South Edge (Direct Wine Trade Link to West Highway & Village!)
+        b.addCurvedDirtRoad(
+            WorldGeography.VINEYARD_X, WorldGeography.VINEYARD_Z - 17.0f * ls,
+            -157.0f, 64.0f,
+            -154.0f, 48.0f,
+            -152.0f, 34.0f,
+            widthStart = 2.5f, widthEnd = 2.5f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // 2. Vineyard South Gate -> Winery North Gate (Direct Grape Harvest Cart Lane!)
+        b.addCurvedDirtRoad(
+            WorldGeography.VINEYARD_X, WorldGeography.VINEYARD_Z + 17.0f * ls,
+            -158.0f, 114.0f,
+            -158.0f, 122.0f,
+            WorldGeography.WINERY_X, WorldGeography.WINERY_Z - 17.0f * ls,
+            widthStart = 2.6f, widthEnd = 2.6f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // 3. Winery East Wine-Dispatch Gate -> Hero Flower Meadow & Fruit Orchard Promenade
+        b.addCurvedDirtRoad(
+            WorldGeography.WINERY_X + 20.5f * ls, WorldGeography.WINERY_Z,
+            -132.0f, 145.0f,
+            -126.0f, 146.0f,
+            WorldGeography.HERO_FLOWER_X - 20.0f, WorldGeography.HERO_FLOWER_Z,
+            widthStart = 2.5f, widthEnd = 2.3f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
         // Coastal Seashore Road connecting Salt Pan ("아노 염전") <-> Sugarcane Plantation ("아노 사탕수수 재배지")
         val spSite = WorldGeography.saltPanSite
         val scSite = WorldGeography.sugarcaneSite
@@ -2169,9 +2242,15 @@ object WorldSettlementBuilder {
         addHighway(-1120f, -260f, 0f, 1f, -662f, 560f, -1f, 0f, 9.4f, 9.2f, maxStep = 18f)
 
         addAnnoSettlement(780f, 340f, scale = 3.8f, houseCount = 12, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, skipWestSpoke = true, skipNorthSpoke = true, skipSouthSpoke = true)
-        // Grand Riverfront Harbor & Shipyard Trade Highways (East Regional Town -> Harbor & Shipyard Gates + Waterfront Link)
+        // Grand Riverfront Trading Post, Harbor & Shipyard Trade Highways (East Regional Town -> 3 Waterfront Gates + Continuous Waterfront Promenade!)
+        val tradingPostPose = WorldGeography.tradingPostSite
         val harborPose = WorldGeography.harborSite
         val shipyardPose = WorldGeography.shipyardSite
+        addHighway(
+            842f, 340f, 1f, -0.45f,
+            tradingPostPose.landGateX, tradingPostPose.landGateZ, -tradingPostPose.toWaterX, -tradingPostPose.toWaterZ,
+            6.6f, 4.4f, maxStep = 12f
+        )
         addHighway(
             842f, 340f, 1f, -0.20f,
             harborPose.landGateX, harborPose.landGateZ, -harborPose.toWaterX, -harborPose.toWaterZ,
@@ -2181,6 +2260,16 @@ object WorldSettlementBuilder {
             842f, 340f, 1f, 0.22f,
             shipyardPose.landGateX, shipyardPose.landGateZ, -shipyardPose.toWaterX, -shipyardPose.toWaterZ,
             6.8f, 4.4f, maxStep = 12f
+        )
+        b.addCurvedDirtRoad(
+            tradingPostPose.landGateX, tradingPostPose.landGateZ,
+            tradingPostPose.landGateX + tradingPostPose.alongX * 26f - tradingPostPose.toWaterX * 6f,
+            tradingPostPose.landGateZ + tradingPostPose.alongZ * 26f - tradingPostPose.toWaterZ * 6f,
+            harborPose.landGateX - harborPose.alongX * 26f - harborPose.toWaterX * 6f,
+            harborPose.landGateZ - harborPose.alongZ * 26f - harborPose.toWaterZ * 6f,
+            harborPose.landGateX, harborPose.landGateZ,
+            widthStart = 4.2f, widthEnd = 4.2f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 5.5f
         )
         b.addCurvedDirtRoad(
             harborPose.landGateX, harborPose.landGateZ,
@@ -2324,7 +2413,79 @@ object WorldSettlementBuilder {
         vd5?.let { addAnnoSettlement(it[0], it[1], scale = 4.7f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
 
         // =========================================================================
-        // 7. ISLANDS: PELAGIA CORAL HARBOR & IGNIS VOLCANIC FORTRESS
+        // 7. VALERIA (North Twin-Cape Horseshoe Crown — 5 European Anno Towns)
+        // =========================================================================
+        val va0 = findSafeDrySpot(0f, -15200f)
+        val va1 = findSafeDrySpot(-3600f, -13600f)
+        val va2 = findSafeDrySpot(-4200f, -10400f)
+        val va3 = findSafeDrySpot(3600f, -13600f)
+        val va4 = findSafeDrySpot(4000f, -10600f)
+        connectResolvedTowns(va0, va1, 14.0f, 13.0f)
+        connectResolvedTowns(va1, va2, 13.0f, 12.6f)
+        connectResolvedTowns(va0, va3, 14.0f, 13.0f)
+        connectResolvedTowns(va3, va4, 13.0f, 12.6f)
+        va0?.let { addAnnoSettlement(it[0], it[1], scale = 5.4f, houseCount = 14, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
+        va1?.let { addAnnoSettlement(it[0], it[1], scale = 4.9f, houseCount = 11, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = false) }
+        va2?.let { addAnnoSettlement(it[0], it[1], scale = 4.7f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
+        va3?.let { addAnnoSettlement(it[0], it[1], scale = 4.9f, houseCount = 11, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
+        va4?.let { addAnnoSettlement(it[0], it[1], scale = 4.7f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
+
+        // =========================================================================
+        // 8. SYLVANIA (South Tri-Peninsula Trident Star — 5 European Anno Towns)
+        // =========================================================================
+        val sy0 = findSafeDrySpot(0f, 12800f)
+        val sy1 = findSafeDrySpot(-3400f, 10600f)
+        val sy2 = findSafeDrySpot(3600f, 10500f)
+        val sy3 = findSafeDrySpot(150f, 15600f)
+        val sy4 = findSafeDrySpot(-4600f, 9200f)
+        connectResolvedTowns(sy0, sy1, 14.2f, 13.0f)
+        connectResolvedTowns(sy0, sy2, 14.2f, 13.0f)
+        connectResolvedTowns(sy0, sy3, 14.2f, 13.2f)
+        connectResolvedTowns(sy1, sy4, 13.0f, 12.6f)
+        sy0?.let { addAnnoSettlement(it[0], it[1], scale = 5.4f, houseCount = 14, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
+        sy1?.let { addAnnoSettlement(it[0], it[1], scale = 4.9f, houseCount = 11, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
+        sy2?.let { addAnnoSettlement(it[0], it[1], scale = 4.9f, houseCount = 11, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = false) }
+        sy3?.let { addAnnoSettlement(it[0], it[1], scale = 5.0f, houseCount = 12, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
+        sy4?.let { addAnnoSettlement(it[0], it[1], scale = 4.6f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
+
+        // =========================================================================
+        // 9. AVALON (West S-Curved Serpentine Ridge — 5 European Anno Towns)
+        // =========================================================================
+        val av0 = findSafeDrySpot(-21000f, 0f)
+        val av1 = findSafeDrySpot(-24100f, 2300f)
+        val av2 = findSafeDrySpot(-21200f, 3200f)
+        val av3 = findSafeDrySpot(-17900f, -2250f)
+        val av4 = findSafeDrySpot(-20600f, -3100f)
+        connectResolvedTowns(av0, av1, 14.0f, 13.0f)
+        connectResolvedTowns(av1, av2, 13.0f, 12.6f)
+        connectResolvedTowns(av0, av3, 14.0f, 13.0f)
+        connectResolvedTowns(av3, av4, 13.0f, 12.6f)
+        av0?.let { addAnnoSettlement(it[0], it[1], scale = 5.4f, houseCount = 14, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
+        av1?.let { addAnnoSettlement(it[0], it[1], scale = 5.0f, houseCount = 12, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
+        av2?.let { addAnnoSettlement(it[0], it[1], scale = 4.7f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
+        av3?.let { addAnnoSettlement(it[0], it[1], scale = 5.0f, houseCount = 12, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = false) }
+        av4?.let { addAnnoSettlement(it[0], it[1], scale = 4.7f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
+
+        // =========================================================================
+        // 10. ELDORIA (East Ring-Lagoon Archipelago Crown — 5 European Anno Towns)
+        // =========================================================================
+        val el0 = findSafeDrySpot(17600f, 0f)
+        val el1 = findSafeDrySpot(20800f, -3250f)
+        val el2 = findSafeDrySpot(24600f, -2650f)
+        val el3 = findSafeDrySpot(21200f, 3200f)
+        val el4 = findSafeDrySpot(24800f, 2700f)
+        connectResolvedTowns(el0, el1, 14.2f, 13.0f)
+        connectResolvedTowns(el1, el2, 13.0f, 12.6f)
+        connectResolvedTowns(el0, el3, 14.2f, 13.0f)
+        connectResolvedTowns(el3, el4, 13.0f, 12.6f)
+        el0?.let { addAnnoSettlement(it[0], it[1], scale = 5.4f, houseCount = 14, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
+        el1?.let { addAnnoSettlement(it[0], it[1], scale = 5.0f, houseCount = 11, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
+        el2?.let { addAnnoSettlement(it[0], it[1], scale = 4.7f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
+        el3?.let { addAnnoSettlement(it[0], it[1], scale = 5.0f, houseCount = 11, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = false) }
+        el4?.let { addAnnoSettlement(it[0], it[1], scale = 4.7f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
+
+        // =========================================================================
+        // 11. ISLANDS: PELAGIA CORAL HARBOR & IGNIS VOLCANIC FORTRESS
         // =========================================================================
         findSafeDrySpot(11600f, 1650f)?.let {
             addAnnoSettlement(it[0], it[1], scale = 4.4f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = false, hasTower = true)

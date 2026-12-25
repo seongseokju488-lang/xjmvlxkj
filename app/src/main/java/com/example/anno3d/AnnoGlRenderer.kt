@@ -314,11 +314,22 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private var caneWorkBodyVbo = 0; private var caneWorkBodyCount = 0
     private var caneWorkCoatVbo = 0; private var caneWorkCoatCount = 0
     private var caneWorkPropVbo = 0; private var caneWorkPropCount = 0
+    private var vineyardWorkBodyVbo = 0; private var vineyardWorkBodyCount = 0
+    private var vineyardWorkCoatVbo = 0; private var vineyardWorkCoatCount = 0
+    private var vineyardWorkPropVbo = 0; private var vineyardWorkPropCount = 0
+    private var wineryWorkBodyVbo = 0; private var wineryWorkBodyCount = 0
+    private var wineryWorkCoatVbo = 0; private var wineryWorkCoatCount = 0
+    private var wineryWorkPropVbo = 0; private var wineryWorkPropCount = 0
+    private var tradingPostWorkBodyVbo = 0; private var tradingPostWorkBodyCount = 0
+    private var tradingPostWorkCoatVbo = 0; private var tradingPostWorkCoatCount = 0
+    private var tradingPostWorkMetalVbo = 0; private var tradingPostWorkMetalCount = 0
     private var butterflyVbo = 0; private var butterflyCount = 0
     private var beeVbo = 0; private var beeCount = 0
     private var fishSleekVbo = 0; private var fishSleekCount = 0
     private var fishDeepVbo = 0; private var fishDeepCount = 0
     private var fishRayVbo = 0; private var fishRayCount = 0
+    private var fishWhaleVbo = 0; private var fishWhaleCount = 0
+    private var fishSharkVbo = 0; private var fishSharkCount = 0
     private var militaryUnitsUploaded = false
     private var archeryActors: List<ArcheryActor> = emptyList()
     private var spearmanActors: List<SpearmanActor> = emptyList()
@@ -341,8 +352,12 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private var garmentWorkerActors: List<GarmentWorkerActor> = emptyList()
     private var saltWorkerActors: List<SaltWorkerActor> = emptyList()
     private var caneWorkerActors: List<CaneWorkerActor> = emptyList()
+    private var vineyardWorkerActors: List<VineyardWorkerActor> = emptyList()
+    private var wineryWorkerActors: List<WineryWorkerActor> = emptyList()
+    private var tradingPostWorkerActors: List<TradingPostWorkerActor> = emptyList()
     private var pollinatorSwarms: List<PollinatorSwarm> = emptyList()
     private var fishSchools: List<FishSchool> = emptyList()
+    private var oceanMegafaunaSchools: List<FishSchool> = emptyList()
 
     // Dynamic living village actors & zero-allocation organic locomotion simulators
     private var sheepActors: List<SheepActor> = emptyList()
@@ -526,8 +541,8 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         val speed = baseDist * 0.00155f
         val c = cos(baseYaw)
         val s = sin(baseYaw)
-        desiredTargetX = (baseX - (dxPx * c + dyPx * s) * speed).coerceIn(-21800f, 21800f)
-        desiredTargetZ = (baseZ - (-dxPx * s + dyPx * c) * speed).coerceIn(-17600f, 17600f)
+        desiredTargetX = (baseX - (dxPx * c + dyPx * s) * speed).coerceIn(-28800f, 28800f)
+        desiredTargetZ = (baseZ - (-dxPx * s + dyPx * c) * speed).coerceIn(-22800f, 22800f)
     }
 
     private fun terrainSurfaceY(x: Float, z: Float): Float {
@@ -675,8 +690,8 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
 
     fun flyTo(x: Float, z: Float, dist: Float) {
         if (!x.isFinite() || !z.isFinite() || !dist.isFinite()) return
-        val nx = x.coerceIn(-21800f, 21800f)
-        val nz = z.coerceIn(-17600f, 17600f)
+        val nx = x.coerceIn(-28800f, 28800f)
+        val nz = z.coerceIn(-22800f, 22800f)
         desiredTargetX = nx
         desiredTargetZ = nz
         val candidate = dist.coerceIn(MIN_DISTANCE, MAX_DISTANCE)
@@ -849,6 +864,8 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         fishSleekVbo = 0; fishSleekCount = 0
         fishDeepVbo = 0; fishDeepCount = 0
         fishRayVbo = 0; fishRayCount = 0
+        fishWhaleVbo = 0; fishWhaleCount = 0
+        fishSharkVbo = 0; fishSharkCount = 0
         militaryUnitsUploaded = false
         surfaceGen++
         firstFramePresented = false
@@ -1540,10 +1557,11 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 GLES20.glUniform1f(uWindStrength, 0f)
                 renderBarracksInfantry(elapsed)
             }
-            // 2d. Real-time 60fps Archers (with flying arrows), Spearmen & Galloping Mounted Cavalry!
+            // 2d. Real-time 60fps Archers (with flying arrows), Spearmen, Galloping Cavalry, Fish & Ocean Whales/Sharks!
             if (expansionUploaded && militaryUnitsUploaded) {
                 GLES20.glUniform1f(uWindStrength, 0f)
                 renderSpecializedMilitaryUnits(elapsed)
+                renderOceanWhalesAndSharks(elapsed)
             }
             disableMainAttribs()
         }
@@ -2320,6 +2338,21 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         if (caneMesh.coatVerts.isNotEmpty()) { caneWorkCoatVbo = uploadFloatBuffer(caneMesh.coatVerts); caneWorkCoatCount = caneMesh.coatVerts.size / 11 }
         if (caneMesh.propVerts.isNotEmpty()) { caneWorkPropVbo = uploadFloatBuffer(caneMesh.propVerts); caneWorkPropCount = caneMesh.propVerts.size / 11 }
 
+        val vineyardMesh = WorldVineyardBuilder.buildVineyardWorkerUnitMesh()
+        if (vineyardMesh.bodyVerts.isNotEmpty()) { vineyardWorkBodyVbo = uploadFloatBuffer(vineyardMesh.bodyVerts); vineyardWorkBodyCount = vineyardMesh.bodyVerts.size / 11 }
+        if (vineyardMesh.coatVerts.isNotEmpty()) { vineyardWorkCoatVbo = uploadFloatBuffer(vineyardMesh.coatVerts); vineyardWorkCoatCount = vineyardMesh.coatVerts.size / 11 }
+        if (vineyardMesh.propVerts.isNotEmpty()) { vineyardWorkPropVbo = uploadFloatBuffer(vineyardMesh.propVerts); vineyardWorkPropCount = vineyardMesh.propVerts.size / 11 }
+
+        val wineryMesh = WorldWineryBuilder.buildWineryWorkerUnitMesh()
+        if (wineryMesh.bodyVerts.isNotEmpty()) { wineryWorkBodyVbo = uploadFloatBuffer(wineryMesh.bodyVerts); wineryWorkBodyCount = wineryMesh.bodyVerts.size / 11 }
+        if (wineryMesh.coatVerts.isNotEmpty()) { wineryWorkCoatVbo = uploadFloatBuffer(wineryMesh.coatVerts); wineryWorkCoatCount = wineryMesh.coatVerts.size / 11 }
+        if (wineryMesh.propVerts.isNotEmpty()) { wineryWorkPropVbo = uploadFloatBuffer(wineryMesh.propVerts); wineryWorkPropCount = wineryMesh.propVerts.size / 11 }
+
+        val tradingPostMesh = WorldTradingPostBuilder.buildTradingPostWorkerUnitMesh()
+        if (tradingPostMesh.bodyVerts.isNotEmpty()) { tradingPostWorkBodyVbo = uploadFloatBuffer(tradingPostMesh.bodyVerts); tradingPostWorkBodyCount = tradingPostMesh.bodyVerts.size / 11 }
+        if (tradingPostMesh.coatVerts.isNotEmpty()) { tradingPostWorkCoatVbo = uploadFloatBuffer(tradingPostMesh.coatVerts); tradingPostWorkCoatCount = tradingPostMesh.coatVerts.size / 11 }
+        if (tradingPostMesh.metalVerts.isNotEmpty()) { tradingPostWorkMetalVbo = uploadFloatBuffer(tradingPostMesh.metalVerts); tradingPostWorkMetalCount = tradingPostMesh.metalVerts.size / 11 }
+
         val bfVerts = WorldFlowerMeadowsBuilder.buildButterflyUnitMesh()
         if (bfVerts.isNotEmpty()) { butterflyVbo = uploadFloatBuffer(bfVerts); butterflyCount = bfVerts.size / 11 }
         val beeVerts = WorldFlowerMeadowsBuilder.buildBeeUnitMesh()
@@ -2329,6 +2362,8 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         if (fishMeshes.sleekVerts.isNotEmpty()) { fishSleekVbo = uploadFloatBuffer(fishMeshes.sleekVerts); fishSleekCount = fishMeshes.sleekVerts.size / 11 }
         if (fishMeshes.deepVerts.isNotEmpty()) { fishDeepVbo = uploadFloatBuffer(fishMeshes.deepVerts); fishDeepCount = fishMeshes.deepVerts.size / 11 }
         if (fishMeshes.rayVerts.isNotEmpty()) { fishRayVbo = uploadFloatBuffer(fishMeshes.rayVerts); fishRayCount = fishMeshes.rayVerts.size / 11 }
+        if (fishMeshes.whaleVerts.isNotEmpty()) { fishWhaleVbo = uploadFloatBuffer(fishMeshes.whaleVerts); fishWhaleCount = fishMeshes.whaleVerts.size / 11 }
+        if (fishMeshes.sharkVerts.isNotEmpty()) { fishSharkVbo = uploadFloatBuffer(fishMeshes.sharkVerts); fishSharkCount = fishMeshes.sharkVerts.size / 11 }
 
         archeryActors = WorldMilitaryUnitsBuilder.buildArcheryActors()
         spearmanActors = WorldMilitaryUnitsBuilder.buildSpearmanActors()
@@ -2351,31 +2386,38 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         garmentWorkerActors = WorldGarmentWorkshopBuilder.buildGarmentWorkerActors()
         saltWorkerActors = WorldCoastalEstatesBuilder.buildSaltWorkerActors()
         caneWorkerActors = WorldCoastalEstatesBuilder.buildSugarcaneWorkerActors()
+        vineyardWorkerActors = WorldVineyardBuilder.buildVineyardWorkerActors()
+        wineryWorkerActors = WorldWineryBuilder.buildWineryWorkerActors()
+        tradingPostWorkerActors = WorldTradingPostBuilder.buildTradingPostWorkerActors()
         pollinatorSwarms = WorldFlowerMeadowsBuilder.buildPollinatorSwarms()
         fishSchools = WorldAquaticLifeBuilder.buildFishSchools()
+        oceanMegafaunaSchools = WorldAquaticLifeBuilder.buildOceanMegafaunaSchools()
         militaryUnitsUploaded = true
     }
 
     private fun renderSpecializedMilitaryUnits(elapsed: Float) {
-        if (distance > 580f) return
+        if (distance > 740f) return
         val canvasMat = materials[MatId.CANVAS_COLOR] ?: return
-        renderArcheryBarracksUnits(elapsed, canvasMat)
-        renderSpearmanBarracksUnits(elapsed, canvasMat)
-        renderCavalryBarracksUnits(elapsed, canvasMat)
-        renderHorseStableHorses(elapsed, canvasMat)
-        renderSiegeWorkshopUnits(elapsed, canvasMat)
-        renderMarketplaceCrowd(elapsed, canvasMat)
-        renderSmelterFoundryCrew(elapsed, canvasMat)
-        renderOrchardPickers(elapsed, canvasMat)
-        renderSawmillCrewAndWheel(elapsed, canvasMat)
-        renderClinicStaff(elapsed, canvasMat)
-        renderWarehouseCrew(elapsed, canvasMat)
-        renderHarborCrew(elapsed, canvasMat)
-        renderShipyardCrew(elapsed, canvasMat)
-        renderPotteryCrew(elapsed, canvasMat)
-        renderMushroomFarmCrew(elapsed, canvasMat)
-        renderTextileChainCrews(elapsed, canvasMat)
-        renderBeesAndButterflies(elapsed, canvasMat)
+        if (distance <= 580f) {
+            renderArcheryBarracksUnits(elapsed, canvasMat)
+            renderSpearmanBarracksUnits(elapsed, canvasMat)
+            renderCavalryBarracksUnits(elapsed, canvasMat)
+            renderHorseStableHorses(elapsed, canvasMat)
+            renderSiegeWorkshopUnits(elapsed, canvasMat)
+            renderMarketplaceCrowd(elapsed, canvasMat)
+            renderSmelterFoundryCrew(elapsed, canvasMat)
+            renderOrchardPickers(elapsed, canvasMat)
+            renderSawmillCrewAndWheel(elapsed, canvasMat)
+            renderClinicStaff(elapsed, canvasMat)
+            renderWarehouseCrew(elapsed, canvasMat)
+            renderTradingPostCrew(elapsed, canvasMat)
+            renderHarborCrew(elapsed, canvasMat)
+            renderShipyardCrew(elapsed, canvasMat)
+            renderPotteryCrew(elapsed, canvasMat)
+            renderMushroomFarmCrew(elapsed, canvasMat)
+            renderTextileChainCrews(elapsed, canvasMat)
+            renderBeesAndButterflies(elapsed, canvasMat)
+        }
         renderUnderwaterFish(elapsed, canvasMat)
 
         GLES20.glUniform1f(uIsGround, 0f)
@@ -4363,6 +4405,177 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         }
     }
 
+    /** Renders 8 animated chief factor, customs clerks & trade porters along the Trading Post Kontor quay & piers. */
+    private fun renderTradingPostCrew(elapsed: Float, canvasMat: MaterialGl) {
+        val workers = tradingPostWorkerActors
+        if (workers.isEmpty() || tradingPostWorkBodyVbo == 0 || tradingPostWorkBodyCount == 0) return
+        val pose = WorldGeography.tradingPostSite
+        if (!worldExpansion.isSphereVisible(pose.centerX, pose.quayY + 6f, pose.centerZ, 54f)) return
+
+        val ls = WorldGeography.OUTER_LANDMARK_SCALE
+        val quayY = pose.quayY + 0.06f * ls
+        val pierY = pose.waterY + 1.38f + 0.04f * ls
+
+        val loopQuayNorth = arrayOf(
+            floatArrayOf(-8.5f, -14.5f),
+            floatArrayOf(-3.2f, -14.5f),
+            floatArrayOf(-3.2f, -3.5f),
+            floatArrayOf(-8.5f, -3.5f)
+        )
+        val loopQuaySouth = arrayOf(
+            floatArrayOf(-8.5f, 3.5f),
+            floatArrayOf(-3.2f, 3.5f),
+            floatArrayOf(-3.2f, 14.5f),
+            floatArrayOf(-8.5f, 14.5f)
+        )
+        val loopPierNorth = arrayOf(
+            floatArrayOf(3.5f, -13.2f),
+            floatArrayOf(26.5f, -13.2f),
+            floatArrayOf(26.5f, -10.8f),
+            floatArrayOf(3.5f, -10.8f)
+        )
+        val loopPierSouth = arrayOf(
+            floatArrayOf(3.5f, 10.8f),
+            floatArrayOf(26.5f, 10.8f),
+            floatArrayOf(26.5f, 13.2f),
+            floatArrayOf(3.5f, 13.2f)
+        )
+
+        val n = workers.size
+        val pxArr = FloatArray(n); val pyArr = FloatArray(n); val pzArr = FloatArray(n)
+        val cArr = FloatArray(n); val sArr = FloatArray(n)
+        val aX = FloatArray(n); val aY = FloatArray(n); val aZ = FloatArray(n); val aW = FloatArray(n)
+        val lX = FloatArray(n); val lY = FloatArray(n); val lZ = FloatArray(n); val lW = FloatArray(n)
+
+        for (i in 0 until n) {
+            val w = workers[i]
+            lX[i] = sin(elapsed * 1.85f + w.phaseOffset * 1.45f)
+            when (w.role) {
+                TradingPostWorkerRole.CHIEF_FACTOR -> {
+                    pxArr[i] = WorldTradingPostBuilder.localToWorldX(pose, w.localX, w.localZ)
+                    pyArr[i] = if (w.onPier) pierY else quayY
+                    pzArr[i] = WorldTradingPostBuilder.localToWorldZ(pose, w.localX, w.localZ)
+                    val wyaw = WorldTradingPostBuilder.localYawToWorldYaw(pose, w.faceLocalYaw)
+                    cArr[i] = cos(wyaw) * ls; sArr[i] = sin(wyaw) * ls
+                    val inspect = sin(elapsed * 1.7f + w.phaseOffset)
+                    aX[i] = inspect * 0.36f
+                    aY[i] = 0.28f + inspect * 0.08f
+                    aZ[i] = 0.06f + inspect * 0.05f
+                    aW[i] = 25.6f
+                    lY[i] = sin(elapsed * 0.72f + w.phaseOffset) * 0.34f
+                    lZ[i] = 0.14f - inspect * 0.05f
+                    lW[i] = 0.014f
+                }
+                TradingPostWorkerRole.CUSTOMS_CLERK -> {
+                    pxArr[i] = WorldTradingPostBuilder.localToWorldX(pose, w.localX, w.localZ)
+                    pyArr[i] = if (w.onPier) pierY else quayY
+                    pzArr[i] = WorldTradingPostBuilder.localToWorldZ(pose, w.localX, w.localZ)
+                    val wyaw = WorldTradingPostBuilder.localYawToWorldYaw(pose, w.faceLocalYaw)
+                    cArr[i] = cos(wyaw) * ls; sArr[i] = sin(wyaw) * ls
+                    val tally = sin(elapsed * 2.5f + w.phaseOffset)
+                    aX[i] = tally * 0.62f
+                    aY[i] = 0.38f + tally * 0.12f
+                    aZ[i] = 0.10f + tally * 0.08f
+                    aW[i] = 25.6f
+                    lY[i] = sin(elapsed * 0.92f + w.phaseOffset) * 0.22f
+                    lZ[i] = 0.18f - tally * 0.05f
+                    lW[i] = 0.020f + (tally * 0.5f + 0.5f) * 0.022f
+                }
+                TradingPostWorkerRole.TRADE_PORTER -> {
+                    val loop = when (w.loopIndex) {
+                        0 -> loopQuayNorth
+                        1 -> loopQuaySouth
+                        2 -> loopPierNorth
+                        else -> loopPierSouth
+                    }
+                    val segCount = loop.size
+                    val segDur = 6.6f
+                    val totalT = ((elapsed + w.phaseOffset * segDur * 1.2f) % (segCount * segDur))
+                    val segIdx = (totalT / segDur).toInt().coerceIn(0, segCount - 1)
+                    val segU = (totalT - segIdx * segDur) / segDur
+                    val moveU = (segU / 0.82f).coerceIn(0f, 1f)
+                    val easedU = moveU * moveU * (3f - 2f * moveU)
+                    val p0 = loop[segIdx]
+                    val p1 = loop[(segIdx + 1) % segCount]
+                    val lx = p0[0] + (p1[0] - p0[0]) * easedU
+                    val lz = p0[1] + (p1[1] - p0[1]) * easedU
+                    pxArr[i] = WorldTradingPostBuilder.localToWorldX(pose, lx, lz)
+                    pyArr[i] = if (w.loopIndex >= 2 || w.onPier) pierY else quayY
+                    pzArr[i] = WorldTradingPostBuilder.localToWorldZ(pose, lx, lz)
+                    val localYaw = kotlin.math.atan2((p1[0] - p0[0]).toDouble(), (p1[1] - p0[1]).toDouble()).toFloat()
+                    val wyaw = WorldTradingPostBuilder.localYawToWorldYaw(pose, localYaw)
+                    cArr[i] = cos(wyaw) * ls; sArr[i] = sin(wyaw) * ls
+                    val walking = if (segU < 0.80f) {
+                        smoothstepF(0.0f, 0.08f, segU) * (1f - smoothstepF(0.72f, 0.80f, segU))
+                    } else 0f
+                    aX[i] = elapsed * 5.1f + w.phaseOffset * 2.1f
+                    aY[i] = walking
+                    aZ[i] = (1f - walking) * 0.22f * (0.5f + 0.5f * sin(elapsed * 2.0f + w.phaseOffset))
+                    aW[i] = 26.0f
+                    lY[i] = sin(elapsed * 0.95f + w.phaseOffset) * 0.20f
+                    lZ[i] = 0.05f
+                    lW[i] = 0f
+                }
+            }
+        }
+
+        if (villagerShadowVbo != 0 && distance < 260f) {
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            GLES20.glDepthMask(false)
+            GLES20.glUniform1f(uIsGround, -6f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+            GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+            bindMainVboPointers(villagerShadowVbo)
+            for (i in 0 until n) {
+                GLES20.glUniform3f(uActorPos, pxArr[i] + 0.07f, pyArr[i] + 0.015f, pzArr[i] + 0.05f)
+                GLES20.glUniform2f(uActorRot, 1.30f * ls, 0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
+            }
+            GLES20.glDepthMask(true)
+            GLES20.glDisable(GLES20.GL_BLEND)
+        }
+
+        bindMaterial(canvasMat)
+        GLES20.glUniform1f(uIsGround, 0f)
+        GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+        bindMainVboPointers(tradingPostWorkBodyVbo)
+        for (i in 0 until n) {
+            GLES20.glUniform3f(uActorPos, pxArr[i], pyArr[i], pzArr[i])
+            GLES20.glUniform2f(uActorRot, cArr[i], sArr[i])
+            GLES20.glUniform4f(uActorAnim, aX[i], aY[i], aZ[i], aW[i])
+            GLES20.glUniform4f(uActorLook, lX[i], lY[i], lZ[i], lW[i])
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, tradingPostWorkBodyCount)
+        }
+
+        if (tradingPostWorkCoatVbo != 0 && tradingPostWorkCoatCount > 0) {
+            bindMainVboPointers(tradingPostWorkCoatVbo)
+            for (i in 0 until n) {
+                val w = workers[i]
+                GLES20.glUniform3f(uActorTint, w.shirtR, w.shirtG, w.shirtB)
+                GLES20.glUniform3f(uActorPos, pxArr[i], pyArr[i], pzArr[i])
+                GLES20.glUniform2f(uActorRot, cArr[i], sArr[i])
+                GLES20.glUniform4f(uActorAnim, aX[i], aY[i], aZ[i], aW[i])
+                GLES20.glUniform4f(uActorLook, lX[i], lY[i], lZ[i], lW[i])
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, tradingPostWorkCoatCount)
+            }
+        }
+
+        if (tradingPostWorkMetalVbo != 0 && tradingPostWorkMetalCount > 0) {
+            GLES20.glUniform1f(uIsGround, -9f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            bindMainVboPointers(tradingPostWorkMetalVbo)
+            for (i in 0 until n) {
+                GLES20.glUniform3f(uActorPos, pxArr[i], pyArr[i], pzArr[i])
+                GLES20.glUniform2f(uActorRot, cArr[i], sArr[i])
+                GLES20.glUniform4f(uActorAnim, aX[i], aY[i], aZ[i], aW[i])
+                GLES20.glUniform4f(uActorLook, lX[i], lY[i], lZ[i], lW[i])
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, tradingPostWorkMetalCount)
+            }
+        }
+    }
+
     /** Renders 8 animated harbor master, dock loaders & cargo porters along the stone quay & timber piers. */
     private fun renderHarborCrew(elapsed: Float, canvasMat: MaterialGl) {
         val workers = harborWorkerActors
@@ -5198,25 +5411,56 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             arrayOf(floatArrayOf(-4.2f, 1.2f), floatArrayOf(6.2f, 1.2f), floatArrayOf(6.2f, -3.4f), floatArrayOf(-4.2f, -3.4f)),
             arrayOf(floatArrayOf(-6.8f, -1.0f), floatArrayOf(14.5f, -1.0f), floatArrayOf(14.5f, -5.0f), floatArrayOf(-6.8f, -5.0f))
         )
+
+        // 6. Sunlit Vineyard Estate Crew ("아노 포도 재배지" — 8 Vine Tenders, Grape Harvesters & Porters)
+        val vw = vineyardWorkerActors
+        drawCrewBatch(
+            WorldGeography.VINEYARD_X, WorldGeography.VINEYARD_Z,
+            vineyardWorkBodyVbo, vineyardWorkBodyCount, vineyardWorkCoatVbo, vineyardWorkCoatCount, vineyardWorkPropVbo, vineyardWorkPropCount,
+            vw.size, { vw[it].role == VineyardWorkerRole.GRAPE_PORTER },
+            { vw[it].homeLx }, { vw[it].homeLz }, { vw[it].faceYaw },
+            { vw[it].shirtR }, { vw[it].shirtG }, { vw[it].shirtB }, { vw[it].phaseOffset }, { vw[it].loopIndex },
+            arrayOf(floatArrayOf(-5.2f, 2.5f), floatArrayOf(2.4f, 2.5f), floatArrayOf(2.4f, 13.5f), floatArrayOf(-5.2f, 13.5f)),
+            arrayOf(floatArrayOf(2.2f, -11.8f), floatArrayOf(2.2f, 12.6f), floatArrayOf(-3.4f, 12.6f), floatArrayOf(-3.4f, -11.8f))
+        )
+
+        // 7. Grand Estate Winery Crew ("아노 양조장" — 8 Press Operators, Master Vintners & Barrel Porters)
+        val wnw = wineryWorkerActors
+        drawCrewBatch(
+            WorldGeography.WINERY_X, WorldGeography.WINERY_Z,
+            wineryWorkBodyVbo, wineryWorkBodyCount, wineryWorkCoatVbo, wineryWorkCoatCount, wineryWorkPropVbo, wineryWorkPropCount,
+            wnw.size, { wnw[it].role == WineryWorkerRole.BARREL_PORTER },
+            { wnw[it].homeLx }, { wnw[it].homeLz }, { wnw[it].faceYaw },
+            { wnw[it].shirtR }, { wnw[it].shirtG }, { wnw[it].shirtB }, { wnw[it].phaseOffset }, { wnw[it].loopIndex },
+            arrayOf(floatArrayOf(-5.0f, -2.5f), floatArrayOf(5.0f, -2.5f), floatArrayOf(5.0f, 6.2f), floatArrayOf(-5.0f, 6.2f)),
+            arrayOf(floatArrayOf(-8.2f, 0.2f), floatArrayOf(7.2f, 0.2f), floatArrayOf(7.2f, 5.2f), floatArrayOf(-8.2f, 5.2f))
+        )
     }
 
     /**
-     * Renders real-time 60fps animated 3D Butterflies (mode 27.0) and Honeybees (mode 28.0)
-     * fluttering and buzzing over ALL 20 multi-continent Flower Meadows + the Wildflower Meadow!
-     * Uses per-meadow sphere frustum + distance culling for silky-smooth performance everywhere.
+     * Renders real-time 60fps animated 3D Butterflies (mode 27.0) and ultra-detailed Honeybees (mode 28.0)
+     * foraging flower-to-flower across ALL 74 multi-continent Flower Meadows + Wildflower Meadow & Orchard!
+     * Uses fast O(1) per-swarm distance + sphere frustum culling for locked 60fps everywhere.
      */
     private fun renderBeesAndButterflies(elapsed: Float, canvasMat: MaterialGl) {
-        if (distance > 380f) return
+        if (distance > 460f) return
         val swarms = pollinatorSwarms
         if (swarms.isEmpty()) return
         if (butterflyVbo == 0 && beeVbo == 0) return
 
         bindMaterial(canvasMat)
         GLES20.glUniform1f(uIsGround, 0f)
+        val focusX = targetX
+        val focusZ = targetZ
 
         for (sw in swarms) {
+            val maxDist = 280f + sw.radius
+            val sdx = sw.cx - focusX
+            val sdz = sw.cz - focusZ
+            if (sdx * sdx + sdz * sdz > maxDist * maxDist) continue
+
             val baseY = WorldGeography.renderedTerrainY(sw.cx, sw.cz)
-            if (!worldExpansion.isSphereVisible(sw.cx, baseY + 2.5f, sw.cz, sw.radius + 10f)) continue
+            if (!worldExpansion.isSphereVisible(sw.cx, baseY + 2.5f, sw.cz, sw.radius + 12f)) continue
 
             // Pass 1: Fluttering Multi-Color 3D Butterflies (GPU Wing Flap mode 27.0)
             if (butterflyVbo != 0 && butterflyCount > 0 && sw.butterflies.isNotEmpty()) {
@@ -5234,7 +5478,6 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                     val alt = b.baseAlt * (0.45f + 0.55f * sipCycle) + sin(elapsed * 3.8f + b.phase) * 0.22f
                     val py = WorldGeography.renderedTerrainY(px, pz) + alt
 
-                    // Expressive rhythmic wing beats (slower when gliding/sipping, lively during lift-off)
                     val flapHz = 6.2f + (b.phase % 2.4f)
                     val flapAmp = 0.72f + 0.28f * sipCycle
                     val flapAng = sin(elapsed * flapHz * 6.283185f + b.phase * 3.0f) * flapAmp + 0.14f
@@ -5250,26 +5493,41 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 }
             }
 
-            // Pass 2: Buzzing Golden-and-Black Striped 3D Honeybees (GPU Rapid Wing Buzz mode 28.0)
+            // Pass 2: Foraging Golden-and-Black Striped 3D Honeybees (GPU Rapid Wing Buzz mode 28.0)
             if (beeVbo != 0 && beeCount > 0 && sw.bees.isNotEmpty()) {
                 bindMainVboPointers(beeVbo)
                 GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
                 for (bee in sw.bees) {
-                    // Zippy darting between flowers + gentle hover-bask over blooms!
-                    val rawT = elapsed * bee.orbitFreq + bee.phase
-                    val steppedT = rawT - sin(rawT * 2.0f) * 0.36f
-                    val px = sw.cx + bee.localCx + cos(steppedT) * bee.orbitRx
-                    val pz = sw.cz + bee.localCz + sin(steppedT * 1.6f + 0.5f) * bee.orbitRz
-                    val vx = -sin(steppedT) * bee.orbitRx
-                    val vz = cos(steppedT * 1.6f + 0.5f) * bee.orbitRz * 1.6f
+                    // Flower-to-flower foraging cycle: dwell & buzz tightly around flower A -> zip swiftly -> dwell over flower B!
+                    val hopPhase = elapsed * bee.hoverFreq + bee.phase
+                    val sinH = sin(hopPhase)
+                    // Flat-topped dwell wave (lingers near 0 and 1 at flowers, zips briskly between them!)
+                    val hopFrac = 0.5f + 0.5f * ((sinH * 1.38f).coerceIn(-1f, 1f))
+                    val dHopDt = if (kotlin.math.abs(sinH * 1.38f) < 1f) 0.5f * 1.38f * cos(hopPhase) * bee.hoverFreq else 0f
+                    val transitFactor = (kotlin.math.abs(dHopDt) * 1.6f).coerceIn(0f, 1f)
+
+                    // Tight lively figure-8 buzzing orbit around whichever blossom the bee is currently visiting!
+                    val orbT = elapsed * bee.orbitFreq + bee.phase * 1.7f
+                    val orbScale = 0.42f + 0.58f * (1f - transitFactor * 0.55f)
+                    val orbX = cos(orbT) * bee.orbitRx * orbScale
+                    val orbZ = sin(orbT * 2.0f + 0.4f) * bee.orbitRz * 0.65f * orbScale
+                    val dOrbX = -sin(orbT) * bee.orbitRx * orbScale * bee.orbitFreq
+                    val dOrbZ = cos(orbT * 2.0f + 0.4f) * bee.orbitRz * 0.65f * orbScale * (bee.orbitFreq * 2.0f)
+
+                    val px = sw.cx + bee.localCx + bee.forageTargetDx * hopFrac + orbX
+                    val pz = sw.cz + bee.localCz + bee.forageTargetDz * hopFrac + orbZ
+                    val vx = bee.forageTargetDx * dHopDt + dOrbX
+                    val vz = bee.forageTargetDz * dHopDt + dOrbZ
                     val yaw = kotlin.math.atan2(vx.toDouble(), vz.toDouble()).toFloat()
 
-                    val hoverBob = sin(elapsed * 9.5f + bee.phase * 4.0f) * 0.08f + sin(rawT * 1.3f) * 0.34f
-                    val py = WorldGeography.renderedTerrainY(px, pz) + bee.baseAlt + hoverBob
+                    // Dip down right above the flower petals when hovering, lift slightly while darting to the next bloom!
+                    val hoverDip = (1f - transitFactor) * (-0.32f) + transitFactor * 0.46f
+                    val hoverBob = sin(elapsed * 11.5f + bee.phase * 4.0f) * 0.06f + sin(orbT * 1.4f) * 0.14f
+                    val py = WorldGeography.renderedTerrainY(px, pz) + kotlin.math.max(0.45f, bee.baseAlt + hoverDip + hoverBob)
 
-                    // Rapid high-frequency honeybee wing buzz!
-                    val buzzAng = sin(elapsed * 195f + bee.phase * 11f) * 0.62f + 0.24f
-                    val pitchAng = 0.14f + sin(rawT * 2.0f) * 0.12f
+                    // Ultra-fast high-frequency honeybee wing buzz!
+                    val buzzAng = sin(elapsed * 215f + bee.phase * 13f) * 0.64f + 0.22f
+                    val pitchAng = 0.08f + transitFactor * 0.26f + sin(orbT * 2.0f) * 0.06f
 
                     GLES20.glUniform3f(uActorPos, px, py, pz)
                     GLES20.glUniform2f(uActorRot, cos(yaw), sin(yaw))
@@ -5287,7 +5545,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
      * Uses per-school sphere frustum culling + 3 distinct 3D fish meshes & GPU swimming kinematics (modes 29 & 30).
      */
     private fun renderUnderwaterFish(elapsed: Float, canvasMat: MaterialGl) {
-        if (distance > 540f) return
+        if (distance > 740f) return
         val schools = fishSchools
         if (schools.isEmpty()) return
         if (fishSleekVbo == 0 && fishDeepVbo == 0 && fishRayVbo == 0) return
@@ -5295,9 +5553,15 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         bindMaterial(canvasMat)
         GLES20.glUniform1f(uIsGround, 0f)
         var boundShape: FishBodyShape? = null
+        val focusX = targetX
+        val focusZ = targetZ
 
         for (sc in schools) {
-            if (!worldExpansion.isSphereVisible(sc.cx, sc.waterY, sc.cz, sc.radius + 18f)) continue
+            val maxDist = (if (sc.isOcean) 720f else 560f) + sc.radius
+            val dx = sc.cx - focusX
+            val dz = sc.cz - focusZ
+            if (dx * dx + dz * dz > maxDist * maxDist) continue
+            if (!worldExpansion.isSphereVisible(sc.cx, sc.waterY, sc.cz, sc.radius + 20f)) continue
 
             for (f in sc.fish) {
                 val shape = f.species.shape
@@ -5307,6 +5571,8 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                     FishBodyShape.SLEEK_SWIMMER -> { vbo = fishSleekVbo; count = fishSleekCount }
                     FishBodyShape.DEEP_BODIED -> { vbo = fishDeepVbo; count = fishDeepCount }
                     FishBodyShape.MANTA_RAY -> { vbo = fishRayVbo; count = fishRayCount }
+                    FishBodyShape.WHALE -> { vbo = fishWhaleVbo; count = fishWhaleCount }
+                    FishBodyShape.SHARK -> { vbo = fishSharkVbo; count = fishSharkCount }
                 }
                 if (vbo == 0 || count <= 0) continue
                 if (boundShape != shape) {
@@ -5345,11 +5611,13 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                     }
                 }
 
-                // Keep submerged fish comfortably above riverbed/seabed so they never clip ground
-                val bedY = WorldGeography.renderedTerrainY(px, pz)
-                val minFloorY = bedY + 0.28f * f.scale
-                if (swimY < minFloorY && swimY < sc.waterY) {
-                    swimY = minOf(minFloorY, sc.waterY - 0.12f)
+                // Keep freshwater fish above riverbed without wasting per-frame terrain queries on deep ocean schools
+                if (!sc.isOcean && swimY < sc.waterY - 0.45f) {
+                    val bedY = WorldGeography.renderedTerrainY(px, pz)
+                    val minFloorY = bedY + 0.28f * f.scale
+                    if (swimY < minFloorY) {
+                        swimY = minOf(minFloorY, sc.waterY - 0.12f)
+                    }
                 }
 
                 val bankAng = -dir * 0.16f * (0.65f + 0.35f * sin(t * 2.0f))
@@ -5375,6 +5643,125 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, count)
             }
         }
+    }
+
+    /**
+     * Renders real-time 60fps Ocean Whales (혹등고래·대왕고래·범고래) with authentic vertical horizontal-fluke
+     * swimming (GPU mode 31.0) & dramatic surface breaching arcs, plus patrolling Ocean Sharks
+     * (백상아리·산호 상어) whose tall triangular dorsal fins slice cleanly above the waves!
+     * Rendered BEFORE worldExpansion.drawOcean(...) up to ocean-cruise altitude (distance <= 1550f).
+     */
+    private fun renderOceanWhalesAndSharks(elapsed: Float) {
+        if (distance > 1550f) return
+        val pods = oceanMegafaunaSchools
+        if (pods.isEmpty()) return
+        if (fishWhaleVbo == 0 && fishSharkVbo == 0) return
+        val canvasMat = materials[MatId.CANVAS_COLOR] ?: return
+
+        bindMaterial(canvasMat)
+        GLES20.glUniform1f(uIsGround, 0f)
+        var boundShape: FishBodyShape? = null
+
+        for (sc in pods) {
+            if (!worldExpansion.isSphereVisible(sc.cx, sc.waterY, sc.cz, sc.radius + 42f)) continue
+
+            for (f in sc.fish) {
+                val shape = f.species.shape
+                val vbo: Int
+                val count: Int
+                when (shape) {
+                    FishBodyShape.WHALE -> { vbo = fishWhaleVbo; count = fishWhaleCount }
+                    FishBodyShape.SHARK -> { vbo = fishSharkVbo; count = fishSharkCount }
+                    else -> continue
+                }
+                if (vbo == 0 || count <= 0) continue
+                if (boundShape != shape) {
+                    bindMainVboPointers(vbo)
+                    boundShape = shape
+                }
+
+                // Sweeping elliptical open-ocean migration & patrol track with smooth heading tangent
+                val dir = f.clockwise
+                val t = elapsed * f.orbitFreq * dir + f.phase
+                val cosT = cos(t)
+                val sinT = sin(t)
+                val meander = sin(t * 2.0f + f.phase * 0.7f) * 0.16f
+                val dMeander = cos(t * 2.0f + f.phase * 0.7f) * 0.32f
+                val px = sc.cx + f.localCx + cosT * f.orbitRx + meander * f.orbitRx * 0.28f
+                val pz = sc.cz + f.localCz + sinT * f.orbitRz
+                val vx = (-sinT + dMeander * 0.28f) * f.orbitRx * f.orbitFreq * dir
+                val vz = cosT * f.orbitRz * f.orbitFreq * dir
+                val yaw = kotlin.math.atan2(vx.toDouble(), vz.toDouble()).toFloat()
+
+                var swimY: Float
+                var pitchAng: Float
+                var bankAng = -dir * 0.14f * (0.65f + 0.35f * sin(t * 2.0f))
+                var speedBoost = 1.0f
+
+                if (shape == FishBodyShape.WHALE) {
+                    // Majestic slow vertical surfacing rhythm so whales periodically break the sunlit waves
+                    val surfWave = sin(elapsed * 0.42f + f.phase * 2.3f)
+                    val surfDeriv = cos(elapsed * 0.42f + f.phase * 2.3f)
+                    swimY = sc.waterY - f.depthBelowWater + surfWave * 0.92f
+                    pitchAng = -surfDeriv * 0.09f
+
+                    // Dramatic full-body breaching arcs for Humpback & Orca whales!
+                    if (f.leapPeriod > 0.1f) {
+                        val cyclePos = (elapsed + f.phase * 7.3f) % f.leapPeriod
+                        val leapDur = if (f.species == FishSpecies.HUMPBACK_WHALE) 2.85f else 2.25f
+                        if (cyclePos < leapDur) {
+                            val u = cyclePos / leapDur // 0..1 parabolic breach arc
+                            val arc = 4f * u * (1f - u)
+                            val peakH = if (f.species == FishSpecies.HUMPBACK_WHALE) 9.4f else 6.8f
+                            swimY = sc.waterY - 2.3f + arc * (peakH + 2.3f)
+                            pitchAng = -(1f - 2f * u) * 0.72f
+                            bankAng += sin(u * PI.toFloat()) * 0.58f * dir
+                            speedBoost = 1.65f
+                        }
+                    }
+                } else {
+                    // Predatory sharks cruise right beneath the ocean surface so their tall dorsal fin slices above waves!
+                    val patrolWave = sin(elapsed * 0.82f + f.phase * 2.1f)
+                    swimY = sc.waterY - f.depthBelowWater + patrolWave * 0.22f
+                    pitchAng = -cos(elapsed * 0.82f + f.phase * 2.1f) * 0.05f
+                }
+
+                // Keep submerged megafauna comfortably clear of the seabed so they never clip ocean terrain
+                val bedY = WorldGeography.renderedTerrainY(px, pz)
+                val minFloorY = bedY + (if (shape == FishBodyShape.WHALE) 0.44f else 0.48f) * f.scale
+                if (swimY < minFloorY && swimY < sc.waterY) {
+                    swimY = minOf(minFloorY, sc.waterY - 0.18f)
+                }
+
+                val animMode: Float
+                val animPhase: Float
+                val animAmp: Float
+                if (shape == FishBodyShape.WHALE) {
+                    animMode = 31.0f
+                    animPhase = elapsed * (2.2f + f.species.swimSpeed * 5.0f) * speedBoost + f.phase * 4.0f
+                    animAmp = 0.24f + 0.08f * speedBoost
+                } else {
+                    animMode = 29.0f
+                    val tailHz = 3.4f + f.species.swimSpeed * 3.8f
+                    animPhase = elapsed * tailHz + f.phase * 4.8f
+                    animAmp = 0.17f
+                }
+
+                GLES20.glUniform3f(uActorTint, f.tintR, f.tintG, f.tintB)
+                GLES20.glUniform3f(uActorPos, px, swimY, pz)
+                GLES20.glUniform2f(uActorRot, cos(yaw), sin(yaw))
+                GLES20.glUniform4f(uActorAnim, animPhase, animAmp, f.scale, animMode)
+                GLES20.glUniform4f(uActorLook, pitchAng, bankAng, 0f, 0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, count)
+            }
+        }
+
+        // Reset actor shader uniforms cleanly after megafauna pass
+        GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+        GLES20.glUniform3f(uActorPos, 0f, 0f, 0f)
+        GLES20.glUniform2f(uActorRot, 1f, 0f)
+        GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+        GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
     }
 
     private fun smoothstepF(edge0: Float, edge1: Float, x: Float): Float {
@@ -5953,7 +6340,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
 
     companion object {
         private const val MIN_DISTANCE = 20f
-        private const val MAX_DISTANCE = 42000f
+        private const val MAX_DISTANCE = 54000f
         private const val FOV_DEG = 36f
         private val TAN_HALF_FOV = tan((FOV_DEG * 0.5 * PI / 180.0)).toFloat()
 
@@ -7596,7 +7983,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                         lp = rotX(lp, pitchAng); ln = rotX(ln, pitchAng);
                         lp = rotZ(lp, bankAng);  ln = rotZ(ln, bankAng);
                         lp *= sc;
-                    } else {
+                    } else if (uActorAnim.w < 30.5) {
                         // Sculpted 3D Saltwater Ocean Manta Ray (30.0): graceful sweeping pectoral wing-glide!
                         float wingPhase = uActorAnim.x;
                         float wingAmp = uActorAnim.y;
@@ -7608,6 +7995,24 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                         if (aPos.z < -0.40) {
                             float tt = clamp((-0.40 - aPos.z) / 0.85, 0.0, 1.0);
                             lp.x += sin(wingPhase * 0.9 - tt * 3.0) * 0.11 * tt;
+                        }
+                        lp = rotX(lp, pitchAng); ln = rotX(ln, pitchAng);
+                        lp = rotZ(lp, bankAng);  ln = rotZ(ln, bankAng);
+                        lp *= sc;
+                    } else {
+                        // Sculpted 3D Ocean Whales (31.0): authentic vertical up-and-down horizontal fluke propulsion!
+                        float flukePhase = uActorAnim.x;
+                        float flukeAmp = uActorAnim.y;
+                        float sc = uActorAnim.z;
+                        float pitchAng = uActorLook.x;
+                        float bankAng = uActorLook.y;
+                        float tailT = clamp((0.20 - aPos.z) / 1.52, 0.0, 1.0);
+                        float tailCurve = tailT * tailT;
+                        lp.y += sin(flukePhase - aPos.z * 2.5) * flukeAmp * tailCurve;
+                        float dFlukeDz = -cos(flukePhase - aPos.z * 2.5) * 2.5 * flukeAmp * tailCurve;
+                        ln = normalize(vec3(ln.x, ln.y - ln.z * dFlukeDz * 0.28, ln.z + ln.y * dFlukeDz * 0.28));
+                        if (abs(aPos.x) > 0.24 && aPos.z > -0.35) {
+                            lp.y += sin(flukePhase - 0.8) * 0.065 * smoothstep(0.24, 0.72, abs(aPos.x));
                         }
                         lp = rotX(lp, pitchAng); ln = rotX(ln, pitchAng);
                         lp = rotZ(lp, bankAng);  ln = rotZ(ln, bankAng);

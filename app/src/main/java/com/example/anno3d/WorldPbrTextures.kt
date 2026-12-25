@@ -47,6 +47,18 @@ data class WorldPbrBitmaps(
     val pigSkinBr: Bitmap,
     val cowHideDiff: Bitmap,
     val cowHideBr: Bitmap,
+    val marketCobbleDiff: Bitmap,
+    val marketCobbleBr: Bitmap,
+    val marketBrickDiff: Bitmap,
+    val marketBrickBr: Bitmap,
+    val marketAwningDiff: Bitmap,
+    val marketAwningBr: Bitmap,
+    val smelterBrickDiff: Bitmap,
+    val smelterBrickBr: Bitmap,
+    val smelterIronDiff: Bitmap,
+    val smelterIronBr: Bitmap,
+    val smelterMoltenDiff: Bitmap,
+    val smelterMoltenBr: Bitmap,
     val waterNormal: Bitmap,
     val waterOptics: Bitmap
 )
@@ -70,7 +82,13 @@ data class WorldPbrGl(
     val pigMudGroundMat: MaterialGl,
     val pigSkinMat: MaterialGl,
     val cowHideMat: MaterialGl,
-    val stableSandMat: MaterialGl
+    val stableSandMat: MaterialGl,
+    val marketCobbleMat: MaterialGl,
+    val marketBrickMat: MaterialGl,
+    val marketAwningMat: MaterialGl,
+    val smelterBrickMat: MaterialGl,
+    val smelterIronMat: MaterialGl,
+    val smelterMoltenMat: MaterialGl
 )
 
 /**
@@ -131,6 +149,30 @@ object WorldPbrTextures {
             val d = drawCowHideTile512()
             d to deriveSobelBumpRough(d, baseRough = 0.50f, bumpScale = 2.8f)
         })
+        val mktCobbleF = pool.submit(Callable {
+            val d = drawMarketCobbleTile512(resources)
+            d to deriveSobelBumpRough(d, baseRough = 0.64f, bumpScale = 4.2f)
+        })
+        val mktBrickF = pool.submit(Callable {
+            val d = drawMarketBrickTile512(resources)
+            d to deriveSobelBumpRough(d, baseRough = 0.78f, bumpScale = 4.0f)
+        })
+        val mktAwningF = pool.submit(Callable {
+            val d = drawMarketAwningTile512(resources)
+            d to deriveSobelBumpRough(d, baseRough = 0.84f, bumpScale = 3.0f)
+        })
+        val smBrickF = pool.submit(Callable {
+            val d = drawSmelterBrickTile512(resources)
+            d to deriveSobelBumpRough(d, baseRough = 0.82f, bumpScale = 4.6f)
+        })
+        val smIronF = pool.submit(Callable {
+            val d = drawSmelterIronTile512(resources)
+            d to deriveSobelBumpRough(d, baseRough = 0.36f, bumpScale = 4.4f)
+        })
+        val smMoltenF = pool.submit(Callable {
+            val d = drawSmelterMoltenTile512(resources)
+            d to deriveSobelBumpRough(d, baseRough = 0.22f, bumpScale = 3.8f)
+        })
         val waterF = pool.submit(Callable {
             UltraWaterTextures.createUltraWaterPbr512()
         })
@@ -147,6 +189,12 @@ object WorldPbrTextures {
             val (pigMudDiff, pigMudBr) = pigMudF.get()
             val (pigSkinDiff, pigSkinBr) = pigSkinF.get()
             val (cowHideDiff, cowHideBr) = cowHideF.get()
+            val (mktCobbleDiff, mktCobbleBr) = mktCobbleF.get()
+            val (mktBrickDiff, mktBrickBr) = mktBrickF.get()
+            val (mktAwningDiff, mktAwningBr) = mktAwningF.get()
+            val (smBrickDiff, smBrickBr) = smBrickF.get()
+            val (smIronDiff, smIronBr) = smIronF.get()
+            val (smMoltenDiff, smMoltenBr) = smMoltenF.get()
             val (waterNormal, waterOptics) = waterF.get()
             WorldPbrBitmaps(
                 grassDiff = grassDiff,
@@ -173,6 +221,18 @@ object WorldPbrTextures {
                 pigSkinBr = pigSkinBr,
                 cowHideDiff = cowHideDiff,
                 cowHideBr = cowHideBr,
+                marketCobbleDiff = mktCobbleDiff,
+                marketCobbleBr = mktCobbleBr,
+                marketBrickDiff = mktBrickDiff,
+                marketBrickBr = mktBrickBr,
+                marketAwningDiff = mktAwningDiff,
+                marketAwningBr = mktAwningBr,
+                smelterBrickDiff = smBrickDiff,
+                smelterBrickBr = smBrickBr,
+                smelterIronDiff = smIronDiff,
+                smelterIronBr = smIronBr,
+                smelterMoltenDiff = smMoltenDiff,
+                smelterMoltenBr = smMoltenBr,
                 waterNormal = waterNormal,
                 waterOptics = waterOptics
             )
@@ -216,6 +276,12 @@ object WorldPbrTextures {
         private var pigMudGroundMat: MaterialGl? = null
         private var pigSkinMat: MaterialGl? = null
         private var cowHideMat: MaterialGl? = null
+        private var marketCobbleMat: MaterialGl? = null
+        private var marketBrickMat: MaterialGl? = null
+        private var marketAwningMat: MaterialGl? = null
+        private var smelterBrickMat: MaterialGl? = null
+        private var smelterIronMat: MaterialGl? = null
+        private var smelterMoltenMat: MaterialGl? = null
 
         var result: WorldPbrGl? = null
             private set
@@ -302,6 +368,48 @@ object WorldPbrTextures {
                         roughnessBase = 0.48f, bumpStrength = 0.34f, metalness = 0.02f, translucency = 0.08f
                     )
                 }
+                12 -> {
+                    marketCobbleMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.marketCobbleDiff),
+                        bumpRoughTex = uploadAndFree(bmps.marketCobbleBr),
+                        roughnessBase = 0.62f, bumpStrength = 0.56f, metalness = 0.04f, translucency = 0f
+                    )
+                }
+                13 -> {
+                    marketBrickMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.marketBrickDiff),
+                        bumpRoughTex = uploadAndFree(bmps.marketBrickBr),
+                        roughnessBase = 0.78f, bumpStrength = 0.54f, metalness = 0.02f, translucency = 0f
+                    )
+                }
+                14 -> {
+                    marketAwningMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.marketAwningDiff),
+                        bumpRoughTex = uploadAndFree(bmps.marketAwningBr),
+                        roughnessBase = 0.84f, bumpStrength = 0.34f, metalness = 0.01f, translucency = 0.06f
+                    )
+                }
+                15 -> {
+                    smelterBrickMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.smelterBrickDiff),
+                        bumpRoughTex = uploadAndFree(bmps.smelterBrickBr),
+                        roughnessBase = 0.82f, bumpStrength = 0.62f, metalness = 0.04f, translucency = 0f
+                    )
+                }
+                16 -> {
+                    smelterIronMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.smelterIronDiff),
+                        bumpRoughTex = uploadAndFree(bmps.smelterIronBr),
+                        roughnessBase = 0.36f, bumpStrength = 0.60f, metalness = 0.78f, translucency = 0f
+                    )
+                }
+                17 -> {
+                    smelterMoltenMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.smelterMoltenDiff),
+                        bumpRoughTex = uploadAndFree(bmps.smelterMoltenBr),
+                        roughnessBase = 0.22f, bumpStrength = 0.42f, metalness = 0.14f, translucency = 0.78f
+                    )
+                }
                 else -> {
                     waterNormalTex = uploadAndFree(bmps.waterNormal)
                     waterOpticsTex = uploadAndFree(bmps.waterOptics)
@@ -329,7 +437,13 @@ object WorldPbrTextures {
                         pigMudGroundMat = pigMudGroundMat!!,
                         pigSkinMat = pigSkinMat!!,
                         cowHideMat = cowHideMat!!,
-                        stableSandMat = stableSandMat
+                        stableSandMat = stableSandMat,
+                        marketCobbleMat = marketCobbleMat!!,
+                        marketBrickMat = marketBrickMat!!,
+                        marketAwningMat = marketAwningMat!!,
+                        smelterBrickMat = smelterBrickMat!!,
+                        smelterIronMat = smelterIronMat!!,
+                        smelterMoltenMat = smelterMoltenMat!!
                     )
                     return true
                 }
@@ -345,6 +459,10 @@ object WorldPbrTextures {
                 bmps.palaceFacadeDiff, bmps.palaceFacadeBr, bmps.palaceGoldDiff, bmps.palaceGoldBr,
                 bmps.palaceMansardDiff, bmps.palaceMansardBr, bmps.pigMudGroundDiff, bmps.pigMudGroundBr,
                 bmps.pigSkinDiff, bmps.pigSkinBr, bmps.cowHideDiff, bmps.cowHideBr,
+                bmps.marketCobbleDiff, bmps.marketCobbleBr, bmps.marketBrickDiff, bmps.marketBrickBr,
+                bmps.marketAwningDiff, bmps.marketAwningBr,
+                bmps.smelterBrickDiff, bmps.smelterBrickBr, bmps.smelterIronDiff, bmps.smelterIronBr,
+                bmps.smelterMoltenDiff, bmps.smelterMoltenBr,
                 bmps.waterNormal, bmps.waterOptics
             )
             for (b in all) {
@@ -1972,6 +2090,209 @@ object WorldPbrTextures {
             }
         }
 
+        return bmp
+    }
+
+    private fun decodeSeamlessDrawable512(resources: Resources?, resId: Int): Bitmap? {
+        if (resources == null) return null
+        return try {
+            val opts = BitmapFactory.Options().apply {
+                inScaled = false
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val src = BitmapFactory.decodeResource(resources, resId, opts) ?: return null
+            val out = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+            val c = Canvas(out)
+            c.drawBitmap(src, null, Rect(0, 0, 512, 512), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            src.recycle()
+            out
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    // Photorealistic 512x512 European fan-laid basalt & travertine market square cobblestone albedo
+    private fun drawMarketCobbleTile512(resources: Resources?): Bitmap {
+        decodeSeamlessDrawable512(resources, R.drawable.img_market_cobble_albedo_1798196778916)?.let { bmp ->
+            val px = IntArray(512 * 512)
+            bmp.getPixels(px, 0, 512, 0, 0, 512, 512)
+            for (i in px.indices) {
+                val col = px[i]
+                val r = ((col shr 16) and 0xFF) * 1.06f + 8f
+                val g = ((col shr 8) and 0xFF) * 1.05f + 7f
+                val b = (col and 0xFF) * 1.03f + 5f
+                px[i] = Color.argb(255, r.toInt().coerceIn(32, 248), g.toInt().coerceIn(32, 246), b.toInt().coerceIn(28, 242))
+            }
+            bmp.setPixels(px, 0, 512, 0, 0, 512, 512)
+            return bmp
+        }
+        val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(168, 160, 146))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        for (row in 0 until 16) {
+            for (col in 0 until 16) {
+                val x = col * 32f + if (row % 2 == 1) 16f else 0f
+                val y = row * 32f
+                val shade = 178 + ((row * 37 + col * 53) % 44) - 22
+                p.color = Color.rgb(shade, (shade * 0.96f).toInt(), (shade * 0.90f).toInt())
+                c.drawRoundRect(RectF(x % 512f + 2f, y + 2f, (x % 512f) + 29f, y + 29f), 5f, 5f, p)
+            }
+        }
+        return bmp
+    }
+
+    // Photorealistic 512x512 Old World Flemish bond red-terracotta brick masonry albedo for the Grand Market Hall
+    private fun drawMarketBrickTile512(resources: Resources?): Bitmap {
+        decodeSeamlessDrawable512(resources, R.drawable.img_market_brick_albedo_1798196780480)?.let { bmp ->
+            val px = IntArray(512 * 512)
+            bmp.getPixels(px, 0, 512, 0, 0, 512, 512)
+            for (i in px.indices) {
+                val col = px[i]
+                val r = ((col shr 16) and 0xFF) * 1.08f + 10f
+                val g = ((col shr 8) and 0xFF) * 1.05f + 7f
+                val b = (col and 0xFF) * 1.03f + 5f
+                px[i] = Color.argb(255, r.toInt().coerceIn(36, 250), g.toInt().coerceIn(28, 244), b.toInt().coerceIn(24, 238))
+            }
+            bmp.setPixels(px, 0, 512, 0, 0, 512, 512)
+            return bmp
+        }
+        val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(218, 206, 184))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        for (row in 0 until 20) {
+            val y = row * 25.6f
+            val off = if (row % 2 == 1) 32f else 0f
+            for (col in 0 until 8) {
+                val x = (col * 64f + off) % 512f
+                val v = ((row * 29 + col * 41) % 30) - 15
+                p.color = Color.rgb((186 + v).coerceIn(130, 224), (94 + v / 2).coerceIn(66, 132), (66 + v / 3).coerceIn(48, 100))
+                c.drawRoundRect(RectF(x + 2.5f, y + 2.5f, x + 60.5f, y + 22.5f), 2.5f, 2.5f, p)
+            }
+        }
+        return bmp
+    }
+
+    // Photorealistic 512x512 heavy woven ivory linen canvas albedo (high-key neutral for vibrant stall stripe tinting!)
+    private fun drawMarketAwningTile512(resources: Resources?): Bitmap {
+        decodeSeamlessDrawable512(resources, R.drawable.img_market_awning_albedo_1798196780210)?.let { bmp ->
+            val px = IntArray(512 * 512)
+            bmp.getPixels(px, 0, 512, 0, 0, 512, 512)
+            for (i in px.indices) {
+                val col = px[i]
+                val r = (col shr 16) and 0xFF
+                val g = (col shr 8) and 0xFF
+                val b = col and 0xFF
+                // Keep crisp thread weave & seam contrast while normalizing to clean neutral high-key white for vertex colors
+                val lum = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
+                val hi = ((lum - 0.80f) * 1.35f + 0.92f).coerceIn(0.62f, 1.0f)
+                val v = (hi * 255f).toInt()
+                px[i] = Color.argb(255, v, v, (v * 0.985f).toInt())
+            }
+            bmp.setPixels(px, 0, 512, 0, 0, 512, 512)
+            return bmp
+        }
+        val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(242, 240, 234))
+        val p = Paint()
+        for (i in 0 until 512 step 4) {
+            p.color = Color.argb(26, 150, 144, 132)
+            c.drawLine(i.toFloat(), 0f, i.toFloat(), 512f, p)
+            c.drawLine(0f, i.toFloat(), 512f, i.toFloat(), p)
+        }
+        return bmp
+    }
+
+    // Photorealistic 512x512 soot-stained Victorian industrial iron-foundry brickwork albedo
+    private fun drawSmelterBrickTile512(resources: Resources?): Bitmap {
+        decodeSeamlessDrawable512(resources, R.drawable.img_smelter_brick_albedo_1798198810563)?.let { bmp ->
+            val px = IntArray(512 * 512)
+            bmp.getPixels(px, 0, 512, 0, 0, 512, 512)
+            for (i in px.indices) {
+                val col = px[i]
+                // Gentle midtone lift so aged crimson firebricks & soot mortar read crisply in sunlit 3D!
+                val r = ((col shr 16) and 0xFF) * 1.28f + 16f
+                val g = ((col shr 8) and 0xFF) * 1.24f + 12f
+                val b = (col and 0xFF) * 1.22f + 10f
+                px[i] = Color.argb(255, r.toInt().coerceIn(22, 245), g.toInt().coerceIn(18, 232), b.toInt().coerceIn(16, 224))
+            }
+            bmp.setPixels(px, 0, 512, 0, 0, 512, 512)
+            return bmp
+        }
+        val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(52, 46, 42))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        for (row in 0 until 20) {
+            val y = row * 25.6f
+            val off = if (row % 2 == 1) 32f else 0f
+            for (col in 0 until 8) {
+                val x = (col * 64f + off) % 512f
+                val v = ((row * 31 + col * 47) % 36) - 18
+                p.color = Color.rgb((132 + v).coerceIn(72, 180), (62 + v / 2).coerceIn(36, 98), (48 + v / 3).coerceIn(28, 78))
+                c.drawRoundRect(RectF(x + 2.5f, y + 2.5f, x + 60.5f, y + 22.5f), 2f, 2f, p)
+            }
+        }
+        return bmp
+    }
+
+    // Photorealistic 512x512 heavy riveted cast-iron & forged steel blast-furnace boiler plates
+    private fun drawSmelterIronTile512(resources: Resources?): Bitmap {
+        decodeSeamlessDrawable512(resources, R.drawable.img_smelter_iron_albedo_1798198811520)?.let { bmp ->
+            val px = IntArray(512 * 512)
+            bmp.getPixels(px, 0, 512, 0, 0, 512, 512)
+            for (i in px.indices) {
+                val col = px[i]
+                // Lift dark steel plates slightly so rivets & brushed grain shine under metallic specular!
+                val r = ((col shr 16) and 0xFF) * 1.32f + 18f
+                val g = ((col shr 8) and 0xFF) * 1.34f + 20f
+                val b = (col and 0xFF) * 1.38f + 22f
+                px[i] = Color.argb(255, r.toInt().coerceIn(24, 242), g.toInt().coerceIn(26, 244), b.toInt().coerceIn(30, 248))
+            }
+            bmp.setPixels(px, 0, 512, 0, 0, 512, 512)
+            return bmp
+        }
+        val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(74, 78, 84))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        for (row in 0 until 4) {
+            for (col in 0 until 4) {
+                val x0 = col * 128f; val y0 = row * 128f
+                p.style = Paint.Style.STROKE; p.strokeWidth = 3f; p.color = Color.rgb(42, 46, 52)
+                c.drawRect(x0 + 2f, y0 + 2f, x0 + 126f, y0 + 126f, p)
+                p.style = Paint.Style.FILL; p.color = Color.rgb(112, 118, 126)
+                for (ri in 0 until 5) {
+                    val o = 14f + ri * 25f
+                    c.drawCircle(x0 + o, y0 + 10f, 3.5f, p)
+                    c.drawCircle(x0 + o, y0 + 118f, 3.5f, p)
+                }
+            }
+        }
+        return bmp
+    }
+
+    // Photorealistic 512x512 incandescent molten iron & dark cooling slag crust albedo
+    private fun drawSmelterMoltenTile512(resources: Resources?): Bitmap {
+        decodeSeamlessDrawable512(resources, R.drawable.img_smelter_molten_albedo_1798198814255)?.let { bmp ->
+            val px = IntArray(512 * 512)
+            bmp.getPixels(px, 0, 512, 0, 0, 512, 512)
+            for (i in px.indices) {
+                val col = px[i]
+                // Boost fiery orange-gold glow saturation so molten channels blaze vividly in daylight!
+                val r = ((col shr 16) and 0xFF) * 1.18f + 16f
+                val g = ((col shr 8) and 0xFF) * 1.10f + 6f
+                val b = (col and 0xFF) * 0.96f
+                px[i] = Color.argb(255, r.toInt().coerceIn(28, 255), g.toInt().coerceIn(14, 248), b.toInt().coerceIn(6, 180))
+            }
+            bmp.setPixels(px, 0, 512, 0, 0, 512, 512)
+            return bmp
+        }
+        val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(255, 132, 22))
         return bmp
     }
 

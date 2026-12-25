@@ -16,23 +16,16 @@ data class WorldTownHallData(
 )
 
 /**
- * Ultra-Precision Anno 1800 Old World Town Hall ("아노 시청")
- * Sited immediately outside the locked central village's north border at
- * (TOWN_HALL_X = 38, TOWN_HALL_Z = -82), facing south toward the village across
- * the North Avenue from the Imperial Palace (strictly outside ±72 x ±62).
+ * Ultra-Precision Monumental Anno 1800 Grand Imperial Town Hall ("아노 시청")
+ * Sited on the open northern civic esplanade at (TOWN_HALL_X = 46, TOWN_HALL_Z = -96),
+ * facing south toward the locked central village (strictly outside ±72 x ±62) and
+ * connected via the Grand Ceremonial Boulevard directly to North Avenue.
  *
- * Crafted 1:1 with the locked Anno 1800 village architectural language:
- * - Dressed ashlar stone plinth with deep terrain-conforming skirt (ZERO stairs, ZERO floating)
- * - Ground-floor weathered Anno red-brick arcaded facade + upper cream-plaster council hall
- *   with dark-oak timber stringcourses, recessed tall casement windows, mullions & stone lintels
- * - Steep dark charcoal-slate gabled roofs with stone parapet verges, 6 gabled roof dormers,
- *   and twin stepped red-brick chimneys
- * - Projecting central civic entrance pediment with double oak doors, stone pilasters, balcony
- *   & wrought-iron railing
- * - Iconic four-faced civic Clock Tower rising from the ridge with open arcaded bell lantern,
- *   hung bronze civic bell, and steep octagonal verdigris green-copper baroque spire
- * - Terrain-conforming beveled cobblestone civic plaza with floral planter beds, heraldic civic
- *   monument, crimson-and-gold town flagpoles, wrought-iron street lamps, oak benches & shade oaks
+ * STANDING WORLD ARCHITECTURE RULE:
+ * Town Hall ("아노 시청") is the LARGEST and TALLEST centerpiece building in the entire world
+ * (~42u wide x 24.5u deep 3-story palatial U-shaped massing, 38.8u tall grand clock & bell
+ * tower spire, twin 25.4u verdigris copper wing cupolas, and a 56u x 53u royal civic square)
+ * — larger than every existing landmark (including Large Warehouse) and all future buildings.
  */
 object WorldTownHallBuilder {
 
@@ -402,53 +395,60 @@ object WorldTownHallBuilder {
             }
         }
 
-        /** Classic Anno 1800 framed mullioned civic window with stone sill & lintel cap. */
+        /** Classic Anno 1800 framed mullioned civic window with stone sill, keystone lintel & cross-bars. */
         fun addCivicWindow(
             cx: Float, yBot: Float, cz: Float,
             w: Float, h: Float,
             facingAxis: Int // 0 = +Z (south), 1 = -Z (north), 2 = +X (east), 3 = -X (west)
         ) {
-            val darkR = 0.22f; val darkG = 0.27f; val darkB = 0.34f
+            val darkR = 0.21f; val darkG = 0.26f; val darkB = 0.34f
+            val sillH = max(0.14f, h * 0.085f)
+            val lintelH = max(0.18f, h * 0.10f)
+            val mulT = max(0.08f, w * 0.062f)
             when (facingAxis) {
                 0, 1 -> {
                     val s = if (facingAxis == 0) 1f else -1f
-                    // Stone sill & lintel
-                    addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, cx, yBot - 0.08f, cz + s * 0.06f, w + 0.24f, 0.12f, 0.20f)
-                    addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, cx, yBot + h + 0.02f, cz + s * 0.07f, w + 0.28f, 0.14f, 0.22f)
-                    // Recessed dark glass pane + timber frame/mullions
-                    addBox(MatId.ROOF_SLATE, CustomWorldMat.NONE, cx, yBot + 0.04f, cz + s * 0.02f, w, h, 0.08f, darkR, darkG, darkB)
-                    addBox(MatId.WALL_CREAM, CustomWorldMat.NONE, cx, yBot + 0.04f, cz + s * 0.05f, 0.07f, h, 0.06f, 0.96f, 0.94f, 0.88f)
-                    addBox(MatId.WALL_CREAM, CustomWorldMat.NONE, cx, yBot + h * 0.56f, cz + s * 0.05f, w, 0.07f, 0.06f, 0.96f, 0.94f, 0.88f)
+                    // Stone sill, entablature lintel & keystone
+                    addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, cx, yBot - sillH * 0.7f, cz + s * 0.09f, w + 0.38f, sillH, 0.28f)
+                    addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, cx, yBot + h + 0.02f, cz + s * 0.11f, w + 0.46f, lintelH, 0.32f)
+                    addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, cx, yBot + h + lintelH * 0.5f, cz + s * 0.14f, w * 0.26f, lintelH * 0.72f, 0.28f)
+                    // Recessed dark glass pane + crisp cream casement mullions
+                    addBox(MatId.ROOF_SLATE, CustomWorldMat.NONE, cx, yBot + 0.04f, cz + s * 0.03f, w, h, 0.10f, darkR, darkG, darkB)
+                    addBox(MatId.WALL_CREAM, CustomWorldMat.NONE, cx, yBot + 0.04f, cz + s * 0.07f, mulT, h, 0.08f, 0.96f, 0.94f, 0.88f)
+                    addBox(MatId.WALL_CREAM, CustomWorldMat.NONE, cx, yBot + h * 0.36f, cz + s * 0.07f, w, mulT * 0.85f, 0.08f, 0.96f, 0.94f, 0.88f)
+                    addBox(MatId.WALL_CREAM, CustomWorldMat.NONE, cx, yBot + h * 0.68f, cz + s * 0.07f, w, mulT, 0.08f, 0.96f, 0.94f, 0.88f)
                 }
                 else -> {
                     val s = if (facingAxis == 2) 1f else -1f
-                    addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, cx + s * 0.06f, yBot - 0.08f, cz, 0.20f, 0.12f, w + 0.24f)
-                    addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, cx + s * 0.07f, yBot + h + 0.02f, cz, 0.22f, 0.14f, w + 0.28f)
-                    addBox(MatId.ROOF_SLATE, CustomWorldMat.NONE, cx + s * 0.02f, yBot + 0.04f, cz, 0.08f, h, w, darkR, darkG, darkB)
-                    addBox(MatId.WALL_CREAM, CustomWorldMat.NONE, cx + s * 0.05f, yBot + 0.04f, cz, 0.06f, h, 0.07f, 0.96f, 0.94f, 0.88f)
-                    addBox(MatId.WALL_CREAM, CustomWorldMat.NONE, cx + s * 0.05f, yBot + h * 0.56f, cz, 0.06f, 0.07f, w, 0.96f, 0.94f, 0.88f)
+                    addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, cx + s * 0.09f, yBot - sillH * 0.7f, cz, 0.28f, sillH, w + 0.38f)
+                    addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, cx + s * 0.11f, yBot + h + 0.02f, cz, 0.32f, lintelH, w + 0.46f)
+                    addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, cx + s * 0.14f, yBot + h + lintelH * 0.5f, cz, 0.28f, lintelH * 0.72f, w * 0.26f)
+                    addBox(MatId.ROOF_SLATE, CustomWorldMat.NONE, cx + s * 0.03f, yBot + 0.04f, cz, 0.10f, h, w, darkR, darkG, darkB)
+                    addBox(MatId.WALL_CREAM, CustomWorldMat.NONE, cx + s * 0.07f, yBot + 0.04f, cz, 0.08f, h, mulT, 0.96f, 0.94f, 0.88f)
+                    addBox(MatId.WALL_CREAM, CustomWorldMat.NONE, cx + s * 0.07f, yBot + h * 0.36f, cz, 0.08f, mulT * 0.85f, w, 0.96f, 0.94f, 0.88f)
+                    addBox(MatId.WALL_CREAM, CustomWorldMat.NONE, cx + s * 0.07f, yBot + h * 0.68f, cz, 0.08f, mulT, w, 0.96f, 0.94f, 0.88f)
                 }
             }
         }
 
-        /** Terrain-conforming beveled cobblestone civic plaza (zero floating flaps, zero Z-fighting!). */
-        fun addCobblePlaza(x0: Float, x1: Float, z0: Float, z1: Float, hallCenterZ: Float) {
+        /** Terrain-conforming beveled royal cobblestone civic plaza (zero floating flaps, zero Z-fighting!). */
+        fun addCobblePlaza(x0: Float, x1: Float, z0: Float, z1: Float, hallCenterZ: Float, monZ: Float) {
             resetOrigin()
-            val bk = bucket(MatId.STONE_LIGHT, CustomWorldMat.NONE, 400)
-            val subX = 16
-            val subZ = 14
+            val subX = 24
+            val subZ = 22
+            val bk = bucket(MatId.STONE_LIGHT, CustomWorldMat.NONE, (subX + 1) * (subZ + 1) + 16)
             val w = x1 - x0
             val d = z1 - z0
-            val uRepeat = 7.5f
-            val vRepeat = 6.2f
+            val uRepeat = 16.0f
+            val vRepeat = 15.0f
 
             fun liftAt(lx: Float, lz: Float): Float {
                 val ex = min(lx - x0, x1 - lx)
                 val ez = min(lz - z0, z1 - lz)
                 val de = min(ex, ez)
-                return if (de <= 0.01f) -0.14f
-                else if (de < 1.10f) -0.14f + 0.24f * (de / 1.10f)
-                else 0.10f
+                return if (de <= 0.01f) -0.18f
+                else if (de < 1.65f) -0.18f + 0.30f * (de / 1.65f)
+                else 0.12f
             }
 
             val baseIdx = bk.vertCount
@@ -466,19 +466,25 @@ object WorldTownHallBuilder {
                     val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-4f)
                     nx /= nLen; ny /= nLen; nz /= nLen
 
-                    // Subtle Anno cobblestone warmth + decorative geometric paving border & building AO
+                    // Royal cobblestone geometric paving borders, ceremonial promenade & monument AO
                     val ex = min(lx - x0, x1 - lx)
                     val ez = min(lz - z0, z1 - lz)
                     val de = min(ex, ez)
-                    val isBorder = de in 0.8f..1.85f
-                    val dMonument = hypot(lx, lz - 5.2f)
-                    val isWalkway = abs(lx) < 2.2f && lz > hallCenterZ + 3.0f
-                    val shade = if (isBorder) 0.82f else if (isWalkway) 0.96f else 0.89f
-                    val monAo = 0.82f + 0.18f * ((dMonument - 1.3f) / 1.4f).coerceIn(0f, 1f)
-                    val wave = sin(lx * 0.42f + lz * 0.36f) * 0.03f
-                    val r = lin(((shade + wave) * 0.98f * monAo).coerceIn(0.50f, 1.05f))
-                    val g = lin(((shade + wave) * 0.94f * monAo).coerceIn(0.48f, 1.02f))
-                    val b = lin(((shade + wave) * 0.85f * monAo).coerceIn(0.44f, 0.95f))
+                    val isBorder = de in 1.1f..2.65f
+                    val dMonument = hypot(lx, lz - monZ)
+                    val isSouthWalkway = abs(lx) < 4.6f && lz > hallCenterZ + 7.5f
+                    val isWestApproach = abs(lz - 18.0f) < 3.4f && lx < -3.0f
+                    val isRingWalk = dMonument in 4.2f..6.4f
+                    val shade = when {
+                        isBorder -> 0.80f
+                        isSouthWalkway || isWestApproach || isRingWalk -> 0.97f
+                        else -> 0.88f
+                    }
+                    val monAo = 0.80f + 0.20f * ((dMonument - 3.0f) / 2.2f).coerceIn(0f, 1f)
+                    val wave = sin(lx * 0.28f + lz * 0.26f) * 0.03f
+                    val r = lin(((shade + wave) * 0.98f * monAo).coerceIn(0.48f, 1.05f))
+                    val g = lin(((shade + wave) * 0.94f * monAo).coerceIn(0.46f, 1.02f))
+                    val b = lin(((shade + wave) * 0.85f * monAo).coerceIn(0.42f, 0.95f))
 
                     bk.pushVert(ox + lx, ly, oz + lz, nx, ny, nz, tx * uRepeat, tz * vRepeat, r, g, b)
                 }
@@ -521,15 +527,15 @@ object WorldTownHallBuilder {
             addShadowBlob(lx, lz, 1.95f * scale)
         }
 
-        /** Classic wrought-iron Anno 1800 plaza gas lamp post. */
+        /** Classic grand wrought-iron Anno 1800 plaza gas lamp post. */
         fun addStreetLamp(lx: Float, lz: Float) {
             resetOrigin()
-            val gy = terrainY(lx, lz) + 0.08f
-            addCylinder(MatId.TIMBER_DARK, CustomWorldMat.NONE, lx, gy - 0.25f, lz, 0.16f, 0.11f, 0.55f, 8, r = 0.34f, g = 0.36f, b = 0.38f)
-            addCylinder(MatId.TIMBER_DARK, CustomWorldMat.NONE, lx, gy + 0.28f, lz, 0.06f, 0.045f, 2.25f, 6, r = 0.30f, g = 0.32f, b = 0.35f)
-            // Warm glowing brass-framed lantern head + copper cap
-            addBox(MatId.WALL_CREAM, CustomWorldMat.NONE, lx, gy + 2.50f, lz, 0.28f, 0.36f, 0.28f, 1.05f, 0.96f, 0.72f)
-            addCylinder(MatId.ROOF_COPPER, CustomWorldMat.NONE, lx, gy + 2.86f, lz, 0.24f, 0.03f, 0.24f, 6)
+            val gy = terrainY(lx, lz) + 0.10f
+            addCylinder(MatId.TIMBER_DARK, CustomWorldMat.NONE, lx, gy - 0.30f, lz, 0.24f, 0.16f, 0.72f, 8, r = 0.34f, g = 0.36f, b = 0.38f)
+            addCylinder(MatId.TIMBER_DARK, CustomWorldMat.NONE, lx, gy + 0.40f, lz, 0.085f, 0.06f, 2.85f, 6, r = 0.30f, g = 0.32f, b = 0.35f)
+            // Warm glowing brass-framed lantern head + verdigris copper cap
+            addBox(MatId.WALL_CREAM, CustomWorldMat.NONE, lx, gy + 3.20f, lz, 0.38f, 0.48f, 0.38f, 1.06f, 0.97f, 0.74f)
+            addCylinder(MatId.ROOF_COPPER, CustomWorldMat.NONE, lx, gy + 3.68f, lz, 0.34f, 0.04f, 0.34f, 6)
         }
 
         /** Soft afternoon shadow quad (exact 5 floats/vertex matching ShadowBuilder!). */
@@ -592,320 +598,433 @@ object WorldTownHallBuilder {
     }
 
     // =========================================================================
-    // MASTER ANNO 1800 TOWN HALL BUILDER ("아노 시청")
+    // MASTER MONUMENTAL ANNO 1800 GRAND IMPERIAL TOWN HALL BUILDER ("아노 시청")
+    // Largest & Tallest Main Centerpiece Building in the Entire World!
+    // Building: 42.0u wide x 24.5u deep | 3 Stories (eave 14.4u, ridge 20.8u)
+    // Wing Copper Cupolas: 25.4u | Central Imperial Clock Spire: 38.8u
+    // Royal Civic Plaza: 56.0u wide x 53.0u deep (native 1.0 monumental scale)
     // =========================================================================
     fun buildTownHall(): WorldTownHallData {
         val m = TownHallMeshBuilder(WorldGeography.TOWN_HALL_X, WorldGeography.TOWN_HALL_Z)
-        val hallZ = -3.2f
+        val hallZ = -6.5f
+        val monZ = 15.0f
 
         // ---------------------------------------------------------------------
-        // 1. TERRAIN-CONFORMING BEVELED COBBLESTONE CIVIC SQUARE (ZERO STAIRS!)
+        // 1. GRAND ROYAL COBBLESTONE CIVIC SQUARE (56u wide x 53u deep!)
         // ---------------------------------------------------------------------
-        m.addCobblePlaza(-12.2f, 12.2f, -9.8f, 9.6f, hallZ)
+        m.addCobblePlaza(-28.0f, 28.0f, -25.5f, 27.5f, hallZ, monZ)
 
-        // Low dressed-stone plaza curb bollards along south & side plaza borders (open central entrance!)
+        // Dressed-stone plaza perimeter bollards along south & east edges (open south & west boulevards!)
         m.resetOrigin()
-        for (bx in floatArrayOf(-11.0f, -7.8f, -4.6f, 4.6f, 7.8f, 11.0f)) {
-            val by = m.terrainY(bx, 8.6f) + 0.08f
-            m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, bx, by - 0.35f, 8.6f, 0.42f, 0.92f, 0.42f, 0.92f, 0.90f, 0.85f)
-            m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, bx, by + 0.56f, 8.6f, 0.52f, 0.12f, 0.52f, 0.96f, 0.94f, 0.90f)
+        for (bx in floatArrayOf(-25.5f, -20.5f, -15.5f, -10.5f, -6.2f, 6.2f, 10.5f, 15.5f, 20.5f, 25.5f)) {
+            val by = m.terrainY(bx, 26.0f) + 0.10f
+            m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, bx, by - 0.45f, 26.0f, 0.62f, 1.25f, 0.62f, 0.92f, 0.90f, 0.85f)
+            m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, bx, by + 0.78f, 26.0f, 0.76f, 0.16f, 0.76f, 0.96f, 0.94f, 0.90f)
+        }
+        for (bz in floatArrayOf(-20.0f, -12.0f, -4.0f, 4.0f, 12.0f, 20.0f)) {
+            val by = m.terrainY(26.4f, bz) + 0.10f
+            m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 26.4f, by - 0.45f, bz, 0.62f, 1.25f, 0.62f, 0.92f, 0.90f, 0.85f)
+            m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 26.4f, by + 0.78f, bz, 0.76f, 0.16f, 0.76f, 0.96f, 0.94f, 0.90f)
         }
 
         // ---------------------------------------------------------------------
-        // 2. MAIN ANNO 1800 TOWN HALL BODY (Red-Brick Ground + Cream-Plaster
-        //    Council Floor + Flanking Bay Wings + Steep Dark Slate Roofs!)
+        // 2. MONUMENTAL 3-STORY PALATIAL TOWN HALL BODY (42.0u wide x 24.5u deep!)
+        //    - Ground Floor: Weathered Anno Red-Brick Civic Arcade
+        //    - 2nd Floor Piano Nobile: Warm Cream Plaster + Stone Corner Quoins
+        //    - 3rd Floor Imperial Assembly Gallery: Cream Plaster + Stone Cornice
+        //    - Twin Projecting 3-Story Senate Wings + Twin Verdigris Copper Domes
+        //    - Central Projecting Triumphal Entrance Portico + Proclamation Balcony
         // ---------------------------------------------------------------------
-        val mainW = 11.8f; val mainD = 5.6f
-        val wingW = 3.2f; val wingD = 6.9f; val wingX = 5.5f
-        val porticoW = 4.2f; val porticoD = 7.4f
+        val mainW = 28.0f; val mainD = 12.6f
+        val wingW = 8.4f; val wingD = 18.4f; val wingX = 16.8f; val wingZ = 2.4f
+        val porticoW = 10.6f; val porticoD = 15.6f; val porticoZ = 1.4f
 
-        // Measure terrain range across entire Town Hall footprint so foundation skirt never gaps or clips!
-        val (hLo, hHi) = m.terrainRange(0f, hallZ, 7.5f, 4.4f)
-        val baseY = hHi + 0.08f
-        val skirt = (baseY - hLo) + 1.15f
-        val plinthTop = 0.52f
-        val groundH = 2.05f
-        val upperH = 2.28f
-        val eaveY = plinthTop + groundH + upperH // 4.85f (matches locked village Market Hall & Warehouse!)
+        // Measure terrain range across entire 44u x 24u building footprint so foundation skirt never gaps or clips!
+        val (hLo, hHi) = m.terrainRange(0f, hallZ + 1.5f, 22.0f, 12.0f)
+        val baseY = hHi + 0.12f
+        val skirt = (baseY - hLo) + 1.85f
+        val plinthTop = 1.45f
+        val groundH = 4.35f
+        val belt1Y = plinthTop + groundH      // 5.80f
+        val midH = 4.50f
+        val belt2Y = belt1Y + midH            // 10.30f
+        val topH = 4.10f
+        val eaveY = belt2Y + topH             // 14.40f
 
         m.setOrigin(0f, baseY, hallZ)
 
-        // A. Deep dressed-ashlar stone foundation plinth under main hall, twin wings & central entrance portico
-        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, -skirt, 0f, mainW + 0.52f, skirt + plinthTop, mainD + 0.52f, 0.94f, 0.92f, 0.87f, uScale = 4.2f, vScale = 0.85f)
+        // A. Deep Dressed-Ashlar Stone Podium Plinth under Main Hall, Twin Senate Wings & Triumphal Portico
+        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, -skirt, 0f, mainW + 1.20f, skirt + plinthTop, mainD + 1.20f, 0.94f, 0.92f, 0.87f, uScale = 9.0f, vScale = 1.2f)
+        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, plinthTop - 0.18f, 0f, mainW + 1.44f, 0.24f, mainD + 1.44f, 0.97f, 0.95f, 0.90f)
         for (sx in floatArrayOf(-1f, 1f)) {
-            m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, sx * wingX, -skirt, 0.25f, wingW + 0.44f, skirt + plinthTop, wingD + 0.44f, 0.94f, 0.92f, 0.87f, uScale = 2.2f, vScale = 0.85f)
+            m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, sx * wingX, -skirt, wingZ, wingW + 1.05f, skirt + plinthTop, wingD + 1.05f, 0.94f, 0.92f, 0.87f, uScale = 4.5f, vScale = 1.2f)
+            m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, sx * wingX, plinthTop - 0.18f, wingZ, wingW + 1.28f, 0.24f, wingD + 1.28f, 0.97f, 0.95f, 0.90f)
         }
-        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, -skirt, 0.55f, porticoW + 0.46f, skirt + plinthTop + 0.04f, porticoD + 0.46f, 0.96f, 0.94f, 0.89f, uScale = 2.4f, vScale = 0.85f)
+        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, -skirt, porticoZ, porticoW + 1.10f, skirt + plinthTop + 0.08f, porticoD + 1.10f, 0.96f, 0.94f, 0.89f, uScale = 5.2f, vScale = 1.2f)
+        // Grand front colonnade podium deck extending south under the 6 monumental entrance columns
+        val portFrontZ = porticoZ + porticoD * 0.5f // 9.20f
+        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, -skirt, portFrontZ + 1.15f, porticoW + 0.60f, skirt + plinthTop + 0.06f, 2.60f, 0.96f, 0.94f, 0.89f)
 
-        // B. Ground Floor: Authentic Anno 1800 Red Brick Civic Masonry (Main Hall + Twin Side Pavilions + Portico)
-        m.addBox(MatId.WALL_BRICK, CustomWorldMat.NONE, 0f, plinthTop, 0f, mainW, groundH, mainD, uScale = 3.8f, vScale = 0.95f)
+        // B. Ground Floor: Authentic Anno 1800 Weathered Red-Brick Civic Arcade (y = 1.45 -> 5.80)
+        m.addBox(MatId.WALL_BRICK, CustomWorldMat.NONE, 0f, plinthTop, 0f, mainW, groundH, mainD, uScale = 8.4f, vScale = 1.85f)
         for (sx in floatArrayOf(-1f, 1f)) {
-            m.addBox(MatId.WALL_BRICK, CustomWorldMat.NONE, sx * wingX, plinthTop, 0.25f, wingW, groundH, wingD, uScale = 1.8f, vScale = 0.95f)
+            m.addBox(MatId.WALL_BRICK, CustomWorldMat.NONE, sx * wingX, plinthTop, wingZ, wingW, groundH, wingD, uScale = 4.2f, vScale = 1.85f)
         }
-        m.addBox(MatId.WALL_BRICK, CustomWorldMat.NONE, 0f, plinthTop, 0.55f, porticoW, groundH, porticoD, uScale = 1.8f, vScale = 0.95f)
+        m.addBox(MatId.WALL_BRICK, CustomWorldMat.NONE, 0f, plinthTop, porticoZ, porticoW, groundH, porticoD, uScale = 4.4f, vScale = 1.85f)
 
-        // Crisp Dressed-Stone & Dark-Oak Civic Belt Course dividing ground floor & council hall
-        val beltY = plinthTop + groundH
-        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, beltY - 0.08f, 0f, mainW + 0.34f, 0.20f, mainD + 0.34f)
+        // Heavy Dressed-Stone 1st Belt Course dividing Red-Brick Ground Arcade & 2nd Floor Piano Nobile
+        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, belt1Y - 0.14f, 0f, mainW + 0.72f, 0.36f, mainD + 0.72f)
         for (sx in floatArrayOf(-1f, 1f)) {
-            m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, sx * wingX, beltY - 0.08f, 0.25f, wingW + 0.30f, 0.20f, wingD + 0.30f)
+            m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, sx * wingX, belt1Y - 0.14f, wingZ, wingW + 0.64f, 0.36f, wingD + 0.64f)
         }
-        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, beltY - 0.08f, 0.55f, porticoW + 0.32f, 0.22f, porticoD + 0.32f)
+        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, belt1Y - 0.14f, porticoZ, porticoW + 0.68f, 0.40f, porticoD + 0.68f)
 
-        // C. Second Story Council Hall: Warm Weathered Anno Cream Plaster with Stone Corner Quoins!
-        m.addBox(MatId.WALL_CREAM, CustomWorldMat.NONE, 0f, beltY + 0.08f, 0f, mainW, upperH, mainD, uScale = 3.6f, vScale = 1.0f)
+        // C. 2nd Floor Piano Nobile & 3rd Floor Imperial Assembly Gallery (Warm Cream Plaster + Stone Pilasters!)
+        val upperTotalH = midH + topH
+        m.addBox(MatId.WALL_CREAM, CustomWorldMat.NONE, 0f, belt1Y + 0.18f, 0f, mainW, upperTotalH, mainD, uScale = 8.2f, vScale = 3.2f)
+        // 2nd Stone Stringcourse dividing 2nd & 3rd Floors
+        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, belt2Y - 0.10f, 0f, mainW + 0.56f, 0.28f, mainD + 0.56f)
+
         for (sx in floatArrayOf(-1f, 1f)) {
-            m.addBox(MatId.WALL_CREAM, CustomWorldMat.NONE, sx * wingX, beltY + 0.08f, 0.25f, wingW, upperH + 0.14f, wingD, uScale = 1.6f, vScale = 1.0f)
-            // Dressed stone corner pilasters framing each wing
+            val wx = sx * wingX
+            m.addBox(MatId.WALL_CREAM, CustomWorldMat.NONE, wx, belt1Y + 0.18f, wingZ, wingW, upperTotalH + 0.35f, wingD, uScale = 4.0f, vScale = 3.3f)
+            m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, wx, belt2Y - 0.10f, wingZ, wingW + 0.52f, 0.28f, wingD + 0.52f)
+            // Monumental Full-Height Dressed-Stone Corner Quoins & Pilasters framing both Senate Wings
             for (cx in floatArrayOf(-wingW * 0.48f, wingW * 0.48f)) {
                 for (cz in floatArrayOf(-wingD * 0.48f, wingD * 0.48f)) {
-                    m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, sx * wingX + cx, plinthTop, 0.25f + cz, 0.28f, groundH + upperH + 0.16f, 0.28f)
+                    m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, wx + cx, plinthTop, wingZ + cz, 0.64f, groundH + upperTotalH + 0.38f, 0.64f)
                 }
             }
+            // Wing top entablature cornice
+            m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, wx, eaveY + 0.20f, wingZ, wingW + 0.72f, 0.36f, wingD + 0.72f)
         }
-        // Central projecting Entrance Pavilion rising slightly taller for a crisp civic pediment!
-        m.addBox(MatId.WALL_CREAM, CustomWorldMat.NONE, 0f, beltY + 0.08f, 0.55f, porticoW, upperH + 0.32f, porticoD, uScale = 1.8f, vScale = 1.05f)
-        // Dark-oak cornice eaves band
-        m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, 0f, eaveY - 0.04f, 0f, mainW + 0.26f, 0.16f, mainD + 0.26f)
 
-        // D. Grand South Civic Entrance Portal, Paired Stone Columns & Wrought-Iron Proclamation Balcony!
-        val portFrontZ = 0.55f + porticoD * 0.5f // 4.25f
-        // Deep recessed double carved oak civic doors + arched stone surround
-        m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, 0f, plinthTop, portFrontZ + 0.04f, 1.86f, 1.88f, 0.18f, 0.72f, 0.64f, 0.56f)
-        m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, 0f, plinthTop, portFrontZ + 0.12f, 0.12f, 1.88f, 0.08f)
-        // Flanking dressed-stone entrance pilasters & entablature supporting the civic balcony
-        for (px in floatArrayOf(-1.42f, -1.04f, 1.04f, 1.42f)) {
-            m.addCylinder(MatId.STONE_LIGHT, CustomWorldMat.NONE, px, plinthTop, portFrontZ + 0.48f, 0.16f, 0.14f, groundH - 0.04f, 10)
+        // Central Projecting Triumphal Entrance Pavilion rising slightly proud for an imperial pediment!
+        m.addBox(MatId.WALL_CREAM, CustomWorldMat.NONE, 0f, belt1Y + 0.18f, porticoZ, porticoW, upperTotalH + 0.65f, porticoD, uScale = 4.4f, vScale = 3.4f)
+        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, belt2Y - 0.10f, porticoZ, porticoW + 0.56f, 0.30f, porticoD + 0.56f)
+        for (px in floatArrayOf(-porticoW * 0.48f, porticoW * 0.48f)) {
+            for (pz in floatArrayOf(-porticoD * 0.48f, porticoD * 0.48f)) {
+                m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, px, plinthTop, porticoZ + pz, 0.66f, groundH + upperTotalH + 0.68f, 0.66f)
+            }
         }
-        // Projecting stone civic balcony slab over the front entry
-        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, beltY - 0.06f, portFrontZ + 0.42f, 3.45f, 0.22f, 1.05f, 0.96f, 0.94f, 0.90f)
-        // Wrought-iron balcony railing & corner stone balusters
-        for (bx in floatArrayOf(-1.58f, -0.52f, 0.52f, 1.58f)) {
-            m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, bx, beltY + 0.14f, portFrontZ + 0.84f, 0.18f, 0.68f, 0.18f)
-        }
-        m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, 0f, beltY + 0.76f, portFrontZ + 0.84f, 3.28f, 0.08f, 0.08f)
-        m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, -1.58f, beltY + 0.76f, portFrontZ + 0.44f, 0.08f, 0.08f, 0.82f)
-        m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, 1.58f, beltY + 0.76f, portFrontZ + 0.44f, 0.08f, 0.08f, 0.82f)
-        for (ri in -6..6) {
-            m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, ri * 0.24f, beltY + 0.16f, portFrontZ + 0.84f, 0.045f, 0.60f, 0.045f)
-        }
-        // Tall arched Council Balcony French Doors behind the railing + gilded civic emblem above!
-        m.addCivicWindow(0f, beltY + 0.26f, portFrontZ + 0.02f, 1.38f, 1.65f, facingAxis = 0)
-        m.addCylinder(MatId.STONE_LIGHT, CustomWorldMat.PALACE_GOLD, 0f, eaveY + 1.15f, portFrontZ + 0.12f, 0.36f, 0.36f, 0.10f, 12)
+        // Main Hall heavy dressed-stone & dark-oak eave entablature cornice
+        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, eaveY - 0.18f, 0f, mainW + 0.78f, 0.34f, mainD + 0.78f)
+        m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, 0f, eaveY + 0.12f, 0f, mainW + 0.58f, 0.22f, mainD + 0.58f)
 
-        // E. Rhythmic Anno 1800 Mullioned Civic Windows across South, North, East & West Facades
-        // Main hall facade bays between portico and side wings
-        for (wx in floatArrayOf(-3.05f, 3.05f)) {
-            m.addCivicWindow(wx, plinthTop + 0.48f, mainD * 0.5f, 0.92f, 1.12f, 0)
-            m.addCivicWindow(wx, beltY + 0.46f, mainD * 0.5f, 0.96f, 1.34f, 0)
-            m.addCivicWindow(wx, plinthTop + 0.48f, -mainD * 0.5f, 0.92f, 1.12f, 1)
-            m.addCivicWindow(wx, beltY + 0.46f, -mainD * 0.5f, 0.96f, 1.34f, 1)
+        // D. Grand South Triumphal Entrance Portal, 6 Classical Columns & Imperial Proclamation Balcony!
+        // Recessed giant carved double oak civic doors + arched stone surround
+        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, plinthTop, portFrontZ + 0.04f, 4.45f, 3.85f, 0.32f, 0.95f, 0.93f, 0.88f)
+        m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, 0f, plinthTop, portFrontZ + 0.14f, 3.60f, 3.48f, 0.26f, 0.72f, 0.64f, 0.56f)
+        m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, 0f, plinthTop, portFrontZ + 0.28f, 0.22f, 3.48f, 0.14f)
+        // Gilded door transom crest
+        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.PALACE_GOLD, 0f, plinthTop + 3.48f, portFrontZ + 0.22f, 3.55f, 0.24f, 0.16f)
+
+        // 6 Monumental Classical Limestone Columns supporting the Grand Proclamation Balcony
+        for (px in floatArrayOf(-4.35f, -3.20f, -2.05f, 2.05f, 3.20f, 4.35f)) {
+            m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, px, plinthTop, portFrontZ + 1.55f, 0.76f, 0.42f, 0.76f)
+            m.addCylinder(MatId.STONE_LIGHT, CustomWorldMat.NONE, px, plinthTop + 0.40f, portFrontZ + 1.55f, 0.30f, 0.26f, groundH - 0.68f, 12)
+            m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, px, belt1Y - 0.34f, portFrontZ + 1.55f, 0.76f, 0.28f, 0.76f)
         }
-        // Twin flanking pavilion wings (south front, north rear, and outer east/west facades)
+        // Deep Projecting Imperial Proclamation Balcony Slab over the South Entrance
+        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, belt1Y - 0.14f, portFrontZ + 1.15f, 9.65f, 0.42f, 2.45f, 0.96f, 0.94f, 0.90f)
+        // Ornate Stone & Wrought-Iron Balcony Balustrade
+        for (bx in floatArrayOf(-4.65f, -2.32f, 0f, 2.32f, 4.65f)) {
+            m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, bx, belt1Y + 0.26f, portFrontZ + 2.22f, 0.36f, 1.12f, 0.36f)
+        }
+        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, belt1Y + 1.32f, portFrontZ + 2.22f, 9.55f, 0.18f, 0.28f)
+        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, -4.65f, belt1Y + 1.32f, portFrontZ + 1.14f, 0.26f, 0.18f, 2.24f)
+        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 4.65f, belt1Y + 1.32f, portFrontZ + 1.14f, 0.26f, 0.18f, 2.24f)
+        for (ri in -16..16) {
+            if (ri % 8 == 0) continue
+            m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, ri * 0.28f, belt1Y + 0.28f, portFrontZ + 2.22f, 0.08f, 1.04f, 0.08f)
+        }
+        // Monumental 2nd-Floor Trio of Arched Balcony French Doors & 3rd-Floor Imperial Assembly Windows
+        m.addCivicWindow(0f, belt1Y + 0.42f, portFrontZ + 0.04f, 2.45f, 3.25f, facingAxis = 0)
+        for (sx in floatArrayOf(-1f, 1f)) {
+            m.addCivicWindow(sx * 3.15f, belt1Y + 0.56f, portFrontZ + 0.04f, 1.65f, 2.85f, facingAxis = 0)
+            // Paired Classical Upper Columns framing the 2nd & 3rd story central triumphal bay!
+            m.addCylinder(MatId.STONE_LIGHT, CustomWorldMat.NONE, sx * 1.85f, belt1Y + 0.24f, portFrontZ + 0.42f, 0.28f, 0.24f, upperTotalH + 0.28f, 10)
+            m.addCylinder(MatId.STONE_LIGHT, CustomWorldMat.NONE, sx * 4.55f, belt1Y + 0.24f, portFrontZ + 0.42f, 0.28f, 0.24f, upperTotalH + 0.28f, 10)
+        }
+        m.addCivicWindow(0f, belt2Y + 0.58f, portFrontZ + 0.04f, 2.30f, 2.55f, facingAxis = 0)
+        for (sx in floatArrayOf(-1f, 1f)) {
+            m.addCivicWindow(sx * 3.15f, belt2Y + 0.62f, portFrontZ + 0.04f, 1.60f, 2.38f, facingAxis = 0)
+        }
+        // Giant Gilded Imperial Civic Sunburst Medallion mounted vertically on the South Triumphal Pediment!
+        m.addEllipsoid(MatId.STONE_LIGHT, CustomWorldMat.PALACE_GOLD, 0f, eaveY + 2.75f, portFrontZ + 0.14f, 1.24f, 1.24f, 0.20f, 6, 14)
+        m.addEllipsoid(MatId.ROOF_COPPER, CustomWorldMat.NONE, 0f, eaveY + 2.75f, portFrontZ + 0.26f, 0.68f, 0.68f, 0.16f, 5, 12)
+
+        // E. Rhythmic 3-Story Anno 1800 Mullioned Civic Windows across South, North, East & West Facades
+        // Main Hall Facade Bays (3 bays each side between central portico and twin Senate Wings!)
+        for (wx in floatArrayOf(-10.8f, -8.5f, -6.4f, 6.4f, 8.5f, 10.8f)) {
+            // South (+Z)
+            m.addCivicWindow(wx, plinthTop + 0.88f, mainD * 0.5f, 1.48f, 2.30f, 0)
+            m.addCivicWindow(wx, belt1Y + 0.78f, mainD * 0.5f, 1.56f, 2.68f, 0)
+            m.addCivicWindow(wx, belt2Y + 0.72f, mainD * 0.5f, 1.48f, 2.22f, 0)
+            // North (-Z)
+            m.addCivicWindow(wx, plinthTop + 0.88f, -mainD * 0.5f, 1.48f, 2.30f, 1)
+            m.addCivicWindow(wx, belt1Y + 0.78f, -mainD * 0.5f, 1.56f, 2.68f, 1)
+            m.addCivicWindow(wx, belt2Y + 0.72f, -mainD * 0.5f, 1.48f, 2.22f, 1)
+        }
+        // Twin Flanking 3-Story Senate Wings (South, North, Outer East/West, and Inner Courtyard Facades!)
         for (sx in floatArrayOf(-1f, 1f)) {
             val wcx = sx * wingX
-            m.addCivicWindow(wcx, plinthTop + 0.48f, 0.25f + wingD * 0.5f, 1.18f, 1.14f, 0)
-            m.addCivicWindow(wcx, beltY + 0.46f, 0.25f + wingD * 0.5f, 1.24f, 1.38f, 0)
-            m.addCivicWindow(wcx, plinthTop + 0.48f, 0.25f - wingD * 0.5f, 1.12f, 1.12f, 1)
-            m.addCivicWindow(wcx, beltY + 0.46f, 0.25f - wingD * 0.5f, 1.18f, 1.34f, 1)
+            // Twin South & North wing front windows per floor
+            for (oxW in floatArrayOf(-1.95f, 1.95f)) {
+                m.addCivicWindow(wcx + oxW, plinthTop + 0.88f, wingZ + wingD * 0.5f, 1.62f, 2.35f, 0)
+                m.addCivicWindow(wcx + oxW, belt1Y + 0.78f, wingZ + wingD * 0.5f, 1.70f, 2.75f, 0)
+                m.addCivicWindow(wcx + oxW, belt2Y + 0.72f, wingZ + wingD * 0.5f, 1.60f, 2.28f, 0)
+                m.addCivicWindow(wcx + oxW, plinthTop + 0.88f, wingZ - wingD * 0.5f, 1.56f, 2.30f, 1)
+                m.addCivicWindow(wcx + oxW, belt1Y + 0.78f, wingZ - wingD * 0.5f, 1.64f, 2.68f, 1)
+                m.addCivicWindow(wcx + oxW, belt2Y + 0.72f, wingZ - wingD * 0.5f, 1.56f, 2.24f, 1)
+            }
+            // Outer East (+X) / West (-X) 5-bay majestic side facades!
             val sideFace = if (sx > 0f) 2 else 3
             val sideX = wcx + sx * wingW * 0.5f
-            for (wz in floatArrayOf(-1.65f, 0.25f, 2.15f)) {
-                m.addCivicWindow(sideX, plinthTop + 0.48f, wz, 0.92f, 1.10f, sideFace)
-                m.addCivicWindow(sideX, beltY + 0.46f, wz, 0.96f, 1.30f, sideFace)
+            for (wz in floatArrayOf(-4.4f, -1.0f, 2.4f, 5.8f, 9.2f)) {
+                m.addCivicWindow(sideX, plinthTop + 0.88f, wz, 1.55f, 2.30f, sideFace)
+                m.addCivicWindow(sideX, belt1Y + 0.78f, wz, 1.62f, 2.68f, sideFace)
+                m.addCivicWindow(sideX, belt2Y + 0.72f, wz, 1.55f, 2.22f, sideFace)
+            }
+            // Inner courtyard-facing wing bays (south of main hall!)
+            val innerFace = if (sx > 0f) 3 else 2
+            val innerX = wcx - sx * wingW * 0.5f
+            for (wz in floatArrayOf(7.8f, 10.2f)) {
+                m.addCivicWindow(innerX, plinthTop + 0.88f, wz, 1.38f, 2.22f, innerFace)
+                m.addCivicWindow(innerX, belt1Y + 0.78f, wz, 1.44f, 2.58f, innerFace)
+                m.addCivicWindow(innerX, belt2Y + 0.72f, wz, 1.38f, 2.16f, innerFace)
             }
         }
-        // Rear north entrance archway
-        m.addCivicWindow(0f, beltY + 0.46f, 0.55f - porticoD * 0.5f, 1.25f, 1.38f, 1)
-        m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, 0f, plinthTop, 0.55f - porticoD * 0.5f - 0.04f, 1.48f, 1.72f, 0.16f)
-
-        // F. Steep Charcoal-Slate Anno 1800 Gable Roofs with Dressed-Stone Parapet Verges!
-        val mainRidgeH = 2.65f
-        m.addGableRoof(MatId.WALL_CREAM, MatId.ROOF_SLATE, 0f, eaveY, 0f, mainW, mainD, mainRidgeH, overhang = 0.44f, alongZ = false, stoneParapet = true)
-        for (sx in floatArrayOf(-1f, 1f)) {
-            m.addGableRoof(MatId.WALL_CREAM, MatId.ROOF_SLATE, sx * wingX, eaveY + 0.14f, 0.25f, wingW, wingD, 2.25f, overhang = 0.36f, alongZ = true, stoneParapet = true)
+        // Grand Rear North Portal & Upper Gallery Windows
+        val portBackZ = porticoZ - porticoD * 0.5f
+        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, plinthTop, portBackZ - 0.08f, 3.85f, 3.60f, 0.28f)
+        m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, 0f, plinthTop, portBackZ - 0.16f, 3.10f, 3.25f, 0.24f, 0.72f, 0.64f, 0.56f)
+        for (nxW in floatArrayOf(-2.85f, 0f, 2.85f)) {
+            m.addCivicWindow(nxW, belt1Y + 0.78f, portBackZ - 0.04f, 1.65f, 2.68f, 1)
+            m.addCivicWindow(nxW, belt2Y + 0.72f, portBackZ - 0.04f, 1.58f, 2.25f, 1)
         }
-        // Central Civic Pediment Cross-Gable Roof (T-intersection echoing the Market Hall!)
-        m.addGableRoof(MatId.WALL_CREAM, MatId.ROOF_SLATE, 0f, eaveY + 0.32f, 0.55f, porticoW, porticoD, 2.48f, overhang = 0.38f, alongZ = true, stoneParapet = true)
 
-        // 4 Classic Gabled Attic Dormer Windows along main slate roof slopes (south & north)
-        for (dx in floatArrayOf(-3.05f, 3.05f)) {
+        // F. Steep Charcoal-Slate Anno 1800 Gable Roofs + Twin Verdigris Copper Wing Cupola Domes!
+        val mainRidgeH = 6.40f // ridge at y = 20.80f
+        m.addGableRoof(MatId.WALL_CREAM, MatId.ROOF_SLATE, 0f, eaveY, 0f, mainW, mainD, mainRidgeH, overhang = 0.74f, alongZ = false, stoneParapet = true)
+        for (sx in floatArrayOf(-1f, 1f)) {
+            val wx = sx * wingX
+            m.addGableRoof(MatId.WALL_CREAM, MatId.ROOF_SLATE, wx, eaveY + 0.35f, wingZ, wingW, wingD, 5.20f, overhang = 0.62f, alongZ = true, stoneParapet = true)
+
+            // Twin Octagonal Verdigris Green-Copper Pavilion Cupolas crowning both Senate Wings (y = 18.0 -> 25.4u!)
+            val cupZ = wingZ + 3.8f
+            val cupBaseY = eaveY + 3.40f // 17.80f (seated cleanly on the wing roof ridge)
+            m.addCylinder(MatId.STONE_LIGHT, CustomWorldMat.NONE, wx, cupBaseY, cupZ, 2.15f, 2.08f, 1.85f, 8)
+            m.addCylinder(MatId.STONE_LIGHT, CustomWorldMat.NONE, wx, cupBaseY + 1.80f, cupZ, 2.34f, 2.28f, 0.32f, 8)
+            // Fluted copper baroque cupola dome
+            m.addCylinder(MatId.ROOF_COPPER, CustomWorldMat.NONE, wx, cupBaseY + 2.08f, cupZ, 2.18f, 1.32f, 1.68f, 8)
+            m.addEllipsoid(MatId.ROOF_COPPER, CustomWorldMat.NONE, wx, cupBaseY + 2.75f, cupZ, 2.02f, 1.05f, 2.02f, 5, 8)
+            m.addCylinder(MatId.ROOF_COPPER, CustomWorldMat.NONE, wx, cupBaseY + 3.68f, cupZ, 0.92f, 0.08f, 2.45f, 8)
+            m.addEllipsoid(MatId.STONE_LIGHT, CustomWorldMat.PALACE_GOLD, wx, cupBaseY + 6.20f, cupZ, 0.28f, 0.28f, 0.28f, 4, 7)
+            m.addCylinder(MatId.STONE_LIGHT, CustomWorldMat.PALACE_GOLD, wx, cupBaseY + 6.45f, cupZ, 0.08f, 0.025f, 1.15f, 6)
+        }
+        // Central Triumphal Pediment Cross-Gable Roof (ridge at y = 20.85f)
+        m.addGableRoof(MatId.WALL_CREAM, MatId.ROOF_SLATE, 0f, eaveY + 0.65f, porticoZ, porticoW, porticoD, 5.80f, overhang = 0.66f, alongZ = true, stoneParapet = true)
+
+        // 12 Classic Gabled Attic Dormer Windows along main slate roof slopes (6 south + 6 north!)
+        for (dx in floatArrayOf(-11.2f, -8.8f, -6.6f, 6.6f, 8.8f, 11.2f)) {
             for (sz in floatArrayOf(-1f, 1f)) {
-                val dz = sz * 1.85f
-                m.addBox(MatId.WALL_CREAM, CustomWorldMat.NONE, dx, eaveY + 0.58f, dz, 0.92f, 0.92f, 1.15f)
-                m.addGableRoof(MatId.WALL_CREAM, MatId.ROOF_SLATE, dx, eaveY + 1.48f, dz, 0.92f, 1.15f, 0.62f, overhang = 0.16f, alongZ = true, stoneParapet = false)
-                m.addBox(MatId.ROOF_SLATE, CustomWorldMat.NONE, dx, eaveY + 0.72f, dz + sz * 0.59f, 0.48f, 0.62f, 0.06f, 0.22f, 0.27f, 0.34f)
+                val dz = sz * 4.15f
+                m.addBox(MatId.WALL_CREAM, CustomWorldMat.NONE, dx, eaveY + 1.25f, dz, 1.68f, 1.85f, 2.25f)
+                m.addGableRoof(MatId.WALL_CREAM, MatId.ROOF_SLATE, dx, eaveY + 3.08f, dz, 1.68f, 2.25f, 1.18f, overhang = 0.26f, alongZ = true, stoneParapet = false)
+                m.addBox(MatId.ROOF_SLATE, CustomWorldMat.NONE, dx, eaveY + 1.52f, dz + sz * 1.15f, 0.96f, 1.24f, 0.10f, 0.22f, 0.27f, 0.34f)
             }
         }
 
-        // Twin Stepped Red-Brick Civic Chimneys with Stone Caps (matching village townhouses!)
-        for (sx in floatArrayOf(-1f, 1f)) {
-            val chX = sx * 3.85f
-            val chZ = -1.65f
-            m.addBox(MatId.WALL_BRICK, CustomWorldMat.NONE, chX, eaveY + 0.4f, chZ, 0.72f, 3.15f, 0.72f)
-            m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, chX, eaveY + 3.50f, chZ, 0.92f, 0.18f, 0.92f)
-            m.addCylinder(MatId.ROOF_TERRACOTTA, CustomWorldMat.NONE, chX - 0.16f, eaveY + 3.66f, chZ, 0.11f, 0.09f, 0.34f, 7)
-            m.addCylinder(MatId.ROOF_TERRACOTTA, CustomWorldMat.NONE, chX + 0.16f, eaveY + 3.66f, chZ, 0.11f, 0.09f, 0.34f, 7)
+        // 4 Tall Stepped Red-Brick & Dressed-Stone Civic Chimneys with Terracotta Chimney Pots
+        for (chX in floatArrayOf(-12.2f, -7.8f, 7.8f, 12.2f)) {
+            val chZ = -3.45f
+            m.addBox(MatId.WALL_BRICK, CustomWorldMat.NONE, chX, eaveY + 0.9f, chZ, 1.38f, 6.20f, 1.38f)
+            m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, chX, eaveY + 7.05f, chZ, 1.72f, 0.36f, 1.72f)
+            for (po in floatArrayOf(-0.32f, 0.32f)) {
+                m.addCylinder(MatId.ROOF_TERRACOTTA, CustomWorldMat.NONE, chX + po, eaveY + 7.38f, chZ, 0.19f, 0.15f, 0.65f, 7)
+            }
         }
 
         // ---------------------------------------------------------------------
-        // 3. ICONIC ANNO 1800 CIVIC CLOCK TOWER & VERDIGRIS COPPER BELFRY SPIRE!
-        //    Rises cleanly from the central roof intersection (y = 6.2 -> 13.8)
+        // 3. COLOSSAL CENTRAL IMPERIAL CLOCK & BELL TOWER (y = 17.6 -> 38.8u!)
+        //    Soars high above every landmark on the map as the main world beacon!
         // ---------------------------------------------------------------------
-        val towerZ = 0.15f
-        val towerBaseY = eaveY + 1.35f // 6.20f (embedded solidly into the roof intersection)
-        val shaftW = 2.38f
-        val shaftH = 3.25f
-        val clockTopY = towerBaseY + shaftH // 9.45f
+        val towerZ = 0.45f
+        val towerBaseY = eaveY + 3.20f // 17.60f (anchored deep into the central roof intersection)
+        val shaftW = 5.60f
+        val shaftH = 9.40f
+        val clockTopY = towerBaseY + shaftH // 27.00f
 
-        // Lower stone-skirted red-brick & cream clock-tower shaft with corner stone quoins
-        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, towerBaseY, towerZ, shaftW + 0.26f, 0.75f, shaftW + 0.26f)
-        m.addBox(MatId.WALL_BRICK, CustomWorldMat.NONE, 0f, towerBaseY + 0.72f, towerZ, shaftW, shaftH * 0.45f, shaftW, uScale = 1.4f, vScale = 0.9f)
-        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, towerBaseY + 0.72f + shaftH * 0.43f, towerZ, shaftW + 0.22f, 0.16f, shaftW + 0.22f)
-        m.addBox(MatId.WALL_CREAM, CustomWorldMat.NONE, 0f, towerBaseY + 0.72f + shaftH * 0.45f, towerZ, shaftW, shaftH * 0.55f, shaftW, uScale = 1.4f, vScale = 0.9f)
+        // Tiered stone podium + red-brick lower shaft + stone gallery belt + cream upper clock chamber
+        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, towerBaseY, towerZ, shaftW + 0.72f, 2.15f, shaftW + 0.72f)
+        m.addBox(MatId.WALL_BRICK, CustomWorldMat.NONE, 0f, towerBaseY + 2.05f, towerZ, shaftW, shaftH * 0.42f, shaftW, uScale = 2.6f, vScale = 1.6f)
+        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, towerBaseY + 2.00f + shaftH * 0.40f, towerZ, shaftW + 0.64f, 0.42f, shaftW + 0.64f)
+        m.addBox(MatId.WALL_CREAM, CustomWorldMat.NONE, 0f, towerBaseY + 2.05f + shaftH * 0.42f, towerZ, shaftW, shaftH * 0.58f, shaftW, uScale = 2.6f, vScale = 1.8f)
+        // Corner stone quoins framing the clock tower shaft
         for (qx in floatArrayOf(-1f, 1f)) {
             for (qz in floatArrayOf(-1f, 1f)) {
-                m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, qx * (shaftW * 0.48f), towerBaseY + 0.70f, towerZ + qz * (shaftW * 0.48f), 0.24f, shaftH, 0.24f)
+                m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, qx * (shaftW * 0.48f), towerBaseY + 2.00f, towerZ + qz * (shaftW * 0.48f), 0.62f, shaftH + 0.10f, 0.62f)
             }
         }
-        // Clock tower upper stone cornice balcony
-        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, clockTopY - 0.06f, towerZ, shaftW + 0.42f, 0.24f, shaftW + 0.42f)
+        // Projecting corbelled stone viewing balcony cornice + corner stone pinnacles at clockTopY
+        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, clockTopY - 0.12f, towerZ, shaftW + 1.25f, 0.56f, shaftW + 1.25f)
+        for (qx in floatArrayOf(-1f, 1f)) {
+            for (qz in floatArrayOf(-1f, 1f)) {
+                val px = qx * (shaftW * 0.54f)
+                val pz = towerZ + qz * (shaftW * 0.54f)
+                m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, px, clockTopY + 0.42f, pz, 0.64f, 1.35f, 0.64f)
+                m.addCylinder(MatId.ROOF_COPPER, CustomWorldMat.NONE, px, clockTopY + 1.75f, pz, 0.34f, 0.04f, 0.92f, 6)
+            }
+        }
 
-        // Four-Sided Gilded Civic Clock Faces (South, North, East, West!)
-        val clockCenterY = clockTopY - 0.88f
-        val clockHalf = shaftW * 0.5f + 0.05f
-        // South (+Z) & North (-Z) clock dials
+        // Four Gigantic Gold-Rimmed Civic Clock Faces (2.70u x 2.70u on South, North, East, West!)
+        val clockCenterY = clockTopY - 2.15f
+        val clockHalf = shaftW * 0.5f + 0.12f
         for (sz in floatArrayOf(-1f, 1f)) {
             val fz = towerZ + sz * clockHalf
-            m.addBox(MatId.STONE_LIGHT, CustomWorldMat.PALACE_GOLD, 0f, clockCenterY - 0.52f, fz, 1.06f, 1.06f, 0.08f)
-            m.addBox(MatId.WALL_CREAM, CustomWorldMat.NONE, 0f, clockCenterY - 0.44f, fz + sz * 0.03f, 0.88f, 0.88f, 0.06f, 0.98f, 0.97f, 0.93f)
-            // Minute & hour hands (10:10 civic display)
-            m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, 0.02f, clockCenterY - 0.03f, fz + sz * 0.07f, 0.06f, 0.34f, 0.04f)
-            m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, 0.14f, clockCenterY - 0.03f, fz + sz * 0.07f, 0.28f, 0.06f, 0.04f)
+            m.addBox(MatId.STONE_LIGHT, CustomWorldMat.PALACE_GOLD, 0f, clockCenterY - 1.35f, fz, 2.70f, 2.70f, 0.20f)
+            m.addBox(MatId.WALL_CREAM, CustomWorldMat.NONE, 0f, clockCenterY - 1.14f, fz + sz * 0.08f, 2.28f, 2.28f, 0.14f, 0.99f, 0.98f, 0.94f)
+            // Bold clock hands (10:10 civic display) + center brass boss
+            m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, 0.05f, clockCenterY - 0.06f, fz + sz * 0.16f, 0.14f, 0.92f, 0.08f)
+            m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, 0.34f, clockCenterY - 0.06f, fz + sz * 0.16f, 0.72f, 0.14f, 0.08f)
         }
-        // East (+X) & West (-X) clock dials
         for (sx in floatArrayOf(-1f, 1f)) {
             val fx = sx * clockHalf
-            m.addBox(MatId.STONE_LIGHT, CustomWorldMat.PALACE_GOLD, fx, clockCenterY - 0.52f, towerZ, 0.08f, 1.06f, 1.06f)
-            m.addBox(MatId.WALL_CREAM, CustomWorldMat.NONE, fx + sx * 0.03f, clockCenterY - 0.44f, towerZ, 0.06f, 0.88f, 0.88f, 0.98f, 0.97f, 0.93f)
-            m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, fx + sx * 0.07f, clockCenterY - 0.03f, towerZ + 0.02f, 0.04f, 0.34f, 0.06f)
-            m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, fx + sx * 0.07f, clockCenterY - 0.03f, towerZ + 0.14f, 0.04f, 0.06f, 0.28f)
+            m.addBox(MatId.STONE_LIGHT, CustomWorldMat.PALACE_GOLD, fx, clockCenterY - 1.35f, towerZ, 0.20f, 2.70f, 2.70f)
+            m.addBox(MatId.WALL_CREAM, CustomWorldMat.NONE, fx + sx * 0.08f, clockCenterY - 1.14f, towerZ, 0.14f, 2.28f, 2.28f, 0.99f, 0.98f, 0.94f)
+            m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, fx + sx * 0.16f, clockCenterY - 0.06f, towerZ + 0.05f, 0.08f, 0.92f, 0.14f)
+            m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, fx + sx * 0.16f, clockCenterY - 0.06f, towerZ + 0.34f, 0.08f, 0.14f, 0.72f)
         }
 
-        // Open Octagonal Arcaded Belfry Lantern + Hung Gilded Bronze Civic Bell!
-        val belfryY = clockTopY + 0.16f
-        val belfryH = 1.38f
-        m.addCylinder(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, belfryY - 0.02f, towerZ, 1.08f, 1.04f, 0.20f, 8)
+        // Open Octagonal Arcaded Belfry Lantern + Massive Hung Gilded-Bronze Civic Bell!
+        val belfryY = clockTopY + 0.42f // 27.42f
+        val belfryH = 3.45f
+        m.addCylinder(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, belfryY - 0.06f, towerZ, 2.65f, 2.52f, 0.48f, 8)
         for (i in 0 until 8) {
             val a = (i.toFloat() / 8f) * TWO_PI + (PI.toFloat() / 8f)
-            m.addCylinder(MatId.STONE_LIGHT, CustomWorldMat.NONE, cos(a) * 0.86f, belfryY + 0.14f, towerZ + sin(a) * 0.86f, 0.11f, 0.09f, belfryH, 6)
+            m.addCylinder(MatId.STONE_LIGHT, CustomWorldMat.NONE, cos(a) * 2.12f, belfryY + 0.36f, towerZ + sin(a) * 2.12f, 0.28f, 0.23f, belfryH, 8)
         }
-        // Hung golden bronze civic bell right inside the open lantern!
-        m.addCylinder(MatId.STONE_LIGHT, CustomWorldMat.PALACE_GOLD, 0f, belfryY + 0.48f, towerZ, 0.34f, 0.18f, 0.52f, 10)
-        m.addCylinder(MatId.TIMBER_DARK, CustomWorldMat.NONE, 0f, belfryY + 0.98f, towerZ, 0.06f, 0.06f, 0.48f, 6)
+        // Massive hung golden bronze civic bell visible inside the open octagonal belfry!
+        m.addCylinder(MatId.STONE_LIGHT, CustomWorldMat.PALACE_GOLD, 0f, belfryY + 1.05f, towerZ, 0.92f, 0.48f, 1.45f, 12)
+        m.addCylinder(MatId.TIMBER_DARK, CustomWorldMat.NONE, 0f, belfryY + 2.48f, towerZ, 0.14f, 0.14f, 1.25f, 6)
 
-        // Iconic Verdigris Green-Copper Baroque Onion Dome + Lantern Spire + Gilded Finial!
-        val domeY = belfryY + belfryH + 0.10f // 11.09f
-        m.addCylinder(MatId.ROOF_COPPER, CustomWorldMat.NONE, 0f, domeY - 0.04f, towerZ, 1.24f, 1.18f, 0.22f, 8)
-        // Lower flared baroque copper dome bell
-        m.addCylinder(MatId.ROOF_COPPER, CustomWorldMat.NONE, 0f, domeY + 0.16f, towerZ, 1.22f, 0.72f, 0.86f, 8)
-        m.addEllipsoid(MatId.ROOF_COPPER, CustomWorldMat.NONE, 0f, domeY + 0.48f, towerZ, 1.12f, 0.52f, 1.12f, 5, 8)
-        // Upper slender verdigris copper needle spire + gilded orb & civic finial
-        m.addCylinder(MatId.ROOF_COPPER, CustomWorldMat.NONE, 0f, domeY + 0.96f, towerZ, 0.54f, 0.04f, 1.85f, 8)
-        m.addEllipsoid(MatId.STONE_LIGHT, CustomWorldMat.PALACE_GOLD, 0f, domeY + 2.84f, towerZ, 0.16f, 0.16f, 0.16f, 4, 7)
-        m.addCylinder(MatId.STONE_LIGHT, CustomWorldMat.PALACE_GOLD, 0f, domeY + 2.96f, towerZ, 0.045f, 0.015f, 0.68f, 6)
+        // Soaring Verdigris Green-Copper Baroque Onion Dome + Octagonal Spire + Gilded Orb & Sunburst Finial!
+        val domeY = belfryY + belfryH + 0.25f // 31.12f
+        m.addCylinder(MatId.ROOF_COPPER, CustomWorldMat.NONE, 0f, domeY - 0.10f, towerZ, 2.95f, 2.82f, 0.54f, 8)
+        // Flared baroque copper dome bell
+        m.addCylinder(MatId.ROOF_COPPER, CustomWorldMat.NONE, 0f, domeY + 0.40f, towerZ, 2.90f, 1.72f, 2.05f, 8)
+        m.addEllipsoid(MatId.ROOF_COPPER, CustomWorldMat.NONE, 0f, domeY + 1.20f, towerZ, 2.68f, 1.28f, 2.68f, 6, 10)
+        // Upper lantern ring + slender verdigris copper needle spire reaching 38.8u!
+        m.addCylinder(MatId.STONE_LIGHT, CustomWorldMat.PALACE_GOLD, 0f, domeY + 2.38f, towerZ, 1.42f, 1.32f, 0.30f, 8)
+        m.addCylinder(MatId.ROOF_COPPER, CustomWorldMat.NONE, 0f, domeY + 2.62f, towerZ, 1.28f, 0.10f, 3.65f, 8)
+        m.addEllipsoid(MatId.STONE_LIGHT, CustomWorldMat.PALACE_GOLD, 0f, domeY + 6.32f, towerZ, 0.42f, 0.42f, 0.42f, 5, 8)
+        m.addCylinder(MatId.STONE_LIGHT, CustomWorldMat.PALACE_GOLD, 0f, domeY + 6.65f, towerZ, 0.11f, 0.03f, 1.25f, 6)
 
         m.resetOrigin()
 
+        // Rich soft shadow grounding beneath the monumental 3-story Town Hall & Senate Wings
+        m.addShadowBlob(0f, hallZ, 16.5f)
+        m.addShadowBlob(-wingX, hallZ + wingZ, 10.5f)
+        m.addShadowBlob(wingX, hallZ + wingZ, 10.5f)
+
         // ---------------------------------------------------------------------
-        // 4. CIVIC FORECOURT MONUMENT, TOWN FLAGPOLES, HEDGES, BENCHES & OAKS
+        // 4. ROYAL CIVIC FORECOURT: MONUMENTAL OBELISK, 4 IMPERIAL FLAGPOLES,
+        //    PARTERRE HEDGES, CARVED OAK BENCHES, GAS LAMPS & 6 SHADE OAKS
         // ---------------------------------------------------------------------
-        // Central Civic Heraldic Monument & Floral Planter in the South Square (z = +5.0)
-        val monZ = 5.0f
-        val monY = m.terrainY(0f, monZ) + 0.08f
+        // Monumental Central Civic Obelisk & Octagonal Royal Floral Planter Square (z = +15.0)
+        val monY = m.terrainY(0f, monZ) + 0.10f
         m.setOrigin(0f, monY, monZ)
-        // Octagonal dressed-stone floral planter rim + lush clipped foliage & crimson/gold blossoms
-        m.addCylinder(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, -0.45f, 0f, 1.82f, 1.76f, 0.85f, 8, r = 0.95f, g = 0.93f, b = 0.88f)
-        m.addCylinder(MatId.FOLIAGE, CustomWorldMat.NONE, 0f, 0.34f, 0f, 1.48f, 1.42f, 0.24f, 8, r = 0.88f, g = 0.96f, b = 0.80f)
-        for (i in 0 until 8) {
-            val a = (i.toFloat() / 8f) * TWO_PI
+        m.addCylinder(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, -0.65f, 0f, 3.55f, 3.42f, 1.28f, 8, r = 0.95f, g = 0.93f, b = 0.88f)
+        m.addCylinder(MatId.FOLIAGE, CustomWorldMat.NONE, 0f, 0.55f, 0f, 2.95f, 2.84f, 0.42f, 8, r = 0.88f, g = 0.96f, b = 0.80f)
+        for (i in 0 until 12) {
+            val a = (i.toFloat() / 12f) * TWO_PI
             val isGold = (i % 2 == 0)
             m.addEllipsoid(
                 MatId.CANVAS_COLOR, CustomWorldMat.NONE,
-                cos(a) * 1.15f, 0.58f, sin(a) * 1.15f,
-                0.24f, 0.18f, 0.24f, 3, 6,
-                if (isGold) 0.94f else 0.78f,
-                if (isGold) 0.78f else 0.24f,
+                cos(a) * 2.32f, 0.98f, sin(a) * 2.32f,
+                0.42f, 0.28f, 0.42f, 3, 6,
+                if (isGold) 0.96f else 0.78f,
+                if (isGold) 0.78f else 0.22f,
                 if (isGold) 0.22f else 0.22f
             )
         }
-        // Sculpted dressed-stone civic obelisk plinth + verdigris copper heraldic globe crest
-        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, 0.36f, 0f, 1.12f, 0.92f, 1.12f, 0.96f, 0.94f, 0.90f)
-        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, 1.26f, 0f, 0.78f, 1.42f, 0.78f, 0.98f, 0.96f, 0.92f)
-        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, 2.66f, 0f, 0.96f, 0.18f, 0.96f)
-        m.addEllipsoid(MatId.ROOF_COPPER, CustomWorldMat.NONE, 0f, 3.20f, 0f, 0.36f, 0.36f, 0.36f, 5, 8)
-        m.addCylinder(MatId.STONE_LIGHT, CustomWorldMat.PALACE_GOLD, 0f, 3.54f, 0f, 0.05f, 0.02f, 0.42f, 6)
+        // Tiered Dressed-Stone Civic Obelisk + Gilded Imperial Heraldic Globe Crest (height ~7.8u!)
+        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, 0.58f, 0f, 2.18f, 1.55f, 2.18f, 0.96f, 0.94f, 0.90f)
+        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, 2.10f, 0f, 1.52f, 2.65f, 1.52f, 0.98f, 0.96f, 0.92f)
+        m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, 4.72f, 0f, 1.82f, 0.34f, 1.82f)
+        m.addCylinder(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, 5.04f, 0f, 0.68f, 0.42f, 1.35f, 8)
+        m.addEllipsoid(MatId.ROOF_COPPER, CustomWorldMat.NONE, 0f, 6.72f, 0f, 0.64f, 0.64f, 0.64f, 5, 8)
+        m.addCylinder(MatId.STONE_LIGHT, CustomWorldMat.PALACE_GOLD, 0f, 7.32f, 0f, 0.09f, 0.03f, 0.78f, 6)
         m.resetOrigin()
-        m.addShadowBlob(0f, monZ, 2.15f)
+        m.addShadowBlob(0f, monZ, 4.2f)
 
-        // Paired Ceremonial Town Flagpoles flanking the Town Hall Entrance (Crimson & Gold Civic Banners!)
-        for (sx in floatArrayOf(-1f, 1f)) {
-            val fx = sx * 3.25f
-            val fz = 2.65f
-            val fy = m.terrainY(fx, fz) + 0.08f
+        // 4 Tall Ceremonial Imperial Flagpoles flanking the Entrance & Royal Square (height ~8.4u!)
+        val flagCoords = arrayOf(
+            floatArrayOf(-6.8f, 8.2f), floatArrayOf(6.8f, 8.2f),
+            floatArrayOf(-11.8f, 17.2f), floatArrayOf(11.8f, 17.2f)
+        )
+        for (fc in flagCoords) {
+            val fx = fc[0]; val fz = fc[1]
+            val fy = m.terrainY(fx, fz) + 0.10f
             m.setOrigin(fx, fy, fz)
-            m.addCylinder(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, -0.35f, 0f, 0.36f, 0.28f, 0.72f, 8)
-            m.addCylinder(MatId.TIMBER_BARN, CustomWorldMat.NONE, 0f, 0.32f, 0f, 0.07f, 0.045f, 4.95f, 6, r = 0.92f, g = 0.88f, b = 0.80f)
-            m.addEllipsoid(MatId.STONE_LIGHT, CustomWorldMat.PALACE_GOLD, 0f, 5.30f, 0f, 0.11f, 0.11f, 0.11f, 3, 6)
-            // Fluttering crimson & gold town council banner hanging cleanly from crossbar
-            m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, 0.55f, 4.95f, 0f, 1.12f, 0.06f, 0.06f)
-            m.addBox(MatId.CANVAS_COLOR, CustomWorldMat.NONE, 0.58f, 3.72f, 0f, 0.96f, 1.22f, 0.05f, 0.76f, 0.20f, 0.18f)
-            m.addBox(MatId.CANVAS_COLOR, CustomWorldMat.NONE, 0.58f, 4.22f, 0.03f, 0.42f, 0.28f, 0.03f, 0.94f, 0.78f, 0.26f)
+            m.addCylinder(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, -0.45f, 0f, 0.56f, 0.44f, 1.05f, 8)
+            m.addCylinder(MatId.TIMBER_BARN, CustomWorldMat.NONE, 0f, 0.55f, 0f, 0.10f, 0.065f, 7.85f, 6, r = 0.92f, g = 0.88f, b = 0.80f)
+            m.addEllipsoid(MatId.STONE_LIGHT, CustomWorldMat.PALACE_GOLD, 0f, 8.44f, 0f, 0.17f, 0.17f, 0.17f, 3, 6)
+            // Fluttering crimson & gold imperial civic banner hanging cleanly from crossbar
+            m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, 0.92f, 7.90f, 0f, 1.85f, 0.09f, 0.09f)
+            m.addBox(MatId.CANVAS_COLOR, CustomWorldMat.NONE, 0.96f, 5.75f, 0f, 1.62f, 2.12f, 0.07f, 0.76f, 0.18f, 0.18f)
+            m.addBox(MatId.CANVAS_COLOR, CustomWorldMat.NONE, 0.96f, 6.62f, 0.05f, 0.72f, 0.48f, 0.04f, 0.96f, 0.78f, 0.24f)
             m.resetOrigin()
         }
 
-        // Clipped Emerald Boxwood Hedges & Floral Beds framing the flanking Town Hall wings
+        // Clipped Emerald Boxwood Hedges & Royal Floral Parterres framing both Senate Wings!
         for (sx in floatArrayOf(-1f, 1f)) {
-            val hx = sx * 5.65f
-            val hz = 2.65f
-            val hy = m.terrainY(hx, hz) + 0.08f
+            val hx = sx * 16.8f
+            val hz = 9.6f
+            val hy = m.terrainY(hx, hz) + 0.10f
             m.setOrigin(hx, hy, hz)
-            m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, -0.30f, 0f, 3.15f, 0.56f, 1.18f, 0.94f, 0.92f, 0.87f)
-            m.addBox(MatId.FOLIAGE, CustomWorldMat.NONE, 0f, 0.24f, 0f, 2.86f, 0.54f, 0.88f, 0.86f, 0.96f, 0.78f)
-            for (bi in -1..1) {
-                m.addEllipsoid(MatId.CANVAS_COLOR, CustomWorldMat.NONE, bi * 0.85f, 0.80f, 0f, 0.24f, 0.16f, 0.22f, 3, 6, 0.94f, 0.74f, 0.22f)
+            m.addBox(MatId.STONE_LIGHT, CustomWorldMat.NONE, 0f, -0.40f, 0f, 7.60f, 0.82f, 2.25f, 0.94f, 0.92f, 0.87f)
+            m.addBox(MatId.FOLIAGE, CustomWorldMat.NONE, 0f, 0.40f, 0f, 7.05f, 0.86f, 1.75f, 0.86f, 0.96f, 0.78f)
+            for (bi in -2..2) {
+                m.addEllipsoid(MatId.CANVAS_COLOR, CustomWorldMat.NONE, bi * 1.45f, 1.28f, 0f, 0.36f, 0.24f, 0.34f, 3, 6, 0.96f, 0.74f, 0.22f)
             }
             m.resetOrigin()
         }
 
-        // 4 Carved Oak Civic Benches facing the central plaza monument
+        // 8 Carved Oak Civic Benches framing the Royal Obelisk Plaza
         for (sx in floatArrayOf(-1f, 1f)) {
-            for (bz in floatArrayOf(4.2f, 6.4f)) {
-                val bx = sx * 4.45f
-                val by = m.terrainY(bx, bz) + 0.08f
+            for (bz in floatArrayOf(11.6f, 14.8f, 18.0f, 21.2f)) {
+                val bx = sx * 8.4f
+                val by = m.terrainY(bx, bz) + 0.10f
                 m.setOrigin(bx, by, bz)
-                m.addBox(MatId.TIMBER_BARN, CustomWorldMat.NONE, 0f, 0.34f, 0f, 0.52f, 0.09f, 1.56f, 0.86f, 0.78f, 0.68f)
-                m.addBox(MatId.TIMBER_BARN, CustomWorldMat.NONE, sx * 0.22f, 0.44f, 0f, 0.08f, 0.42f, 1.56f, 0.84f, 0.76f, 0.66f)
-                for (lz in floatArrayOf(-0.58f, 0.58f)) {
-                    m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, 0f, -0.10f, lz, 0.46f, 0.46f, 0.10f)
+                m.addBox(MatId.TIMBER_BARN, CustomWorldMat.NONE, 0f, 0.42f, 0f, 0.68f, 0.12f, 2.15f, 0.86f, 0.78f, 0.68f)
+                m.addBox(MatId.TIMBER_BARN, CustomWorldMat.NONE, sx * 0.28f, 0.54f, 0f, 0.10f, 0.52f, 2.15f, 0.84f, 0.76f, 0.66f)
+                for (lz in floatArrayOf(-0.82f, 0.82f)) {
+                    m.addBox(MatId.TIMBER_DARK, CustomWorldMat.NONE, 0f, -0.14f, lz, 0.58f, 0.58f, 0.14f)
                 }
                 m.resetOrigin()
             }
         }
 
-        // 6 Wrought-Iron Anno Gas Lamp Posts illuminating the civic plaza
+        // 10 Tall Wrought-Iron Anno Gas Lamp Posts illuminating the Grand Civic Square & West Boulevard
         val lamps = arrayOf(
-            floatArrayOf(-2.65f, 8.2f), floatArrayOf(2.65f, 8.2f),
-            floatArrayOf(-7.6f, 4.8f), floatArrayOf(7.6f, 4.8f),
-            floatArrayOf(-8.6f, -1.6f), floatArrayOf(8.6f, -1.6f)
+            floatArrayOf(-5.2f, 25.0f), floatArrayOf(5.2f, 25.0f),
+            floatArrayOf(-15.5f, 23.0f), floatArrayOf(15.5f, 23.0f),
+            floatArrayOf(-24.0f, 13.5f), floatArrayOf(24.0f, 13.5f),
+            floatArrayOf(-24.5f, 21.8f),
+            floatArrayOf(-24.5f, -4.5f), floatArrayOf(24.5f, -4.5f),
+            floatArrayOf(0f, -21.5f)
         )
         for (lp in lamps) m.addStreetLamp(lp[0], lp[1])
 
-        // 4 Lush European Courtyard Oak Trees framing the four corners of the civic square!
-        m.addCourtyardOak(-9.6f, 7.0f, 1.18f, 13)
-        m.addCourtyardOak(9.6f, 7.0f, 1.22f, 29)
-        m.addCourtyardOak(-10.2f, -7.2f, 1.14f, 41)
-        m.addCourtyardOak(10.2f, -7.2f, 1.16f, 59)
+        // 6 Lush Grand Courtyard Shade Oak Trees framing the corners and flanks of the Royal Plaza!
+        m.addCourtyardOak(-23.2f, 23.8f, 1.55f, 13)
+        m.addCourtyardOak(23.2f, 23.8f, 1.60f, 29)
+        m.addCourtyardOak(-23.8f, 5.2f, 1.48f, 37)
+        m.addCourtyardOak(23.8f, 5.2f, 1.52f, 53)
+        m.addCourtyardOak(-23.5f, -20.5f, 1.50f, 41)
+        m.addCourtyardOak(23.5f, -20.5f, 1.54f, 59)
 
         return m.build()
     }
