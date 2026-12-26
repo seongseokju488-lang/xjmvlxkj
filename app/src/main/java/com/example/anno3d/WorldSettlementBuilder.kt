@@ -67,7 +67,16 @@ object WorldSettlementBuilder {
 
     private enum class RegionStyle { EUROPEAN, NORDIC, CANYON, OASIS, TROPICAL, COASTAL, VOLCANIC }
 
-    private fun lin(c: Float): Float = c.coerceIn(0f, 1f).pow(2.2f)
+    private val SRGB_TO_LIN_LUT = FloatArray(257) { i -> (i / 256f).pow(2.2f) }
+
+    private fun lin(c: Float): Float {
+        if (c <= 0f) return 0f
+        if (c >= 1f) return 1f
+        val f = c * 256f
+        val i = f.toInt()
+        val v0 = SRGB_TO_LIN_LUT[i]
+        return v0 + (SRGB_TO_LIN_LUT[i + 1] - v0) * (f - i)
+    }
 
     // Precomputed low-poly smooth sphere for grazing sheep & courtyard foliage domes
     private const val LOBE_RINGS = 3
@@ -250,10 +259,10 @@ object WorldSettlementBuilder {
             if ((abs(x0) < 72.5f && abs(z0) < 62.5f) || (abs(x1) < 72.5f && abs(z1) < 62.5f) ||
                 (abs(x2) < 72.5f && abs(z2) < 62.5f) || (abs(x3) < 72.5f && abs(z3) < 62.5f)
             ) return
-            val y0 = WorldGeography.sampleTerrain(x0, z0).height + 0.12f
-            val y1 = WorldGeography.sampleTerrain(x1, z1).height + 0.12f
-            val y2 = WorldGeography.sampleTerrain(x2, z2).height + 0.12f
-            val y3 = WorldGeography.sampleTerrain(x3, z3).height + 0.12f
+            val y0 = WorldGeography.renderedTerrainY(x0, z0) + 0.12f
+            val y1 = WorldGeography.renderedTerrainY(x1, z1) + 0.12f
+            val y2 = WorldGeography.renderedTerrainY(x2, z2) + 0.12f
+            val y3 = WorldGeography.renderedTerrainY(x3, z3) + 0.12f
             ensureShadow(30)
             fun emit(vx: Float, vy: Float, vz: Float, u: Float, v: Float) {
                 shadowData[shadowSize++] = vx; shadowData[shadowSize++] = vy; shadowData[shadowSize++] = vz
@@ -2329,115 +2338,115 @@ object WorldSettlementBuilder {
         }
 
         // =========================================================================
-        // 3. NORDHEIM (NW Full-Sized Dragon-Jaw Crescent — 6 Nordic Fjord Towns)
+        // 3. NORDHEIM (WNW Diagonal Fjord Spine + 2 Detached Arctic Islands — 6 Nordic Towns)
         // =========================================================================
-        val nh0 = findSafeDrySpot(-18400f, -13800f)
-        val nh1 = findSafeDrySpot(-15200f, -14200f)
-        val nh2 = findSafeDrySpot(-11200f, -13500f)
-        val nh3 = findSafeDrySpot(-18600f, -10400f)
-        val nh4 = findSafeDrySpot(-17200f, -8200f)
-        val nh5 = findSafeDrySpot(-13400f, -7800f)
+        val nhDx = WorldGeography.NORDHEIM_DX; val nhDz = WorldGeography.NORDHEIM_DZ
+        val nh0 = findSafeDrySpot(-19000f + nhDx, -7900f + nhDz)
+        val nh1 = findSafeDrySpot(-16600f + nhDx, -9700f + nhDz)
+        val nh2 = findSafeDrySpot(-13950f + nhDx, -11850f + nhDz)
+        val nh3 = findSafeDrySpot(-11250f + nhDx, -13950f + nhDz)
+        val nh4 = findSafeDrySpot(-19000f + nhDx, -14650f + nhDz) // Detached NW Arctic Island
+        val nh5 = findSafeDrySpot(-11200f + nhDx, -7900f + nhDz)  // Detached SE Arctic Island
         connectResolvedTowns(nh0, nh1, 13.0f, 14.0f)
-        connectResolvedTowns(nh1, nh2, 14.0f, 12.8f)
-        connectResolvedTowns(nh0, nh3, 13.0f, 13.2f)
-        connectResolvedTowns(nh3, nh4, 13.2f, 13.4f)
-        connectResolvedTowns(nh4, nh5, 13.4f, 12.6f)
+        connectResolvedTowns(nh1, nh2, 14.0f, 13.4f)
+        connectResolvedTowns(nh2, nh3, 13.4f, 12.8f)
         nh0?.let { addAnnoSettlement(it[0], it[1], scale = 4.8f, houseCount = 10, style = RegionStyle.NORDIC, hasMarketHall = false, hasWarehouse = true, hasPasture = true, hasWheat = false, hasTower = true) }
         nh1?.let { addAnnoSettlement(it[0], it[1], scale = 5.4f, houseCount = 14, style = RegionStyle.NORDIC, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = false, hasTower = true) }
-        nh2?.let { addAnnoSettlement(it[0], it[1], scale = 4.6f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = false, hasTower = true) }
-        nh3?.let { addAnnoSettlement(it[0], it[1], scale = 4.9f, houseCount = 11, style = RegionStyle.NORDIC, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = false, hasTower = false) }
-        nh4?.let { addAnnoSettlement(it[0], it[1], scale = 5.0f, houseCount = 12, style = RegionStyle.NORDIC, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = false, hasTower = true) }
+        nh2?.let { addAnnoSettlement(it[0], it[1], scale = 4.9f, houseCount = 11, style = RegionStyle.NORDIC, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = false, hasTower = false) }
+        nh3?.let { addAnnoSettlement(it[0], it[1], scale = 4.6f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = false, hasTower = true) }
+        nh4?.let { addAnnoSettlement(it[0], it[1], scale = 5.0f, houseCount = 12, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = false, hasTower = true) }
         nh5?.let { addAnnoSettlement(it[0], it[1], scale = 4.6f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = false, hasTower = true) }
 
         // =========================================================================
-        // 4. SOLARIS (NE Full-Sized Twin-Horned Anvil — 6 Terracotta Sun Citadels)
+        // 4. SOLARIS (NNE Twin-Block Angular Tectonic Rift — 6 Terracotta Sun Citadels)
         // =========================================================================
-        val sl0 = findSafeDrySpot(10600f, -13800f)
-        val sl1 = findSafeDrySpot(14800f, -14200f)
-        val sl2 = findSafeDrySpot(18600f, -13400f)
-        val sl3 = findSafeDrySpot(10800f, -9600f)
-        val sl4 = findSafeDrySpot(17600f, -9800f)
-        val sl5 = findSafeDrySpot(17800f, -7600f)
-        connectResolvedTowns(sl0, sl1, 13.0f, 14.4f)
-        connectResolvedTowns(sl1, sl2, 14.4f, 12.8f)
-        connectResolvedTowns(sl0, sl3, 13.0f, 12.8f)
-        connectResolvedTowns(sl2, sl4, 12.8f, 13.8f)
+        val slDx = WorldGeography.SOLARIS_DX; val slDz = WorldGeography.SOLARIS_DZ
+        val sl0 = findSafeDrySpot(9800f + slDx, -11500f + slDz)
+        val sl1 = findSafeDrySpot(11200f + slDx, -14000f + slDz)
+        val sl2 = findSafeDrySpot(13500f + slDx, -14600f + slDz)
+        val sl3 = findSafeDrySpot(14800f + slDx, -11400f + slDz) // Central Canyon Isthmus
+        val sl4 = findSafeDrySpot(18200f + slDx, -9000f + slDz)  // SE Red-Anvil Slab
+        val sl5 = findSafeDrySpot(19400f + slDx, -11400f + slDz)
+        connectResolvedTowns(sl0, sl1, 13.0f, 14.2f)
+        connectResolvedTowns(sl1, sl2, 14.2f, 12.8f)
+        connectResolvedTowns(sl1, sl3, 14.2f, 13.2f)
+        connectResolvedTowns(sl3, sl4, 13.2f, 13.8f)
         connectResolvedTowns(sl4, sl5, 13.8f, 12.6f)
         sl0?.let { addAnnoSettlement(it[0], it[1], scale = 4.8f, houseCount = 10, style = RegionStyle.CANYON, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
         sl1?.let { addAnnoSettlement(it[0], it[1], scale = 5.5f, houseCount = 14, style = RegionStyle.CANYON, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
         sl2?.let { addAnnoSettlement(it[0], it[1], scale = 4.8f, houseCount = 10, style = RegionStyle.CANYON, hasMarketHall = false, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
-        sl3?.let { addAnnoSettlement(it[0], it[1], scale = 4.6f, houseCount = 10, style = RegionStyle.CANYON, hasMarketHall = true, hasWarehouse = false, hasPasture = true, hasWheat = true, hasTower = false) }
+        sl3?.let { addAnnoSettlement(it[0], it[1], scale = 4.7f, houseCount = 10, style = RegionStyle.CANYON, hasMarketHall = true, hasWarehouse = false, hasPasture = true, hasWheat = true, hasTower = false) }
         sl4?.let { addAnnoSettlement(it[0], it[1], scale = 5.2f, houseCount = 12, style = RegionStyle.CANYON, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
         sl5?.let { addAnnoSettlement(it[0], it[1], scale = 4.6f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
 
         // =========================================================================
-        // 5. SAHARANIA (SW Full-Sized Erg Shield & Horn — 6 Oasis & Savanna Cities)
+        // 5. SAHARANIA (SSW Tapered Desert Wedge + Detached SE Madagascar Island — 6 Oasis Cities)
         // =========================================================================
-        val sh0 = findSafeDrySpot(-18400f, 8200f)
-        val sh1 = findSafeDrySpot(-14600f, 8200f)
-        val sh2 = findSafeDrySpot(-10600f, 8400f)
-        val sh3 = findSafeDrySpot(-14200f, 11200f)
-        val sh4 = findSafeDrySpot(-13800f, 13400f)
-        val sh5 = findSafeDrySpot(-11800f, 14600f)
+        val shDx = WorldGeography.SAHARANIA_DX; val shDz = WorldGeography.SAHARANIA_DZ
+        val sh0 = findSafeDrySpot(-18600f + shDx, 8300f + shDz)
+        val sh1 = findSafeDrySpot(-15000f + shDx, 8000f + shDz)
+        val sh2 = findSafeDrySpot(-11200f + shDx, 8300f + shDz)
+        val sh3 = findSafeDrySpot(-17250f + shDx, 11150f + shDz)
+        val sh4 = findSafeDrySpot(-17650f + shDx, 13700f + shDz)
+        val sh5 = findSafeDrySpot(-10200f + shDx, 13350f + shDz) // Detached Madagascar SE Island
         connectResolvedTowns(sh0, sh1, 13.0f, 14.0f)
         connectResolvedTowns(sh1, sh2, 14.0f, 12.8f)
-        connectResolvedTowns(sh1, sh3, 14.0f, 13.2f)
+        connectResolvedTowns(sh0, sh3, 13.0f, 13.2f)
         connectResolvedTowns(sh3, sh4, 13.2f, 12.8f)
-        connectResolvedTowns(sh4, sh5, 12.8f, 12.6f)
         sh0?.let { addAnnoSettlement(it[0], it[1], scale = 5.0f, houseCount = 12, style = RegionStyle.OASIS, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
         sh1?.let { addAnnoSettlement(it[0], it[1], scale = 5.4f, houseCount = 14, style = RegionStyle.OASIS, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
         sh2?.let { addAnnoSettlement(it[0], it[1], scale = 4.8f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
         sh3?.let { addAnnoSettlement(it[0], it[1], scale = 4.8f, houseCount = 10, style = RegionStyle.OASIS, hasMarketHall = true, hasWarehouse = false, hasPasture = true, hasWheat = true, hasTower = false) }
-        sh4?.let { addAnnoSettlement(it[0], it[1], scale = 4.6f, houseCount = 10, style = RegionStyle.TROPICAL, hasMarketHall = false, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
-        sh5?.let { addAnnoSettlement(it[0], it[1], scale = 4.8f, houseCount = 11, style = RegionStyle.OASIS, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
+        sh4?.let { addAnnoSettlement(it[0], it[1], scale = 4.6f, houseCount = 10, style = RegionStyle.OASIS, hasMarketHall = false, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
+        sh5?.let { addAnnoSettlement(it[0], it[1], scale = 4.9f, houseCount = 12, style = RegionStyle.TROPICAL, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
 
         // =========================================================================
-        // 6. VERDANTIA (SE Full-Sized 4-Winged Tropical Star — 6 Rainforest Cities)
+        // 6. VERDANTIA (ESE Multi-Island Tropical Archipelago — 6 Island Rainforest Cities)
         // =========================================================================
-        val vd0 = findSafeDrySpot(11400f, 8400f)
-        val vd1 = findSafeDrySpot(14600f, 11000f)
-        val vd2 = findSafeDrySpot(18200f, 8600f)
-        val vd3 = findSafeDrySpot(11800f, 14200f)
-        val vd4 = findSafeDrySpot(18000f, 13800f)
-        val vd5 = findSafeDrySpot(17800f, 11200f)
-        connectResolvedTowns(vd0, vd1, 12.8f, 14.2f)
-        connectResolvedTowns(vd1, vd2, 14.2f, 12.8f)
-        connectResolvedTowns(vd1, vd3, 14.2f, 12.6f)
-        connectResolvedTowns(vd1, vd5, 14.2f, 13.0f)
-        connectResolvedTowns(vd5, vd4, 13.0f, 12.6f)
+        val vdDx = WorldGeography.VERDANTIA_DX; val vdDz = WorldGeography.VERDANTIA_DZ
+        val vd0 = findSafeDrySpot(10200f + vdDx, 7800f + vdDz)  // Island A (NW Sumatra)
+        val vd1 = findSafeDrySpot(12300f + vdDx, 9400f + vdDz)  // Island A (NW Sumatra)
+        val vd2 = findSafeDrySpot(12000f + vdDx, 14500f + vdDz) // Island B (SW Borneo)
+        val vd3 = findSafeDrySpot(14700f + vdDx, 15350f + vdDz) // Island B (SW Borneo)
+        val vd4 = findSafeDrySpot(18800f + vdDx, 8200f + vdDz)  // Island C (NE Luzon)
+        val vd5 = findSafeDrySpot(19300f + vdDx, 14200f + vdDz) // Island D (SE Sulawesi)
+        connectResolvedTowns(vd0, vd1, 12.8f, 13.6f)
+        connectResolvedTowns(vd2, vd3, 14.0f, 12.8f)
         vd0?.let { addAnnoSettlement(it[0], it[1], scale = 4.8f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
-        vd1?.let { addAnnoSettlement(it[0], it[1], scale = 5.4f, houseCount = 14, style = RegionStyle.TROPICAL, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
-        vd2?.let { addAnnoSettlement(it[0], it[1], scale = 4.8f, houseCount = 10, style = RegionStyle.TROPICAL, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = false) }
-        vd3?.let { addAnnoSettlement(it[0], it[1], scale = 4.6f, houseCount = 10, style = RegionStyle.TROPICAL, hasMarketHall = false, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
-        vd4?.let { addAnnoSettlement(it[0], it[1], scale = 4.8f, houseCount = 10, style = RegionStyle.TROPICAL, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
-        vd5?.let { addAnnoSettlement(it[0], it[1], scale = 4.7f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
+        vd1?.let { addAnnoSettlement(it[0], it[1], scale = 4.9f, houseCount = 11, style = RegionStyle.TROPICAL, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
+        vd2?.let { addAnnoSettlement(it[0], it[1], scale = 5.4f, houseCount = 14, style = RegionStyle.TROPICAL, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
+        vd3?.let { addAnnoSettlement(it[0], it[1], scale = 4.6f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = false, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
+        vd4?.let { addAnnoSettlement(it[0], it[1], scale = 4.9f, houseCount = 11, style = RegionStyle.TROPICAL, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
+        vd5?.let { addAnnoSettlement(it[0], it[1], scale = 4.8f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
 
         // =========================================================================
-        // 7. VALERIA (North Twin-Cape Horseshoe Crown — 5 European Anno Towns)
+        // 7. VALERIA (NNW Horizontal Butterfly Twin-Wing — 5 European Anno Towns)
         // =========================================================================
-        val va0 = findSafeDrySpot(0f, -15200f)
-        val va1 = findSafeDrySpot(-3600f, -13600f)
-        val va2 = findSafeDrySpot(-4200f, -10400f)
-        val va3 = findSafeDrySpot(3600f, -13600f)
-        val va4 = findSafeDrySpot(4000f, -10600f)
+        val vaDx = WorldGeography.VALERIA_DX; val vaDz = WorldGeography.VALERIA_DZ
+        val va0 = findSafeDrySpot(-100f + vaDx, -12850f + vaDz)  // Central Isthmus Bridge Capital
+        val va1 = findSafeDrySpot(-4350f + vaDx, -12900f + vaDz) // West Wing Heartland
+        val va2 = findSafeDrySpot(-4550f + vaDx, -10100f + vaDz) // West Wing South Port
+        val va3 = findSafeDrySpot(4100f + vaDx, -12650f + vaDz)  // East Wing Heartland
+        val va4 = findSafeDrySpot(4350f + vaDx, -10000f + vaDz)  // East Wing South Port
         connectResolvedTowns(va0, va1, 14.0f, 13.0f)
         connectResolvedTowns(va1, va2, 13.0f, 12.6f)
         connectResolvedTowns(va0, va3, 14.0f, 13.0f)
         connectResolvedTowns(va3, va4, 13.0f, 12.6f)
         va0?.let { addAnnoSettlement(it[0], it[1], scale = 5.4f, houseCount = 14, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
-        va1?.let { addAnnoSettlement(it[0], it[1], scale = 4.9f, houseCount = 11, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = false) }
+        va1?.let { addAnnoSettlement(it[0], it[1], scale = 5.0f, houseCount = 12, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = false) }
         va2?.let { addAnnoSettlement(it[0], it[1], scale = 4.7f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
-        va3?.let { addAnnoSettlement(it[0], it[1], scale = 4.9f, houseCount = 11, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
+        va3?.let { addAnnoSettlement(it[0], it[1], scale = 5.0f, houseCount = 12, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
         va4?.let { addAnnoSettlement(it[0], it[1], scale = 4.7f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
 
         // =========================================================================
-        // 8. SYLVANIA (South Tri-Peninsula Trident Star — 5 European Anno Towns)
+        // 8. SYLVANIA (SSE Sweeping 3-Armed Sea-Star — 5 European Anno Towns)
         // =========================================================================
-        val sy0 = findSafeDrySpot(0f, 12800f)
-        val sy1 = findSafeDrySpot(-3400f, 10600f)
-        val sy2 = findSafeDrySpot(3600f, 10500f)
-        val sy3 = findSafeDrySpot(150f, 15600f)
-        val sy4 = findSafeDrySpot(-4600f, 9200f)
+        val syDx = WorldGeography.SYLVANIA_DX; val syDz = WorldGeography.SYLVANIA_DZ
+        val sy0 = findSafeDrySpot(-100f + syDx, 12650f + syDz)
+        val sy1 = findSafeDrySpot(-3250f + syDx, 10750f + syDz)
+        val sy2 = findSafeDrySpot(3250f + syDx, 11750f + syDz)
+        val sy3 = findSafeDrySpot(750f + syDx, 15500f + syDz)
+        val sy4 = findSafeDrySpot(-5200f + syDx, 9200f + syDz)
         connectResolvedTowns(sy0, sy1, 14.2f, 13.0f)
         connectResolvedTowns(sy0, sy2, 14.2f, 13.0f)
         connectResolvedTowns(sy0, sy3, 14.2f, 13.2f)
@@ -2449,17 +2458,17 @@ object WorldSettlementBuilder {
         sy4?.let { addAnnoSettlement(it[0], it[1], scale = 4.6f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
 
         // =========================================================================
-        // 9. AVALON (West S-Curved Serpentine Ridge — 5 European Anno Towns)
+        // 9. AVALON (WSW Vertical Boot-Spine + Detached Western Emerald Isle — 5 Towns)
         // =========================================================================
-        val av0 = findSafeDrySpot(-21000f, 0f)
-        val av1 = findSafeDrySpot(-24100f, 2300f)
-        val av2 = findSafeDrySpot(-21200f, 3200f)
-        val av3 = findSafeDrySpot(-17900f, -2250f)
-        val av4 = findSafeDrySpot(-20600f, -3100f)
+        val avDx = WorldGeography.AVALON_DX; val avDz = WorldGeography.AVALON_DZ
+        val av0 = findSafeDrySpot(-19200f + avDx, -1200f + avDz) // Boot-Spine Center
+        val av1 = findSafeDrySpot(-19300f + avDx, 1300f + avDz)  // Boot-Spine South
+        val av2 = findSafeDrySpot(-16800f + avDx, 3200f + avDz)  // SE Boot Heel
+        val av3 = findSafeDrySpot(-25450f + avDx, -800f + avDz)  // Detached Western Emerald Isle North
+        val av4 = findSafeDrySpot(-25050f + avDx, 2450f + avDz)  // Detached Western Emerald Isle South
         connectResolvedTowns(av0, av1, 14.0f, 13.0f)
         connectResolvedTowns(av1, av2, 13.0f, 12.6f)
-        connectResolvedTowns(av0, av3, 14.0f, 13.0f)
-        connectResolvedTowns(av3, av4, 13.0f, 12.6f)
+        connectResolvedTowns(av3, av4, 13.4f, 12.8f)
         av0?.let { addAnnoSettlement(it[0], it[1], scale = 5.4f, houseCount = 14, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
         av1?.let { addAnnoSettlement(it[0], it[1], scale = 5.0f, houseCount = 12, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
         av2?.let { addAnnoSettlement(it[0], it[1], scale = 4.7f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
@@ -2467,30 +2476,31 @@ object WorldSettlementBuilder {
         av4?.let { addAnnoSettlement(it[0], it[1], scale = 4.7f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
 
         // =========================================================================
-        // 10. ELDORIA (East Ring-Lagoon Archipelago Crown — 5 European Anno Towns)
+        // 10. ELDORIA (ENE 360° Ring-Atoll + Royal Central Citadel Island — 5 Towns)
         // =========================================================================
-        val el0 = findSafeDrySpot(17600f, 0f)
-        val el1 = findSafeDrySpot(20800f, -3250f)
-        val el2 = findSafeDrySpot(24600f, -2650f)
-        val el3 = findSafeDrySpot(21200f, 3200f)
-        val el4 = findSafeDrySpot(24800f, 2700f)
-        connectResolvedTowns(el0, el1, 14.2f, 13.0f)
+        val elDx = WorldGeography.ELDORIA_DX; val elDz = WorldGeography.ELDORIA_DZ
+        val el0 = findSafeDrySpot(16000f + elDx, 0f + elDz)      // West Ring Arc
+        val el1 = findSafeDrySpot(18200f + elDx, -3500f + elDz)  // NW Ring Arc
+        val el2 = findSafeDrySpot(21500f + elDx, -4300f + elDz)  // North Ring Crown
+        val el3 = findSafeDrySpot(18200f + elDx, 3500f + elDz)   // SW Ring Arc
+        val el4 = findSafeDrySpot(21000f + elDx, 0f + elDz)      // Royal Central Citadel Island inside Inland Sea!
+        connectResolvedTowns(el0, el1, 14.0f, 13.0f)
         connectResolvedTowns(el1, el2, 13.0f, 12.6f)
-        connectResolvedTowns(el0, el3, 14.2f, 13.0f)
-        connectResolvedTowns(el3, el4, 13.0f, 12.6f)
-        el0?.let { addAnnoSettlement(it[0], it[1], scale = 5.4f, houseCount = 14, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
-        el1?.let { addAnnoSettlement(it[0], it[1], scale = 5.0f, houseCount = 11, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
+        connectResolvedTowns(el0, el3, 14.0f, 13.0f)
+        el0?.let { addAnnoSettlement(it[0], it[1], scale = 5.2f, houseCount = 12, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
+        el1?.let { addAnnoSettlement(it[0], it[1], scale = 4.9f, houseCount = 11, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
         el2?.let { addAnnoSettlement(it[0], it[1], scale = 4.7f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
-        el3?.let { addAnnoSettlement(it[0], it[1], scale = 5.0f, houseCount = 11, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = false) }
-        el4?.let { addAnnoSettlement(it[0], it[1], scale = 4.7f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
+        el3?.let { addAnnoSettlement(it[0], it[1], scale = 4.9f, houseCount = 11, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = false) }
+        el4?.let { addAnnoSettlement(it[0], it[1], scale = 5.4f, houseCount = 14, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
 
         // =========================================================================
         // 11. ISLANDS: PELAGIA CORAL HARBOR & IGNIS VOLCANIC FORTRESS
+        // (All 20 WorldGeography.uninhabitedIslands intentionally remain 100% wild & uninhabited!)
         // =========================================================================
-        findSafeDrySpot(11600f, 1650f)?.let {
+        findSafeDrySpot(WorldGeography.PELAGIA_X + 200f, WorldGeography.PELAGIA_Z + 450f)?.let {
             addAnnoSettlement(it[0], it[1], scale = 4.4f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = false, hasTower = true)
         }
-        findSafeDrySpot(-11150f, 750f)?.let {
+        findSafeDrySpot(WorldGeography.IGNIS_X + 450f, WorldGeography.IGNIS_Z + 150f)?.let {
             addAnnoSettlement(it[0], it[1], scale = 4.2f, houseCount = 8, style = RegionStyle.VOLCANIC, hasMarketHall = false, hasWarehouse = true, hasPasture = false, hasWheat = false, hasTower = true)
         }
 

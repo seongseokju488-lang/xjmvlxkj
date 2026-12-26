@@ -761,34 +761,34 @@ object WorldAquaticLifeBuilder {
         // 4. Pelagia Coral Reef Atoll + All 8 Outer-Continent Coastal Seas, Bays, Fjords & Ocean Straits!
         val oceanRegions = arrayOf(
             // Pelagia Emerald Atoll Outer Ring
-            Triple("salt_pelagia_ring_1", floatArrayOf(12400f, 650f), reefTropicalPool),
-            Triple("salt_pelagia_ring_2", floatArrayOf(10800f, 1950f), reefOuterPool),
+            Triple("salt_pelagia_ring_1", floatArrayOf(WorldGeography.PELAGIA_X + 1000f, WorldGeography.PELAGIA_Z - 550f), reefTropicalPool),
+            Triple("salt_pelagia_ring_2", floatArrayOf(WorldGeography.PELAGIA_X - 600f, WorldGeography.PELAGIA_Z + 750f), reefOuterPool),
             // Nordheim Central Fjord Sea
-            Triple("salt_nordheim_fjord_1", floatArrayOf(-13200f, -10600f), arrayOf(FishSpecies.BLUEFIN_TUNA, FishSpecies.SILVER_SARDINE, FishSpecies.RED_SNAPPER)),
-            Triple("salt_nordheim_fjord_2", floatArrayOf(-11600f, -11200f), pelagicPool),
-            Triple("salt_nordheim_west", floatArrayOf(-18200f, -10200f), arrayOf(FishSpecies.BLUEFIN_TUNA, FishSpecies.SILVER_SARDINE, FishSpecies.MANTA_RAY)),
+            Triple("salt_nordheim_fjord_1", floatArrayOf(-13200f + WorldGeography.NORDHEIM_DX, -10600f + WorldGeography.NORDHEIM_DZ), arrayOf(FishSpecies.BLUEFIN_TUNA, FishSpecies.SILVER_SARDINE, FishSpecies.RED_SNAPPER)),
+            Triple("salt_nordheim_fjord_2", floatArrayOf(-11600f + WorldGeography.NORDHEIM_DX, -11200f + WorldGeography.NORDHEIM_DZ), pelagicPool),
+            Triple("salt_nordheim_west", floatArrayOf(-18200f + WorldGeography.NORDHEIM_DX, -10200f + WorldGeography.NORDHEIM_DZ), arrayOf(FishSpecies.BLUEFIN_TUNA, FishSpecies.SILVER_SARDINE, FishSpecies.MANTA_RAY)),
             // Solaris Coastal Bays
-            Triple("salt_solaris_bay_1", floatArrayOf(13200f, -8400f), pelagicPool),
-            Triple("salt_solaris_bay_2", floatArrayOf(16600f, -15800f), arrayOf(FishSpecies.BLUEFIN_TUNA, FishSpecies.MANTA_RAY, FishSpecies.SILVER_SARDINE)),
-            Triple("salt_solaris_south", floatArrayOf(14400f, -6600f), reefOuterPool),
+            Triple("salt_solaris_bay_1", floatArrayOf(13200f + WorldGeography.SOLARIS_DX, -8400f + WorldGeography.SOLARIS_DZ), pelagicPool),
+            Triple("salt_solaris_bay_2", floatArrayOf(16600f + WorldGeography.SOLARIS_DX, -15800f + WorldGeography.SOLARIS_DZ), arrayOf(FishSpecies.BLUEFIN_TUNA, FishSpecies.MANTA_RAY, FishSpecies.SILVER_SARDINE)),
+            Triple("salt_solaris_south", floatArrayOf(14400f + WorldGeography.SOLARIS_DX, -6600f + WorldGeography.SOLARIS_DZ), reefOuterPool),
             // Saharania Warm Coastal Coves
-            Triple("salt_saharania_cove_1", floatArrayOf(-10800f, 12800f), pelagicPool),
-            Triple("salt_saharania_cove_2", floatArrayOf(-17800f, 6400f), reefOuterPool),
-            Triple("salt_saharania_east", floatArrayOf(-9800f, 9600f), reefTropicalPool),
+            Triple("salt_saharania_cove_1", floatArrayOf(-10800f + WorldGeography.SAHARANIA_DX, 12800f + WorldGeography.SAHARANIA_DZ), pelagicPool),
+            Triple("salt_saharania_cove_2", floatArrayOf(-17800f + WorldGeography.SAHARANIA_DX, 6400f + WorldGeography.SAHARANIA_DZ), reefOuterPool),
+            Triple("salt_saharania_east", floatArrayOf(-9800f + WorldGeography.SAHARANIA_DX, 9600f + WorldGeography.SAHARANIA_DZ), reefTropicalPool),
             // Verdantia Turquoise Tropical Starfish Bays
-            Triple("salt_verdantia_bay_1", floatArrayOf(14800f, 8200f), reefTropicalPool),
-            Triple("salt_verdantia_bay_2", floatArrayOf(11000f, 11400f), reefOuterPool),
-            Triple("salt_verdantia_bay_3", floatArrayOf(16600f, 12400f), reefTropicalPool),
-            // New Sister Continents' Bays, Gulfs & Inland Sea (Valeria, Sylvania, Avalon, Eldoria)
-            Triple("salt_valeria_bay_1", floatArrayOf(-1400f, -9400f), pelagicPool),
-            Triple("salt_valeria_bay_2", floatArrayOf(1800f, -9200f), arrayOf(FishSpecies.SILVER_SARDINE, FishSpecies.BLUEFIN_TUNA, FishSpecies.RED_SNAPPER, FishSpecies.MAHI_MAHI)),
-            Triple("salt_sylvania_gulf_1", floatArrayOf(-1800f, 8800f), reefOuterPool),
-            Triple("salt_sylvania_gulf_2", floatArrayOf(2200f, 9200f), pelagicPool),
-            Triple("salt_avalon_gulf_1", floatArrayOf(-16800f, 2800f), pelagicPool),
-            Triple("salt_avalon_gulf_2", floatArrayOf(-17600f, -2600f), reefOuterPool),
-            Triple("salt_eldoria_lagoon_1", floatArrayOf(21600f, 400f), reefTropicalPool),
-            Triple("salt_eldoria_lagoon_2", floatArrayOf(22800f, -600f), reefOuterPool),
-            // Open Inter-Continental Ocean Straits (massive pelagic baitballs & tuna!)
+            Triple("salt_verdantia_bay_1", floatArrayOf(14800f + WorldGeography.VERDANTIA_DX, 8200f + WorldGeography.VERDANTIA_DZ), reefTropicalPool),
+            Triple("salt_verdantia_bay_2", floatArrayOf(11000f + WorldGeography.VERDANTIA_DX, 11400f + WorldGeography.VERDANTIA_DZ), reefOuterPool),
+            Triple("salt_verdantia_bay_3", floatArrayOf(16600f + WorldGeography.VERDANTIA_DX, 12400f + WorldGeography.VERDANTIA_DZ), reefTropicalPool),
+            // Sister Continents' Bays, Gulfs & Inland Sea (Valeria, Sylvania, Avalon, Eldoria)
+            Triple("salt_valeria_bay_1", floatArrayOf(-1400f + WorldGeography.VALERIA_DX, -9400f + WorldGeography.VALERIA_DZ), pelagicPool),
+            Triple("salt_valeria_bay_2", floatArrayOf(1800f + WorldGeography.VALERIA_DX, -9200f + WorldGeography.VALERIA_DZ), arrayOf(FishSpecies.SILVER_SARDINE, FishSpecies.BLUEFIN_TUNA, FishSpecies.RED_SNAPPER, FishSpecies.MAHI_MAHI)),
+            Triple("salt_sylvania_gulf_1", floatArrayOf(-1800f + WorldGeography.SYLVANIA_DX, 8800f + WorldGeography.SYLVANIA_DZ), reefOuterPool),
+            Triple("salt_sylvania_gulf_2", floatArrayOf(2200f + WorldGeography.SYLVANIA_DX, 9200f + WorldGeography.SYLVANIA_DZ), pelagicPool),
+            Triple("salt_avalon_gulf_1", floatArrayOf(-16800f + WorldGeography.AVALON_DX, 2800f + WorldGeography.AVALON_DZ), pelagicPool),
+            Triple("salt_avalon_gulf_2", floatArrayOf(-17600f + WorldGeography.AVALON_DX, -2600f + WorldGeography.AVALON_DZ), reefOuterPool),
+            Triple("salt_eldoria_lagoon_1", floatArrayOf(21600f + WorldGeography.ELDORIA_DX, 400f + WorldGeography.ELDORIA_DZ), reefTropicalPool),
+            Triple("salt_eldoria_lagoon_2", floatArrayOf(22800f + WorldGeography.ELDORIA_DX, -600f + WorldGeography.ELDORIA_DZ), reefOuterPool),
+            // Open Inter-Continental Ocean Straits & Uninhabited Coral Atoll Reefs!
             Triple("salt_strait_nw", floatArrayOf(-7600f, -5800f), pelagicPool),
             Triple("salt_strait_ne", floatArrayOf(7600f, -5800f), pelagicPool),
             Triple("salt_strait_sw", floatArrayOf(-7600f, 5800f), pelagicPool),
@@ -796,7 +796,10 @@ object WorldAquaticLifeBuilder {
             Triple("salt_strait_n", floatArrayOf(0f, -7200f), pelagicPool),
             Triple("salt_strait_s", floatArrayOf(0f, 7200f), pelagicPool),
             Triple("salt_strait_w", floatArrayOf(-10400f, 0f), pelagicPool),
-            Triple("salt_strait_e", floatArrayOf(9800f, -1200f), reefOuterPool)
+            Triple("salt_strait_e", floatArrayOf(9800f, -1200f), reefOuterPool),
+            Triple("salt_uninhabited_atoll_e", floatArrayOf(15400f, -1600f), reefTropicalPool),
+            Triple("salt_uninhabited_atoll_far_e", floatArrayOf(28400f, 6200f), reefTropicalPool),
+            Triple("salt_uninhabited_lagoon_sw", floatArrayOf(-22200f, 18200f), reefOuterPool)
         )
         for ((oid, pos, pool) in oceanRegions) {
             var cx = pos[0]; var cz = pos[1]
@@ -936,25 +939,28 @@ object WorldAquaticLifeBuilder {
         // 3. Pelagia Coral Reef & Inter-Continental Deep Ocean Straits + Outer Continent Bays/Fjords
         val deepSeaZones = arrayOf(
             // Pelagia Coral Reef Sharks & Migrating Humpbacks
-            Triple("mega_pelagia_reef", floatArrayOf(10200f, 1400f), arrayOf(FishSpecies.HUMPBACK_WHALE, FishSpecies.REEF_SHARK, FishSpecies.REEF_SHARK, FishSpecies.REEF_SHARK, FishSpecies.GREAT_WHITE_SHARK)),
+            Triple("mega_pelagia_reef", floatArrayOf(WorldGeography.PELAGIA_X - 1200f, WorldGeography.PELAGIA_Z + 200f), arrayOf(FishSpecies.HUMPBACK_WHALE, FishSpecies.REEF_SHARK, FishSpecies.REEF_SHARK, FishSpecies.REEF_SHARK, FishSpecies.GREAT_WHITE_SHARK)),
             // Nordheim Glacial Fjord Sea — Orca Whale Pod & Blue Whale!
-            Triple("mega_nordheim_fjord", floatArrayOf(-12400f, -10800f), arrayOf(FishSpecies.BLUE_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.GREAT_WHITE_SHARK)),
+            Triple("mega_nordheim_fjord", floatArrayOf(-12400f + WorldGeography.NORDHEIM_DX, -10800f + WorldGeography.NORDHEIM_DZ), arrayOf(FishSpecies.BLUE_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.GREAT_WHITE_SHARK)),
             // Solaris Northern Ocean
-            Triple("mega_solaris_sea", floatArrayOf(12800f, -7600f), arrayOf(FishSpecies.HUMPBACK_WHALE, FishSpecies.HUMPBACK_WHALE, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.GREAT_WHITE_SHARK)),
+            Triple("mega_solaris_sea", floatArrayOf(12800f + WorldGeography.SOLARIS_DX, -7600f + WorldGeography.SOLARIS_DZ), arrayOf(FishSpecies.HUMPBACK_WHALE, FishSpecies.HUMPBACK_WHALE, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.GREAT_WHITE_SHARK)),
             // Saharania Warm Southern Strait
-            Triple("mega_saharania_sea", floatArrayOf(-10200f, 13200f), arrayOf(FishSpecies.BLUE_WHALE, FishSpecies.HUMPBACK_WHALE, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.REEF_SHARK, FishSpecies.REEF_SHARK)),
+            Triple("mega_saharania_sea", floatArrayOf(-10200f + WorldGeography.SAHARANIA_DX, 13200f + WorldGeography.SAHARANIA_DZ), arrayOf(FishSpecies.BLUE_WHALE, FishSpecies.HUMPBACK_WHALE, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.REEF_SHARK, FishSpecies.REEF_SHARK)),
             // Verdantia Turquoise Tropical Bays
-            Triple("mega_verdantia_sea", floatArrayOf(14800f, 7400f), arrayOf(FishSpecies.HUMPBACK_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.REEF_SHARK, FishSpecies.REEF_SHARK, FishSpecies.GREAT_WHITE_SHARK)),
+            Triple("mega_verdantia_sea", floatArrayOf(14800f + WorldGeography.VERDANTIA_DX, 7400f + WorldGeography.VERDANTIA_DZ), arrayOf(FishSpecies.HUMPBACK_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.REEF_SHARK, FishSpecies.REEF_SHARK, FishSpecies.GREAT_WHITE_SHARK)),
             // All 4 Grand Inter-Continental Ocean Straits
             Triple("mega_strait_nw", floatArrayOf(-7600f, -5600f), arrayOf(FishSpecies.BLUE_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.GREAT_WHITE_SHARK)),
             Triple("mega_strait_ne", floatArrayOf(7600f, -5600f), arrayOf(FishSpecies.HUMPBACK_WHALE, FishSpecies.HUMPBACK_WHALE, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.GREAT_WHITE_SHARK)),
             Triple("mega_strait_sw", floatArrayOf(-7600f, 5600f), arrayOf(FishSpecies.BLUE_WHALE, FishSpecies.HUMPBACK_WHALE, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.REEF_SHARK)),
             Triple("mega_strait_se", floatArrayOf(7600f, 5600f), arrayOf(FishSpecies.HUMPBACK_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.REEF_SHARK, FishSpecies.REEF_SHARK)),
-            // New Continents' Dramatic Bays & Inland Lagoon (Valeria, Sylvania, Avalon, Eldoria)
-            Triple("mega_valeria_bay", floatArrayOf(0f, -9400f), arrayOf(FishSpecies.BLUE_WHALE, FishSpecies.HUMPBACK_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.REEF_SHARK)),
-            Triple("mega_sylvania_gulf", floatArrayOf(0f, 8400f), arrayOf(FishSpecies.HUMPBACK_WHALE, FishSpecies.HUMPBACK_WHALE, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.REEF_SHARK)),
-            Triple("mega_avalon_gulf", floatArrayOf(-16800f, 3000f), arrayOf(FishSpecies.BLUE_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.GREAT_WHITE_SHARK)),
-            Triple("mega_eldoria_lagoon", floatArrayOf(22600f, 200f), arrayOf(FishSpecies.HUMPBACK_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.REEF_SHARK, FishSpecies.REEF_SHARK, FishSpecies.GREAT_WHITE_SHARK))
+            // Sister Continents' Dramatic Bays & Inland Lagoon (Valeria, Sylvania, Avalon, Eldoria)
+            Triple("mega_valeria_bay", floatArrayOf(0f + WorldGeography.VALERIA_DX, -9400f + WorldGeography.VALERIA_DZ), arrayOf(FishSpecies.BLUE_WHALE, FishSpecies.HUMPBACK_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.REEF_SHARK)),
+            Triple("mega_sylvania_gulf", floatArrayOf(0f + WorldGeography.SYLVANIA_DX, 8400f + WorldGeography.SYLVANIA_DZ), arrayOf(FishSpecies.HUMPBACK_WHALE, FishSpecies.HUMPBACK_WHALE, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.REEF_SHARK)),
+            Triple("mega_avalon_gulf", floatArrayOf(-16800f + WorldGeography.AVALON_DX, 3000f + WorldGeography.AVALON_DZ), arrayOf(FishSpecies.BLUE_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.GREAT_WHITE_SHARK)),
+            Triple("mega_eldoria_lagoon", floatArrayOf(22600f + WorldGeography.ELDORIA_DX, 200f + WorldGeography.ELDORIA_DZ), arrayOf(FishSpecies.HUMPBACK_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.REEF_SHARK, FishSpecies.REEF_SHARK, FishSpecies.GREAT_WHITE_SHARK)),
+            // Open-Ocean Uninhabited Atoll & Deep-Sea Migratory Corridors
+            Triple("mega_uninhabited_east_sea", floatArrayOf(27200f, 3400f), arrayOf(FishSpecies.BLUE_WHALE, FishSpecies.HUMPBACK_WHALE, FishSpecies.REEF_SHARK, FishSpecies.REEF_SHARK)),
+            Triple("mega_uninhabited_west_sea", floatArrayOf(-18200f, -2400f), arrayOf(FishSpecies.ORCA_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.GREAT_WHITE_SHARK))
         )
         for ((pid, pos, pool) in deepSeaZones) {
             var cx = pos[0]; var cz = pos[1]

@@ -3,9 +3,12 @@ package com.example
 import android.graphics.Bitmap
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -42,6 +45,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Remove
@@ -63,6 +67,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,10 +88,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import com.example.anno3d.AnnoGlRenderer
 import com.example.anno3d.AnnoGlView
 import com.example.anno3d.WeatherType
 import com.example.anno3d.WorldGeography
+import com.example.ui.CoverEntryMode
+import com.example.ui.GameCoverScreen
 import com.example.ui.theme.WeightOfTheCrownTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -98,16 +106,48 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             WeightOfTheCrownTheme {
-                AnnoDioramaScreen()
+                WeightOfTheCrownApp()
             }
         }
     }
 }
 
 @Composable
-private fun AnnoDioramaScreen() {
+private fun WeightOfTheCrownApp() {
+    var showCover by rememberSaveable { mutableStateOf(true) }
+    var entryMode by rememberSaveable { mutableStateOf(CoverEntryMode.ROYAL_VILLAGE) }
+
+    Crossfade(
+        targetState = showCover,
+        animationSpec = tween(durationMillis = 420),
+        label = "cover_world_transition"
+    ) { isCover ->
+        if (isCover) {
+            GameCoverScreen(
+                onEnterWorld = { mode ->
+                    entryMode = mode
+                    showCover = false
+                }
+            )
+        } else {
+            AnnoDioramaScreen(
+                initialEntryMode = entryMode,
+                onReturnToCover = { showCover = true }
+            )
+        }
+    }
+}
+
+@Composable
+private fun AnnoDioramaScreen(
+    initialEntryMode: CoverEntryMode = CoverEntryMode.ROYAL_VILLAGE,
+    onReturnToCover: () -> Unit = {}
+) {
+    BackHandler(onBack = onReturnToCover)
+
     var glViewRef by remember { mutableStateOf<AnnoGlView?>(null) }
-    var atlasExpanded by remember { mutableStateOf(false) }
+    var atlasExpanded by remember { mutableStateOf(initialEntryMode == CoverEntryMode.WORLD_ATLAS) }
+    var appliedEntryCamera by remember { mutableStateOf(false) }
     var weatherExpanded by remember { mutableStateOf(false) }
     var currentWeather by remember { mutableStateOf(WeatherType.CLEAR) }
     var autoWeather by remember { mutableStateOf(false) }
@@ -146,6 +186,12 @@ private fun AnnoDioramaScreen() {
         while (true) {
             val r = glViewRef?.renderer
             if (r != null) {
+                if (!appliedEntryCamera) {
+                    appliedEntryCamera = true
+                    if (initialEntryMode == CoverEntryMode.FORTRESS_WALL) {
+                        r.flyTo(255f, -155f, 340f)
+                    }
+                }
                 if (atlasBitmap == null) {
                     r.worldExpansion.worldAtlasBitmap?.let { atlasBitmap = it }
                 }
@@ -257,23 +303,48 @@ private fun AnnoDioramaScreen() {
                 .padding(top = 12.dp, end = 16.dp),
             horizontalAlignment = Alignment.End
         ) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = panelBg,
-                border = BorderStroke(1.dp, panelBorder),
-                shadowElevation = 6.dp
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                FilledTonalIconButton(
-                    onClick = { atlasExpanded = !atlasExpanded },
-                    colors = buttonColors,
-                    modifier = Modifier
-                        .padding(3.dp)
-                        .testTag("world_atlas_toggle_button")
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = panelBg,
+                    border = BorderStroke(1.dp, panelBorder),
+                    shadowElevation = 6.dp
                 ) {
-                    Icon(
-                        imageVector = if (atlasExpanded) Icons.Rounded.Close else Icons.Rounded.Public,
-                        contentDescription = if (atlasExpanded) "세계 지도 닫기" else "세계 지도 열기"
-                    )
+                    FilledTonalIconButton(
+                        onClick = onReturnToCover,
+                        colors = buttonColors,
+                        modifier = Modifier
+                            .padding(3.dp)
+                            .testTag("return_to_cover_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Home,
+                            contentDescription = stringResource(R.string.action_return_to_cover)
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = panelBg,
+                    border = BorderStroke(1.dp, panelBorder),
+                    shadowElevation = 6.dp
+                ) {
+                    FilledTonalIconButton(
+                        onClick = { atlasExpanded = !atlasExpanded },
+                        colors = buttonColors,
+                        modifier = Modifier
+                            .padding(3.dp)
+                            .testTag("world_atlas_toggle_button")
+                    ) {
+                        Icon(
+                            imageVector = if (atlasExpanded) Icons.Rounded.Close else Icons.Rounded.Public,
+                            contentDescription = if (atlasExpanded) "세계 지도 닫기" else "세계 지도 열기"
+                        )
+                    }
                 }
             }
 

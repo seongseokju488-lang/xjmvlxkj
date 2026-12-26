@@ -10,4 +10,14 @@
     <string name="tab_finance">세무·법률</string>
     <string name="tab_military">군사·외교</string>
     <string name="tab_chronicle">왕실 연대기</string>
+    <string name="cover_eyebrow_latin">WEIGHT OF THE CROWN</string>
+    <string name="cover_edition_badge">AURELIA CHRONICLE</string>
+    <string name="cover_tagline">아우렐리아 제국 · 다대륙 3D 영지 통치 시뮬레이터</string>
+    <string name="cover_action_start">통치 시작하기</string>
+    <string name="cover_action_fortress_wall">외성벽 순시</string>
+    <string name="cover_action_world_atlas">세계 지도</string>
+    <string name="cover_status_warming">아우렐리아 영지 준비 중…</string>
+    <string name="cover_status_ready">9개 대륙 · 20개 무인도 · 영지 준비 완료</string>
+    <string name="cover_art_content_description">왕좌의 무게 아우렐리아 왕립 성채 표지 일러스트</string>
+    <string name="action_return_to_cover">표지 화면으로 돌아가기</string>
 </resources>

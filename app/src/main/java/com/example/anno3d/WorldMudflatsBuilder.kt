@@ -842,6 +842,7 @@ object WorldMudflatsBuilder {
             val rF = if (isMangrove && i % 3 == 0) 0.54f + hash01(spec.seed, 901 + i) * 0.24f else 0.88f + hash01(spec.seed, 902 + i) * 0.12f
             val wx = toWorldX(cos(ang) * spec.rx * wob * rF, sin(ang) * spec.rz * wob * rF)
             val wz = toWorldZ(cos(ang) * spec.rx * wob * rF, sin(ang) * spec.rz * wob * rF)
+            if (spec.isAurelia && WorldGeography.isNearCitadelWall(wx, wz, 9.5f)) continue
             val tScale = 1.05f + hash01(spec.seed, 903 + i) * 0.45f
             addMarshTree(m, wx, wz, tScale, isMangrove, spec.seed + i * 53)
         }

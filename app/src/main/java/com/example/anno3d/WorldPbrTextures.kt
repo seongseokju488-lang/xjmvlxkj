@@ -245,7 +245,7 @@ object WorldPbrTextures {
     ): WorldPbrBitmaps {
         val ownPool = sharedPool == null
         val pool = sharedPool ?: run {
-            val workers = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
+            val workers = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 4)
             Executors.newFixedThreadPool(workers) { r ->
                 Thread(r, "WorldPbrWorker").apply {
                     isDaemon = true

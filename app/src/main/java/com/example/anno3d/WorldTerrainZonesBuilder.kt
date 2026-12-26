@@ -53,11 +53,18 @@ object WorldTerrainZonesBuilder {
         floatArrayOf(0.90f, 0.98f, 0.86f)
     )
 
-    private fun lin(c: Float): Float = c.coerceIn(0f, 1f).pow(2.2f)
+    private val SRGB_TO_LIN_LUT = FloatArray(257) { i -> (i / 256f).pow(2.2f) }
 
-    private fun terrainY(x: Float, z: Float): Float =
-        if (abs(x) < 600f && abs(z) < 600f) WorldGeography.sampleTerrain(x, z).height
-        else WorldGeography.renderedTerrainY(x, z)
+    private fun lin(c: Float): Float {
+        if (c <= 0f) return 0f
+        if (c >= 1f) return 1f
+        val f = c * 256f
+        val i = f.toInt()
+        val v0 = SRGB_TO_LIN_LUT[i]
+        return v0 + (SRGB_TO_LIN_LUT[i + 1] - v0) * (f - i)
+    }
+
+    private fun terrainY(x: Float, z: Float): Float = WorldGeography.renderedTerrainY(x, z)
 
     // =========================================================================
     // LIGHTWEIGHT INDEXED MESH & SHADOW BUILDERS (SHORT-INDEX SAFE)
@@ -1332,6 +1339,9 @@ object WorldTerrainZonesBuilder {
         val mudflatsF = pool.submit(Callable {
             WorldMudflatsBuilder.buildMudflats(includeAurelia, includeOuter)
         })
+        val citadelWallF = if (includeAurelia) pool.submit(Callable {
+            WorldFortressWallBuilder.buildCitadelWall()
+        }) else null
         val baseWaterF = pool.submit(Callable { buildInlandFreshwaterMesh(includeAurelia, includeOuter) })
 
         return {
@@ -1378,6 +1388,7 @@ object WorldTerrainZonesBuilder {
             val flowerMeadows = flowerMeadowsF.get()
             val coralReefs = coralReefsF.get()
             val mudflats = mudflatsF.get()
+            val citadelWall = citadelWallF?.get()
             val baseWater = baseWaterF.get()
 
             val allChunks = ArrayList<WorldMatChunk>(parts.size * 12 + 240)
@@ -1419,6 +1430,7 @@ object WorldTerrainZonesBuilder {
             allChunks.addAll(flowerMeadows.matChunks)
             allChunks.addAll(coralReefs.matChunks)
             allChunks.addAll(mudflats.matChunks)
+            citadelWall?.let { allChunks.addAll(it.matChunks) }
 
             val combinedShadows = FloatArray(
                 totalShadowFloats +
@@ -1456,7 +1468,8 @@ object WorldTerrainZonesBuilder {
                     (sandQuarry?.shadowVerts?.size ?: 0) +
                     (glassworks?.shadowVerts?.size ?: 0) +
                     flowerMeadows.shadowVerts.size +
-                    mudflats.shadowVerts.size
+                    mudflats.shadowVerts.size +
+                    (citadelWall?.shadowVerts?.size ?: 0)
             )
             var sOff = 0
             for (p in parts) {
@@ -1506,6 +1519,12 @@ object WorldTerrainZonesBuilder {
             if (mudflats.shadowVerts.isNotEmpty()) {
                 System.arraycopy(mudflats.shadowVerts, 0, combinedShadows, sOff, mudflats.shadowVerts.size)
                 sOff += mudflats.shadowVerts.size
+            }
+            citadelWall?.shadowVerts?.let {
+                if (it.isNotEmpty()) {
+                    System.arraycopy(it, 0, combinedShadows, sOff, it.size)
+                    sOff += it.size
+                }
             }
 
             val combinedWater = FloatArray(
@@ -1574,7 +1593,7 @@ object WorldTerrainZonesBuilder {
     }
 
     fun buildZonePhase(includeAurelia: Boolean, includeOuter: Boolean): WorldTerrainZonesData {
-        val workers = Runtime.getRuntime().availableProcessors().coerceIn(2, 3)
+        val workers = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 4)
         val pool = Executors.newFixedThreadPool(workers) { r ->
             Thread(r, "TerrainZoneWorker").apply {
                 isDaemon = true
@@ -1596,12 +1615,16 @@ object WorldTerrainZonesBuilder {
     }
 
     private fun forestBiomeStyleFor(x: Float, z: Float): ForestBiomeStyle {
-        if (abs(x) < 6600f || abs(z) < 5400f) return ForestBiomeStyle.TEMPERATE
         return when {
-            x < 0f && z < 0f -> ForestBiomeStyle.NORDIC
-            x > 0f && z < 0f -> ForestBiomeStyle.CANYON
-            x < 0f && z > 0f -> ForestBiomeStyle.OASIS
-            else -> ForestBiomeStyle.TROPICAL
+            x in WorldGeography.TIER4_MIN_X..WorldGeography.TIER4_MAX_X &&
+                z in WorldGeography.TIER4_MIN_Z..WorldGeography.TIER4_MAX_Z -> ForestBiomeStyle.NORDIC
+            x in WorldGeography.TIER5_MIN_X..WorldGeography.TIER5_MAX_X &&
+                z in WorldGeography.TIER5_MIN_Z..WorldGeography.TIER5_MAX_Z -> ForestBiomeStyle.CANYON
+            x in WorldGeography.TIER6_MIN_X..WorldGeography.TIER6_MAX_X &&
+                z in WorldGeography.TIER6_MIN_Z..WorldGeography.TIER6_MAX_Z -> ForestBiomeStyle.OASIS
+            x in WorldGeography.TIER7_MIN_X..WorldGeography.TIER7_MAX_X &&
+                z in WorldGeography.TIER7_MIN_Z..WorldGeography.TIER7_MAX_Z -> ForestBiomeStyle.TROPICAL
+            else -> ForestBiomeStyle.TEMPERATE
         }
     }
 
@@ -1687,6 +1710,7 @@ object WorldTerrainZonesBuilder {
                 val sx = cx + cos(a) * rad
                 val sz = cz + sin(a) * rad
                 if (hypot(sx - cabX, sz - cabZ) < 10.5f) continue
+                if (WorldGeography.isNearCitadelWall(sx, sz, 11.5f)) continue
                 val sy = terrainY(sx, sz)
                 if (i < 8) {
                     mesh.addCylinder(MatId.TREE_BARK, sx, sy - 0.15f, sz, 0.62f, 0.50f, 0.90f, 8, 0.88f, 0.80f, 0.70f)
@@ -1788,6 +1812,8 @@ object WorldTerrainZonesBuilder {
             val tz = cz + sin(ang) * rad
             // Keep ONLY a snug rustic clearing around the cabin & immediately adjacent log stacks
             if (hypot(tx - cabX, tz - cabZ) < 13.5f) continue
+            // Condition 2: Clear forest trees along the Aurelia fortress wall path so the wall stands cleanly in its place
+            if (!isRegionalForest && WorldGeography.isNearCitadelWall(tx, tz, 12.0f)) continue
             // Keep a narrow winding mossy forest entrance path on the SE side of the cabin
             if (tx > cabX - 4f && tx < cabX + 36f && abs((tz - cabZ) - (tx - cabX) * 0.55f) < 4.2f) continue
             val coreT = (rad / (zoneR * 0.86f)).coerceIn(0f, 1f)
@@ -1816,6 +1842,7 @@ object WorldTerrainZonesBuilder {
             val rad = (zoneR * 0.72f + fringeT * (52f * radiusRatio)) * edgeJitter
             val tx = cx + cos(ang) * rad
             val tz = cz + sin(ang) * rad
+            if (!isRegionalForest && WorldGeography.isNearCitadelWall(tx, tz, 12.0f)) continue
             val minGap = (7.8f + fringeT * 10.5f) * gapMul
             var tooClose = false
             for (p in placed) {
@@ -1841,6 +1868,7 @@ object WorldTerrainZonesBuilder {
             val ux = cx + cos(ang) * rad
             val uz = cz + sin(ang) * rad
             if (hypot(ux - cabX, uz - cabZ) < 11.5f) continue
+            if (!isRegionalForest && WorldGeography.isNearCitadelWall(ux, uz, 10.5f)) continue
             val uy = terrainY(ux, uz)
             when {
                 i < shrubCutoff -> {
@@ -2713,6 +2741,7 @@ object WorldTerrainZonesBuilder {
             val rx = lx + cos(ang) * WorldGeography.LAKE_RX * wobble * (1.03f + rng.nextFloat() * 0.08f)
             val rz = lz + sin(ang) * WorldGeography.LAKE_RZ * wobble * (1.03f + rng.nextFloat() * 0.08f)
             if (hypot(rx - pierStartX, rz - pierStartZ) < 18f) continue
+            if (WorldGeography.isNearCitadelWall(rx, rz, 10.5f)) continue
             val ry = terrainY(rx, rz)
             val s = 1.1f + rng.nextFloat() * 1.5f
             mesh.addSculptedCrag(rx, ry - 0.45f, rz, s * 1.35f, s * 0.68f, s * 1.1f, rng.nextFloat() * TWO_PI, seed++, 0.56f, 0.58f, 0.54f)
@@ -2723,6 +2752,7 @@ object WorldTerrainZonesBuilder {
             val tx = lx + cos(ang) * WorldGeography.LAKE_RX * wobble * (1.16f + rng.nextFloat() * 0.18f)
             val tz = lz + sin(ang) * WorldGeography.LAKE_RZ * wobble * (1.16f + rng.nextFloat() * 0.18f)
             if (hypot(tx - pierStartX, tz - pierStartZ) < 22f) continue
+            if (WorldGeography.isNearCitadelWall(tx, tz, 11.5f)) continue
             val ty = terrainY(tx, tz)
             if (ty < wy + 0.5f) continue
             val sc = 1.05f + rng.nextFloat() * 0.85f
@@ -3123,6 +3153,7 @@ object WorldTerrainZonesBuilder {
                     if (WorldGeography.isOnCentralAureliaMountain(tx, tz, 36f)) continue
                     if (WorldGeography.isNearAnyExpandedRiver(tx, tz, extraMargin = 28f)) continue
                     if (WorldGeography.isNearHarborOrShipyard(tx, tz, 18f)) continue
+                    if (WorldGeography.isInsideRiverSandbar(tx, tz, marginScale = 0.96f)) continue
                     val ty = terrainY(tx, tz)
                     if (ty > localWy + 1.15f && ty < 140f) {
                         val sc = 1.45f + rng.nextFloat() * 0.98f
@@ -3171,6 +3202,70 @@ object WorldTerrainZonesBuilder {
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // Natural riverside sandbar surface accents (sun-bleached driftwood logs, smooth river pebbles,
+        // and sparse inland beach-grass tufts — ultra-lightweight, purely natural, zero buildings!)
+        for (sb in WorldGeography.riverSandbarSites) {
+            if (sb.riverId != river.id) continue
+            val sbRng = FastRng(sb.seed * 7919 + 31)
+            val cosR = sb.cosR
+            val sinR = sb.sinR
+            fun sbWx(lx: Float, lz: Float) = sb.x + lx * cosR - lz * sinR
+            fun sbWz(lx: Float, lz: Float) = sb.z + lx * sinR + lz * cosR
+
+            // 1. 2 weathered sun-bleached driftwood logs resting half-buried in the dry sand
+            for (dIdx in 0 until 2) {
+                val lx = (sbRng.nextFloat() - 0.5f) * sb.rxAlong * 1.10f
+                val lz = (sbRng.nextFloat() - 0.5f) * sb.rzAcross * 0.72f
+                val dx = sbWx(lx, lz); val dz = sbWz(lx, lz)
+                val sSample = WorldGeography.sampleTerrain(dx, dz)
+                if (sSample.waterDepth > 0.05f || sSample.biome != WorldBiome.SANDY_BEACH) continue
+                val dy = terrainY(dx, dz)
+                val logAng = sb.rot + (sbRng.nextFloat() - 0.5f) * 1.15f
+                val logLen = 7.5f + sbRng.nextFloat() * 5.5f
+                val hx = cos(logAng) * logLen * 0.5f
+                val hz = sin(logAng) * logLen * 0.5f
+                val y0 = terrainY(dx - hx, dz - hz) + 0.26f
+                val y1 = terrainY(dx + hx, dz + hz) + 0.26f
+                mesh.addBeam(MatId.TIMBER_DARK, dx - hx, y0, dz - hz, dx + hx, y1, dz + hz, 0.52f + sbRng.nextFloat() * 0.22f, 0.86f, 0.80f, 0.68f)
+            }
+
+            // 2. 5 clusters of smooth water-worn river cobbles along the sandbar
+            for (pIdx in 0 until 5) {
+                val lx = (sbRng.nextFloat() - 0.5f) * sb.rxAlong * 1.35f
+                val lz = (sbRng.nextFloat() - 0.5f) * sb.rzAcross * 0.95f
+                val px = sbWx(lx, lz); val pz = sbWz(lx, lz)
+                val sSample = WorldGeography.sampleTerrain(px, pz)
+                if (sSample.waterDepth > 0.05f || sSample.biome != WorldBiome.SANDY_BEACH) continue
+                val py = terrainY(px, pz)
+                val rad = 1.6f + sbRng.nextFloat() * 2.1f
+                mesh.addSculptedCrag(
+                    px, py - 0.28f, pz,
+                    rad * 1.38f, rad * 0.42f, rad * 1.08f,
+                    sbRng.nextFloat() * TWO_PI, seed++,
+                    0.66f, 0.63f, 0.57f, sides = 4
+                )
+            }
+
+            // 3. 6 sparse tufts of golden-green sandbar beach grass along the outer inland edge
+            for (gIdx in 0 until 6) {
+                val lx = (sbRng.nextFloat() - 0.5f) * sb.rxAlong * 1.45f
+                val lz = sb.side * sb.rzAcross * (0.58f + sbRng.nextFloat() * 0.30f)
+                val gx = sbWx(lx, lz); val gz = sbWz(lx, lz)
+                val sSample = WorldGeography.sampleTerrain(gx, gz)
+                if (sSample.waterDepth > 0.05f) continue
+                val gy = terrainY(gx, gz)
+                if (gy > sb.waterY + 0.55f) {
+                    mesh.addGrassOrReedTuft(
+                        gx, gy, gz,
+                        1.85f + sbRng.nextFloat() * 0.85f,
+                        1.65f + sbRng.nextFloat() * 0.95f,
+                        sbRng.nextFloat() * TWO_PI,
+                        0.82f, 0.90f, 0.58f
+                    )
                 }
             }
         }
@@ -3484,7 +3579,7 @@ object WorldTerrainZonesBuilder {
                 val rawWyBase = river.waterYAtT(t)
                 val wyBase = if (rawWyBase.isFinite()) rawWyBase else oceanY
                 val effW = river.effectiveHalfWidthAt(t)
-                val halfSpan = effW * 1.06f
+                val halfSpan = effW * 1.15f
                 val maxPosSpan = if (kappa.isFinite() && kappa > 1e-4f) min(halfSpan, 0.82f / kappa) else halfSpan
                 val maxNegSpan = if (kappa.isFinite() && kappa < -1e-4f) min(halfSpan, 0.82f / (-kappa)) else halfSpan
                 val flowVal = 1.0f - 0.12f * smooth01((t - 0.25f) / 0.55f)
@@ -3502,7 +3597,7 @@ object WorldTerrainZonesBuilder {
                     val ptMask = WorldGeography.continentMask(px, pz)
                     // Keep water surface silky-flat at wyBase, with a gentle local safety lift against the
                     // exact GPU terrain triangle height so water NEVER disconnects, clips, or tears!
-                    val coreLiftMask = 1f - smooth01((absS - 0.80f) / 0.20f)
+                    val coreLiftMask = 1f - smooth01((absS - 0.84f) / 0.16f)
                     val safeCoreY = max(wyBase, h + 0.55f)
                     val rawWy = wyBase + (safeCoreY - wyBase) * coreLiftMask
                     // Smoothly meet the exact ocean plane (y = -0.85f) with a tiny +0.03f anti-Z-fight bias while fading out!
@@ -3512,8 +3607,8 @@ object WorldTerrainZonesBuilder {
                     // Smooth rounded spring cove at t = 0..0.04 + silky Catmull-Rom spline bank feathering + seamless ocean fade!
                     val springCap = smooth01(t / 0.042f + (1f - s2) * 0.32f - 0.16f)
                     val tipFade = smooth01(t / 0.022f) * springCap
-                    val edgeFade = 1f - smooth01((absS - 0.72f) / 0.28f)
-                    val splineDepth = (1f - smooth01((absS - 0.54f) / 0.46f)) * 4.4f
+                    val edgeFade = 1f - smooth01((absS - 0.78f) / 0.22f)
+                    val splineDepth = (1f - smooth01((absS - 0.58f) / 0.42f)) * 4.4f
                     val visualDepth = max(realDepth * 0.30f + splineDepth * 0.70f, splineDepth * 0.85f)
                     val depthNorm = ((visualDepth / 4.4f).coerceIn(0f, 1f)) * edgeFade * tipFade * oceanMouthFade
                     val idx = rowOff + ib

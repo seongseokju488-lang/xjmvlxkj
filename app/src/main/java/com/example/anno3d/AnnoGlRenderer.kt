@@ -50,6 +50,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     @Volatile private var pendingVillage: PreparedVillage? = null
     @Volatile private var pendingCoreWorld: WorldCoreData? = null
     @Volatile private var pendingStage1Batch: WorldDetailBatch? = null
+    @Volatile private var pendingStage2Batch: WorldDetailBatch? = null
     @Volatile private var pendingDetailBatch: WorldDetailBatch? = null
     @Volatile private var pendingWorldPbr: WorldPbrBitmaps? = null
     @Volatile private var isBuildingVillage = false
@@ -409,7 +410,18 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private fun startConcurrentWorldPrebuild() {
         val gen = surfaceGen
         if (prebuildingGen == gen) return
-        if (worldStageUploaded >= 2 || (pendingCoreWorld != null && pendingStage1Batch != null)) return
+        // Claim any prewarmed stages finished since MainActivity.onCreate()
+        if (worldStageUploaded == 0 && pendingCoreWorld == null) {
+            claimPrewarmedCoreWorld()?.let { pendingCoreWorld = it }
+        }
+        if (worldStageUploaded <= 1 && pendingStage1Batch == null) {
+            claimPrewarmedStage1()?.let { pendingStage1Batch = it }
+        }
+        if (worldStageUploaded <= 2 && pendingStage2Batch == null) {
+            claimPrewarmedStage2()?.let { pendingStage2Batch = it }
+        }
+        if (prewarmCoreBuilding) return
+        if (worldStageUploaded >= 3 || (pendingCoreWorld != null && pendingStage1Batch != null && pendingStage2Batch != null)) return
         prebuildingGen = gen
         Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 2)
@@ -429,9 +441,36 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                         }
                     }
                 }
-                if (gen == surfaceGen && worldStageUploaded <= 1 && pendingStage1Batch == null &&
+                if (gen != surfaceGen) return@Thread
+
+                // Run Stage 1 (borderland woods/24 towns) AND Stage 2 (Aurelia zones/rivers/lakes) IN PARALLEL!
+                val needStage1 = worldStageUploaded <= 1 && pendingStage1Batch == null &&
                     (worldStageFailMask and (1 shl 1)) == 0
-                ) {
+                val needStage2 = worldStageUploaded <= 2 && pendingStage2Batch == null &&
+                    (worldStageFailMask and (1 shl 2)) == 0
+
+                var stage2Thread: Thread? = null
+                if (needStage2) {
+                    stage2RequestedGen = gen
+                    stage2Thread = Thread({
+                        Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 2)
+                        try {
+                            val stage2 = WorldExpansionRenderer.buildAureliaZonesBatch()
+                            if (gen == surfaceGen) {
+                                pendingStage2Batch = stage2
+                            }
+                        } catch (t: Throwable) {
+                            android.util.Log.e("AnnoGlRenderer", "Concurrent world Stage 2 Aurelia zones build failed", t)
+                            if (gen == surfaceGen) {
+                                worldStageFailMask = worldStageFailMask or (1 shl 2)
+                            }
+                        }
+                    }, "WorldStage2Parallel").apply {
+                        isDaemon = true
+                        start()
+                    }
+                }
+                if (needStage1) {
                     try {
                         val stage1 = WorldExpansionRenderer.buildPropsAndSettlementsBatch()
                         if (gen == surfaceGen) {
@@ -444,6 +483,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                         }
                     }
                 }
+                stage2Thread?.join()
             } finally {
                 if (prebuildingGen == gen) {
                     prebuildingGen = -1
@@ -541,8 +581,8 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         val speed = baseDist * 0.00155f
         val c = cos(baseYaw)
         val s = sin(baseYaw)
-        desiredTargetX = (baseX - (dxPx * c + dyPx * s) * speed).coerceIn(-28800f, 28800f)
-        desiredTargetZ = (baseZ - (-dxPx * s + dyPx * c) * speed).coerceIn(-22800f, 22800f)
+        desiredTargetX = (baseX - (dxPx * c + dyPx * s) * speed).coerceIn(-(WorldGeography.HALF_W - 1200f), WorldGeography.HALF_W - 1200f)
+        desiredTargetZ = (baseZ - (-dxPx * s + dyPx * c) * speed).coerceIn(-(WorldGeography.HALF_D - 1200f), WorldGeography.HALF_D - 1200f)
     }
 
     private fun terrainSurfaceY(x: Float, z: Float): Float {
@@ -690,8 +730,8 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
 
     fun flyTo(x: Float, z: Float, dist: Float) {
         if (!x.isFinite() || !z.isFinite() || !dist.isFinite()) return
-        val nx = x.coerceIn(-28800f, 28800f)
-        val nz = z.coerceIn(-22800f, 22800f)
+        val nx = x.coerceIn(-(WorldGeography.HALF_W - 1200f), WorldGeography.HALF_W - 1200f)
+        val nz = z.coerceIn(-(WorldGeography.HALF_D - 1200f), WorldGeography.HALF_D - 1200f)
         desiredTargetX = nx
         desiredTargetZ = nz
         val candidate = dist.coerceIn(MIN_DISTANCE, MAX_DISTANCE)
@@ -889,6 +929,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         }
         pendingCoreWorld = null
         pendingStage1Batch = null
+        pendingStage2Batch = null
         pendingDetailBatch = null
         pendingWorldPbr = null
         worldExpansion.cancelUpload()
@@ -981,7 +1022,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             stagedMaterials.clear()
         }
         val uploadStartNs = System.nanoTime()
-        val budgetNs = 28_000_000L
+        val budgetNs = 36_000_000L
         var uploadedInFrame = 0
         while (stagingMatIdx < bmps.size) {
             val item = bmps[stagingMatIdx]
@@ -1185,6 +1226,17 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        // Present Frame #1 immediately with a fast sky-blue clear (<1ms) BEFORE touching WorldGeography,
+        // shader compilation, or background worker threads so Android's 1000ms SurfaceSyncGroup resolves instantly.
+        if (!firstFramePresented) {
+            firstFramePresented = true
+            lastFrameNs = System.nanoTime()
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+            GLES20.glViewport(0, 0, viewWidth, viewHeight)
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+            return
+        }
+
         val nowNs = System.nanoTime()
         val rawDt = ((nowNs - lastFrameNs) * 1e-9f).coerceIn(0.001f, 0.045f)
         lastFrameNs = nowNs
@@ -1218,12 +1270,16 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         distance += (desiredDistance - distance) * camLerp
         yaw += (desiredYaw - yaw) * yawLerp
 
-        // Stop zoom cleanly before the camera or its near-clip plane can pass through terrain
-        val minSafeDist = computeMinSafeDistance(targetX, targetY, targetZ, yaw, distance)
-        if (minSafeDist.isFinite() && distance < minSafeDist) {
-            distance = minSafeDist
-            if (desiredDistance < minSafeDist) {
-                desiredDistance = minSafeDist
+        // Stop zoom cleanly before the camera or its near-clip plane can pass through terrain.
+        // Skip querying WorldGeography on early sky-only loading frames while centered over the flat village
+        // so the GL thread never blocks on WorldGeography static initialization.
+        if (expansionUploaded || abs(targetX) > 72f || abs(targetZ) > 62f) {
+            val minSafeDist = computeMinSafeDistance(targetX, targetY, targetZ, yaw, distance)
+            if (minSafeDist.isFinite() && distance < minSafeDist) {
+                distance = minSafeDist
+                if (desiredDistance < minSafeDist) {
+                    desiredDistance = minSafeDist
+                }
             }
         }
         distance = distance.coerceIn(MIN_DISTANCE, MAX_DISTANCE)
@@ -1245,19 +1301,18 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         Matrix.setLookAtM(viewMat, 0, camX, camY, camZ, targetX, targetY, targetZ, 0f, 1f, 0f)
         Matrix.multiplyMM(vpMat, 0, projMat, 0, viewMat, 0)
 
-        // Present Frame #1 immediately with a fast sky-blue clear (<2ms) so Android's 1000ms
-        // SurfaceSyncGroup transaction completes instantly before any shader compilation or background threads start.
-        if (!firstFramePresented) {
-            firstFramePresented = true
-            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
-            GLES20.glViewport(0, 0, viewWidth, viewHeight)
-            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
-            return
-        }
-
-        // Claim any prewarmed village build that finished on background threads
+        // Claim any prewarmed village & world geometry builds that finished on background threads
         if (!villageUploaded && stagingVillage == null && pendingVillage == null) {
             claimPrewarmedVillage()?.let { pendingVillage = it }
+        }
+        if (worldStageUploaded == 0 && pendingCoreWorld == null) {
+            claimPrewarmedCoreWorld()?.let { pendingCoreWorld = it }
+        }
+        if (worldStageUploaded <= 1 && pendingStage1Batch == null) {
+            claimPrewarmedStage1()?.let { pendingStage1Batch = it }
+        }
+        if (worldStageUploaded <= 2 && pendingStage2Batch == null) {
+            claimPrewarmedStage2()?.let { pendingStage2Batch = it }
         }
         val villageFullyReady = villageUploaded && (shadowFbo == 0 || shadowRendered)
 
@@ -1278,10 +1333,11 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             worldStageUploaded = 4
         }
 
-        // Pre-start Stage 2 (Aurelia mainland zones, 4 cardinal rivers, 6 lakes & landmarks) ONCE as soon as
-        // Stage 0 Core geometry has been uploaded & freed onto GPU so it finishes alongside World PBR.
+        // Fallback: if Stage 2 wasn't built by prewarmer/concurrent builder, start it once Stage 0 completes.
         if (villageFullyReady && worldStageUploaded in 1..2 && stage2RequestedGen != surfaceGen &&
-            pendingDetailBatch == null && worldStageBuildingGen != surfaceGen && (worldStageFailMask and (1 shl 2)) == 0
+            pendingStage2Batch == null && pendingDetailBatch == null &&
+            !prewarmCoreBuilding && prebuildingGen != surfaceGen &&
+            worldStageBuildingGen != surfaceGen && (worldStageFailMask and (1 shl 2)) == 0
         ) {
             stage2RequestedGen = surfaceGen
             startNextWorldStage(2)
@@ -1291,11 +1347,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         val initialStage2Done = worldStageUploaded >= 3 || (worldStageFailMask and (1 shl 2)) != 0
         val worldFatalFail = (worldStageFailMask and 1) != 0 || worldPbrFailed
         val initialRevealReady = villageFullyReady && ((expansionUploaded && initialStage1Done && initialStage2Done) || worldFatalFail)
-        val uploadBudgetMs = if (initialRevealReady) 14L else 24L
+        val uploadBudgetMs = if (initialRevealReady) 14L else 36L
 
-        // Stagger shader compilation (1 group per frame) to avoid GL thread stalls, kick off BOTH the locked
-        // central village AND surrounding 5-continent terrain/borderlands concurrently on Frame #2, then reveal
-        // the central village and surrounding map together on the exact same frame.
+        // Stagger shader compilation 1 group per frame (Frame #2-#4) so early frames stay responsive while parallel builds run
         if (!skyShadersReady) {
             initSkyShader()
             startAsyncBuild()
@@ -1381,6 +1435,17 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                     worldStageUploaded = 2
                 }
             }
+        } else if (villageFullyReady && worldStageUploaded == 2 && pendingStage2Batch != null) {
+            val batch = pendingStage2Batch
+            if (batch != null) {
+                pendingStage2Batch = null
+                worldExpansion.beginDetailUpload(batch)
+                worldStageUploadingIndex = 2
+                if (worldExpansion.stepUpload(budgetMs = uploadBudgetMs)) {
+                    worldStageUploadingIndex = -1
+                    worldStageUploaded = 3
+                }
+            }
         } else if (villageFullyReady && worldStageUploaded in 2..3 && pendingDetailBatch != null) {
             val batch = pendingDetailBatch
             if (batch != null) {
@@ -1392,12 +1457,14 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                     worldStageUploaded++
                 }
             }
-        } else if (villageFullyReady && worldStageUploaded == 0 && prebuildingGen != surfaceGen && (worldStageFailMask and 1) == 0) {
+        } else if (villageFullyReady && worldStageUploaded == 0 && !prewarmCoreBuilding && prebuildingGen != surfaceGen && (worldStageFailMask and 1) == 0) {
             startConcurrentWorldPrebuild()
-        } else if (villageFullyReady && worldStageUploaded == 1 && prebuildingGen != surfaceGen && worldStageBuildingGen != surfaceGen) {
+        } else if (villageFullyReady && worldStageUploaded == 1 && !prewarmCoreBuilding && prebuildingGen != surfaceGen && worldStageBuildingGen != surfaceGen) {
             startNextWorldStage(1)
-        } else if (villageFullyReady && worldStageUploaded in 2..3 && worldStageBuildingGen != surfaceGen) {
-            startNextWorldStage(worldStageUploaded)
+        } else if (villageFullyReady && worldStageUploaded == 2 && !prewarmCoreBuilding && prebuildingGen != surfaceGen && worldStageBuildingGen != surfaceGen) {
+            startNextWorldStage(2)
+        } else if (villageFullyReady && worldStageUploaded == 3 && worldStageBuildingGen != surfaceGen) {
+            startNextWorldStage(3)
         }
 
         // Synchronized reveal gate: reveal the locked central village AND the surrounding map
@@ -6340,7 +6407,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
 
     companion object {
         private const val MIN_DISTANCE = 20f
-        private const val MAX_DISTANCE = 54000f
+        private const val MAX_DISTANCE = 66000f
         private const val FOV_DEG = 36f
         private val TAN_HALF_FOV = tan((FOV_DEG * 0.5 * PI / 180.0)).toFloat()
 
@@ -6349,15 +6416,69 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         private val prewarmLock = Any()
         @Volatile private var prewarmVillageData: PreparedVillage? = null
         @Volatile private var prewarmWorldData: WorldExpansionData? = null
+        @Volatile private var prewarmCoreWorldData: WorldCoreData? = null
+        @Volatile private var prewarmStage1Data: WorldDetailBatch? = null
+        @Volatile private var prewarmStage2Data: WorldDetailBatch? = null
         @Volatile private var prewarmVillageBuilding = false
         @Volatile private var prewarmWorldBuilding = false
+        @Volatile private var prewarmCoreBuilding = false
         @Volatile private var prewarmWorldFailed = false
 
         fun prewarm(context: Context) {
             val appCtx = context.applicationContext
-            // Prewarm ONLY the central village first so texture generation & mesh build never
-            // contend for heap with the 5-continent world expansion.
+            // Start BOTH village AND 9-continent geometry (no PBR bitmaps yet) immediately at Activity.onCreate()
+            // so CPU work runs in parallel with Compose/EGL initialization with zero RAM contention!
             prewarmVillage(appCtx)
+            prewarmCoreAndInitialStages()
+        }
+
+        private fun prewarmCoreAndInitialStages() {
+            synchronized(prewarmLock) {
+                if (prewarmCoreWorldData != null || prewarmCoreBuilding) return
+                prewarmCoreBuilding = true
+            }
+            Thread({
+                Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 2)
+                try {
+                    val core = WorldExpansionRenderer.buildCoreGeometryOnly()
+                    synchronized(prewarmLock) {
+                        prewarmCoreWorldData = core
+                    }
+                    // Immediately build Stage 1 (borderlands/towns) and Stage 2 (Aurelia zones/rivers/lakes) IN PARALLEL!
+                    val s2Thread = Thread({
+                        Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 2)
+                        try {
+                            val s2 = WorldExpansionRenderer.buildAureliaZonesBatch()
+                            synchronized(prewarmLock) {
+                                prewarmStage2Data = s2
+                            }
+                        } catch (t: Throwable) {
+                            android.util.Log.e("AnnoGlRenderer", "Prewarm Stage 2 failed", t)
+                        }
+                    }, "PrewarmStage2Worker").apply {
+                        isDaemon = true
+                        start()
+                    }
+                    try {
+                        val s1 = WorldExpansionRenderer.buildPropsAndSettlementsBatch()
+                        synchronized(prewarmLock) {
+                            prewarmStage1Data = s1
+                        }
+                    } catch (t: Throwable) {
+                        android.util.Log.e("AnnoGlRenderer", "Prewarm Stage 1 failed", t)
+                    }
+                    s2Thread.join()
+                } catch (t: Throwable) {
+                    android.util.Log.e("AnnoGlRenderer", "Prewarm core geometry failed", t)
+                } finally {
+                    synchronized(prewarmLock) {
+                        prewarmCoreBuilding = false
+                    }
+                }
+            }, "PrewarmWorldCore").apply {
+                isDaemon = true
+                start()
+            }
         }
 
         private fun prewarmVillage(appCtx: Context) {
@@ -6441,6 +6562,24 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             val w = prewarmWorldData
             prewarmWorldData = null
             w
+        }
+
+        private fun claimPrewarmedCoreWorld(): WorldCoreData? = synchronized(prewarmLock) {
+            val c = prewarmCoreWorldData
+            prewarmCoreWorldData = null
+            c
+        }
+
+        private fun claimPrewarmedStage1(): WorldDetailBatch? = synchronized(prewarmLock) {
+            val b = prewarmStage1Data
+            prewarmStage1Data = null
+            b
+        }
+
+        private fun claimPrewarmedStage2(): WorldDetailBatch? = synchronized(prewarmLock) {
+            val b = prewarmStage2Data
+            prewarmStage2Data = null
+            b
         }
 
         private const val SKY_VS = """

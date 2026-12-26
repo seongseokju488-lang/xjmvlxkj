@@ -35,31 +35,19 @@ object WorldMilitaryBarracksBuilder {
     private const val TWO_PI = (PI * 2.0).toFloat()
     private const val MAX_VERTS_PER_CHUNK = 24000
 
-    private fun lin(c: Float): Float = c.coerceIn(0f, 1f).pow(2.2f)
+    private val SRGB_TO_LIN_LUT = FloatArray(257) { i -> (i / 256f).pow(2.2f) }
 
-    /** Exact GPU Tier-0 terrain height matching WorldExpansionRenderer (144x144 over [-600, 600]). */
-    internal fun renderedTerrainY(px: Float, pz: Float): Float {
-        if (abs(px) >= 600f || abs(pz) >= 600f) return WorldGeography.sampleTerrain(px, pz).height
-        val minX = -600f; val minZ = -600f
-        val cols = 144; val rows = 144
-        val dx = 1200f / cols; val dz = 1200f / rows
-        val fx = ((px - minX) / dx).coerceIn(0f, cols - 0.0001f)
-        val fz = ((pz - minZ) / dz).coerceIn(0f, rows - 0.0001f)
-        val ix = fx.toInt().coerceIn(0, cols - 1)
-        val iz = fz.toInt().coerceIn(0, rows - 1)
-        val u = fx - ix; val v = fz - iz
-        val x0 = minX + ix * dx; val x1 = x0 + dx
-        val z0 = minZ + iz * dz; val z1 = z0 + dz
-        val h00 = WorldGeography.sampleTerrain(x0, z0).height
-        val h11 = WorldGeography.sampleTerrain(x1, z1).height
-        return if (u <= v) {
-            val h01 = WorldGeography.sampleTerrain(x0, z1).height
-            h00 + (h01 - h00) * v + (h11 - h01) * u
-        } else {
-            val h10 = WorldGeography.sampleTerrain(x1, z0).height
-            h00 + (h10 - h00) * u + (h11 - h10) * v
-        }
+    private fun lin(c: Float): Float {
+        if (c <= 0f) return 0f
+        if (c >= 1f) return 1f
+        val f = c * 256f
+        val i = f.toInt()
+        val v0 = SRGB_TO_LIN_LUT[i]
+        return v0 + (SRGB_TO_LIN_LUT[i + 1] - v0) * (f - i)
     }
+
+    /** Exact GPU Tier-0 terrain height matching WorldExpansionRenderer (O(1) cached barycentric lookup). */
+    internal fun renderedTerrainY(px: Float, pz: Float): Float = WorldGeography.renderedTerrainY(px, pz)
 
     private class CompoundMeshBuilder(
         private val ox: Float,

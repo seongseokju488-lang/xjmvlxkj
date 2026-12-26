@@ -199,7 +199,8 @@ object WorldFlowerMeadowsBuilder {
     }
 
     private fun isTooCloseToInnerStructure(wx: Float, wz: Float): Boolean {
-        if (abs(wx) > 360f || abs(wz) > 360f) return false
+        if (abs(wx) > 480f || abs(wz) > 480f) return false
+        if (WorldGeography.isNearCitadelWall(wx, wz, 7.5f)) return true
         if (abs(wx) < WorldGeography.VILLAGE_HALF_W + 4f && abs(wz) < WorldGeography.VILLAGE_HALF_D + 4f) return true
         val s = WorldGeography.OUTER_LANDMARK_SCALE
         if (abs(wx - WorldGeography.ORCHARD_X) < WorldGeography.ORCHARD_HALF_W * s + 3f &&
@@ -248,6 +249,7 @@ object WorldFlowerMeadowsBuilder {
             val stLx = si * 2.25f * sc
             val stLz = sin(si * 0.42f) * 2.4f * sc
             val sx = ox + stLx; val sz = oz + stLz
+            if (isInner && WorldGeography.isNearCitadelWall(sx, sz, 7.0f)) continue
             val sy = groundY(sx, sz)
             if (sy >= 0.8f) {
                 mb.addCylinderW(MatId.STONE_LIGHT, sx, sy + 0.02f, sz, 0.72f * sc, 0.65f * sc, 0.10f * sc, 7, 0.86f, 0.82f, 0.76f)
@@ -256,7 +258,7 @@ object WorldFlowerMeadowsBuilder {
         // Central Blossom-Covered Wooden Garden Archway ("꽃 정원 아치")
         run {
             val ay = groundY(ox, oz)
-            if (ay >= 0.8f) {
+            if (ay >= 0.8f && !(isInner && WorldGeography.isNearCitadelWall(ox, oz, 9.5f))) {
                 val span = 2.15f * sc
                 val archH = 3.35f * sc
                 mb.addShadowQuad(0f, 0f, span * 1.40f, 1.50f * sc)

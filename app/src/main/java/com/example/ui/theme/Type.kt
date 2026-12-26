@@ -22,6 +22,12 @@ val RoyalSansFamily = FontFamily(
     Font(R.font.noto_sans_kr, FontWeight.Bold)
 )
 
+val ImperialLatinFamily = FontFamily(
+    Font(R.font.cinzel, FontWeight.Normal),
+    Font(R.font.cinzel, FontWeight.SemiBold),
+    Font(R.font.cinzel, FontWeight.Bold)
+)
+
 val Typography = Typography(
     displayLarge = TextStyle(
         fontFamily = RoyalSerifFamily,

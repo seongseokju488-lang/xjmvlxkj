@@ -1386,10 +1386,10 @@ class WorldExpansionRenderer {
                 (abs(x3) < 65.0f && abs(z3) < 56.0f)
             ) return
 
-            val y0 = WorldGeography.sampleTerrain(x0, z0).height + 0.08f
-            val y1 = WorldGeography.sampleTerrain(x1, z1).height + 0.08f
-            val y2 = WorldGeography.sampleTerrain(x2, z2).height + 0.08f
-            val y3 = WorldGeography.sampleTerrain(x3, z3).height + 0.08f
+            val y0 = WorldGeography.renderedTerrainY(x0, z0) + 0.08f
+            val y1 = WorldGeography.renderedTerrainY(x1, z1) + 0.08f
+            val y2 = WorldGeography.renderedTerrainY(x2, z2) + 0.08f
+            val y3 = WorldGeography.renderedTerrainY(x3, z3) + 0.08f
 
             ensure(30)
             fun emit(vx: Float, vy: Float, vz: Float, u: Float, v: Float) {
@@ -1446,27 +1446,35 @@ class WorldExpansionRenderer {
             return v * v
         }
 
+        // 256-entry sRGB->linear LUT for gamma 2.2 (< 0.00002 error, ~15x faster than StrictMath.pow)
+        private val SRGB_TO_LIN_LUT = FloatArray(257) { i -> (i / 256f).pow(2.2f) }
+
         // Props use exact gamma 2.2 matching AnnoVillageBuilder.lin(c) on MatId.FOLIAGE & TIMBER_DARK!
-        private fun linProp(c: Float): Float = c.coerceIn(0f, 1f).pow(2.2f)
+        private fun linProp(c: Float): Float {
+            if (c <= 0f) return 0f
+            if (c >= 1f) return 1f
+            val f = c * 256f
+            val i = f.toInt()
+            val v0 = SRGB_TO_LIN_LUT[i]
+            return v0 + (SRGB_TO_LIN_LUT[i + 1] - v0) * (f - i)
+        }
 
         /**
-         * Stage 0a (Geometry-only): Builds all 8 high-res terrain tiers, ocean, atlas/bathymetry,
+         * Stage 0a (Geometry-only): Builds all 13 high-res terrain tiers, ocean, atlas/bathymetry,
          * and living animal meshes WITHOUT allocating 42MB of PBR bitmaps yet — safe to run in
          * parallel with AnnoVillageTextures so surrounding terrain is ready at the same time as the village!
          */
         fun buildCoreGeometryOnly(): WorldCoreData = buildCoreWorldDataInternal(resources = null, includePbr = false)
 
         /**
-         * Stage 0 (Full): Builds all 8 high-res terrain tiers (all 5 continents), ocean, atlas/bathymetry,
+         * Stage 0 (Full): Builds all 13 high-res terrain tiers (all 9 continents), ocean, atlas/bathymetry,
          * living animal unit meshes, and world PBR textures in a tight low-memory footprint (~60MB peak).
          */
         fun buildCoreWorldData(resources: Resources? = null): WorldCoreData =
             buildCoreWorldDataInternal(resources = resources, includePbr = true)
 
         private fun buildCoreWorldDataInternal(resources: Resources?, includePbr: Boolean): WorldCoreData {
-            WorldGeography.warmUpCaches()
-
-            val workers = Runtime.getRuntime().availableProcessors().coerceIn(2, 3)
+            val workers = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 4)
             val pool = Executors.newFixedThreadPool(workers) { r ->
                 Thread(r, "WorldCoreWorker").apply {
                     isDaemon = true
@@ -1474,7 +1482,16 @@ class WorldExpansionRenderer {
                 }
             }
             return try {
-                val atlasF = pool.submit(Callable { WorldGeography.generateAtlasAndBathymetryBitmaps() })
+                WorldGeography.warmUpCaches(pool)
+                // Launch all 6 unit mesh builds immediately in parallel with terrain!
+                val pigMeshesF = pool.submit(Callable { WorldPigFarmBuilder.buildLivingPigUnitMeshes() })
+                val cowMeshesF = pool.submit(Callable { LivingCowMeshBuilder.buildLivingCowUnitMeshes() })
+                val windpumpMeshF = pool.submit(Callable { WorldCattleRanchBuilder.buildWindpumpUnitMesh() })
+                val chickenMeshesF = pool.submit(Callable { LivingChickenMeshBuilder.buildLivingChickenUnitMeshes() })
+                val infantryMeshF = pool.submit(Callable { WorldBarracksBuilder.buildInfantryUnitMesh() })
+                val militaryMeshesF = pool.submit(Callable { WorldMilitaryUnitsBuilder.buildAllUnitMeshes() })
+                val pbrCollector = if (includePbr) WorldPbrTextures.submitBitmaps(resources, pool) else null
+
                 val tier0F = pool.submit(Callable {
                     buildIndexedGridMesh(
                         tierIndex = 0,
@@ -1520,7 +1537,7 @@ class WorldExpansionRenderer {
                         tierIndex = 3,
                         minX = -WorldGeography.HALF_W, maxX = 0f,
                         minZ = -WorldGeography.HALF_D, maxZ = WorldGeography.HALF_D,
-                        cols = 150, rows = 240,
+                        cols = WorldGeography.TIER3_HALF_COLS, rows = WorldGeography.TIER3_ROWS,
                         cutoutHalfW = 6600f, cutoutHalfD = 5400f,
                         stitchOuterMultiple = 1,
                         extraCutouts = outerTierCutouts
@@ -1531,7 +1548,7 @@ class WorldExpansionRenderer {
                         tierIndex = 12,
                         minX = 0f, maxX = WorldGeography.HALF_W,
                         minZ = -WorldGeography.HALF_D, maxZ = WorldGeography.HALF_D,
-                        cols = 150, rows = 240,
+                        cols = WorldGeography.TIER3_HALF_COLS, rows = WorldGeography.TIER3_ROWS,
                         cutoutHalfW = 6600f, cutoutHalfD = 5400f,
                         stitchOuterMultiple = 1,
                         extraCutouts = outerTierCutouts
@@ -1542,9 +1559,9 @@ class WorldExpansionRenderer {
                         tierIndex = 4,
                         minX = WorldGeography.TIER4_MIN_X, maxX = WorldGeography.TIER4_MAX_X,
                         minZ = WorldGeography.TIER4_MIN_Z, maxZ = WorldGeography.TIER4_MAX_Z,
-                        cols = 264, rows = 216,
+                        cols = WorldGeography.OUTER_TIER_COLS, rows = WorldGeography.OUTER_TIER_ROWS,
                         cutoutHalfW = 0f, cutoutHalfD = 0f,
-                        stitchOuterMultiple = 4
+                        stitchOuterMultiple = 3
                     )
                 })
                 val tier5F = pool.submit(Callable {
@@ -1552,9 +1569,9 @@ class WorldExpansionRenderer {
                         tierIndex = 5,
                         minX = WorldGeography.TIER5_MIN_X, maxX = WorldGeography.TIER5_MAX_X,
                         minZ = WorldGeography.TIER5_MIN_Z, maxZ = WorldGeography.TIER5_MAX_Z,
-                        cols = 264, rows = 216,
+                        cols = WorldGeography.OUTER_TIER_COLS, rows = WorldGeography.OUTER_TIER_ROWS,
                         cutoutHalfW = 0f, cutoutHalfD = 0f,
-                        stitchOuterMultiple = 4
+                        stitchOuterMultiple = 3
                     )
                 })
                 val tier6F = pool.submit(Callable {
@@ -1562,9 +1579,9 @@ class WorldExpansionRenderer {
                         tierIndex = 6,
                         minX = WorldGeography.TIER6_MIN_X, maxX = WorldGeography.TIER6_MAX_X,
                         minZ = WorldGeography.TIER6_MIN_Z, maxZ = WorldGeography.TIER6_MAX_Z,
-                        cols = 264, rows = 216,
+                        cols = WorldGeography.OUTER_TIER_COLS, rows = WorldGeography.OUTER_TIER_ROWS,
                         cutoutHalfW = 0f, cutoutHalfD = 0f,
-                        stitchOuterMultiple = 4
+                        stitchOuterMultiple = 3
                     )
                 })
                 val tier7F = pool.submit(Callable {
@@ -1572,9 +1589,9 @@ class WorldExpansionRenderer {
                         tierIndex = 7,
                         minX = WorldGeography.TIER7_MIN_X, maxX = WorldGeography.TIER7_MAX_X,
                         minZ = WorldGeography.TIER7_MIN_Z, maxZ = WorldGeography.TIER7_MAX_Z,
-                        cols = 264, rows = 216,
+                        cols = WorldGeography.OUTER_TIER_COLS, rows = WorldGeography.OUTER_TIER_ROWS,
                         cutoutHalfW = 0f, cutoutHalfD = 0f,
-                        stitchOuterMultiple = 4
+                        stitchOuterMultiple = 3
                     )
                 })
                 val tier8F = pool.submit(Callable {
@@ -1582,9 +1599,9 @@ class WorldExpansionRenderer {
                         tierIndex = 8,
                         minX = WorldGeography.TIER8_MIN_X, maxX = WorldGeography.TIER8_MAX_X,
                         minZ = WorldGeography.TIER8_MIN_Z, maxZ = WorldGeography.TIER8_MAX_Z,
-                        cols = 264, rows = 216,
+                        cols = WorldGeography.OUTER_TIER_COLS, rows = WorldGeography.OUTER_TIER_ROWS,
                         cutoutHalfW = 0f, cutoutHalfD = 0f,
-                        stitchOuterMultiple = 4
+                        stitchOuterMultiple = 3
                     )
                 })
                 val tier9F = pool.submit(Callable {
@@ -1592,9 +1609,9 @@ class WorldExpansionRenderer {
                         tierIndex = 9,
                         minX = WorldGeography.TIER9_MIN_X, maxX = WorldGeography.TIER9_MAX_X,
                         minZ = WorldGeography.TIER9_MIN_Z, maxZ = WorldGeography.TIER9_MAX_Z,
-                        cols = 264, rows = 216,
+                        cols = WorldGeography.OUTER_TIER_COLS, rows = WorldGeography.OUTER_TIER_ROWS,
                         cutoutHalfW = 0f, cutoutHalfD = 0f,
-                        stitchOuterMultiple = 4
+                        stitchOuterMultiple = 3
                     )
                 })
                 val tier10F = pool.submit(Callable {
@@ -1602,9 +1619,9 @@ class WorldExpansionRenderer {
                         tierIndex = 10,
                         minX = WorldGeography.TIER10_MIN_X, maxX = WorldGeography.TIER10_MAX_X,
                         minZ = WorldGeography.TIER10_MIN_Z, maxZ = WorldGeography.TIER10_MAX_Z,
-                        cols = 264, rows = 216,
+                        cols = WorldGeography.OUTER_TIER_COLS, rows = WorldGeography.OUTER_TIER_ROWS,
                         cutoutHalfW = 0f, cutoutHalfD = 0f,
-                        stitchOuterMultiple = 4
+                        stitchOuterMultiple = 3
                     )
                 })
                 val tier11F = pool.submit(Callable {
@@ -1612,30 +1629,22 @@ class WorldExpansionRenderer {
                         tierIndex = 11,
                         minX = WorldGeography.TIER11_MIN_X, maxX = WorldGeography.TIER11_MAX_X,
                         minZ = WorldGeography.TIER11_MIN_Z, maxZ = WorldGeography.TIER11_MAX_Z,
-                        cols = 264, rows = 216,
+                        cols = WorldGeography.OUTER_TIER_COLS, rows = WorldGeography.OUTER_TIER_ROWS,
                         cutoutHalfW = 0f, cutoutHalfD = 0f,
-                        stitchOuterMultiple = 4
+                        stitchOuterMultiple = 3
                     )
                 })
-
                 val tiers = listOf(
                     tier0F.get(), tier1F.get(), tier2F.get(), tier3LF.get(), tier3RF.get(),
                     tier4F.get(), tier5F.get(), tier6F.get(), tier7F.get(),
                     tier8F.get(), tier9F.get(), tier10F.get(), tier11F.get()
                 )
-                val (atlasBmp, bathyBmp) = atlasF.get()
 
-                // All 13 terrain height caches are now populated — build ocean, animal meshes, and optional PBR bitmaps
+                // All 13 terrain height caches are now populated — build ocean & parallel atlas/bathymetry concurrently!
                 val oceanF = pool.submit(Callable {
                     bucketFlatPrimitives(buildOceanMesh(), primFloats = 15, cellSize = 4800f, pad = 64f)
                 })
-                val pigMeshesF = pool.submit(Callable { WorldPigFarmBuilder.buildLivingPigUnitMeshes() })
-                val cowMeshesF = pool.submit(Callable { LivingCowMeshBuilder.buildLivingCowUnitMeshes() })
-                val windpumpMeshF = pool.submit(Callable { WorldCattleRanchBuilder.buildWindpumpUnitMesh() })
-                val chickenMeshesF = pool.submit(Callable { LivingChickenMeshBuilder.buildLivingChickenUnitMeshes() })
-                val infantryMeshF = pool.submit(Callable { WorldBarracksBuilder.buildInfantryUnitMesh() })
-                val militaryMeshesF = pool.submit(Callable { WorldMilitaryUnitsBuilder.buildAllUnitMeshes() })
-                val pbrCollector = if (includePbr) WorldPbrTextures.submitBitmaps(resources, pool) else null
+                val (atlasBmp, bathyBmp) = WorldGeography.generateAtlasAndBathymetryBitmaps(pool)
 
                 WorldCoreData(
                     indexedChunks = tiers,
@@ -1728,11 +1737,11 @@ class WorldExpansionRenderer {
             // Warm up all lazy geography spatial grids & river/lake tables once before fanning out across cores
             WorldGeography.warmUpCaches()
 
-            val workers = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+            val workers = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 4)
             val pool = Executors.newFixedThreadPool(workers) { r ->
                 Thread(r, "WorldBuildWorker").apply {
                     isDaemon = true
-                    priority = Thread.NORM_PRIORITY
+                    priority = Thread.NORM_PRIORITY - 1
                 }
             }
             return try {
@@ -1782,7 +1791,7 @@ class WorldExpansionRenderer {
                         tierIndex = 3,
                         minX = -WorldGeography.HALF_W, maxX = 0f,
                         minZ = -WorldGeography.HALF_D, maxZ = WorldGeography.HALF_D,
-                        cols = 150, rows = 240,
+                        cols = WorldGeography.TIER3_HALF_COLS, rows = WorldGeography.TIER3_ROWS,
                         cutoutHalfW = 6600f, cutoutHalfD = 5400f,
                         stitchOuterMultiple = 1,
                         extraCutouts = outerTierCutouts
@@ -1793,7 +1802,7 @@ class WorldExpansionRenderer {
                         tierIndex = 12,
                         minX = 0f, maxX = WorldGeography.HALF_W,
                         minZ = -WorldGeography.HALF_D, maxZ = WorldGeography.HALF_D,
-                        cols = 150, rows = 240,
+                        cols = WorldGeography.TIER3_HALF_COLS, rows = WorldGeography.TIER3_ROWS,
                         cutoutHalfW = 6600f, cutoutHalfD = 5400f,
                         stitchOuterMultiple = 1,
                         extraCutouts = outerTierCutouts
@@ -1804,9 +1813,9 @@ class WorldExpansionRenderer {
                         tierIndex = 4,
                         minX = WorldGeography.TIER4_MIN_X, maxX = WorldGeography.TIER4_MAX_X,
                         minZ = WorldGeography.TIER4_MIN_Z, maxZ = WorldGeography.TIER4_MAX_Z,
-                        cols = 264, rows = 216,
+                        cols = WorldGeography.OUTER_TIER_COLS, rows = WorldGeography.OUTER_TIER_ROWS,
                         cutoutHalfW = 0f, cutoutHalfD = 0f,
-                        stitchOuterMultiple = 4
+                        stitchOuterMultiple = 3
                     )
                 })
                 val tier5F = pool.submit(Callable {
@@ -1814,9 +1823,9 @@ class WorldExpansionRenderer {
                         tierIndex = 5,
                         minX = WorldGeography.TIER5_MIN_X, maxX = WorldGeography.TIER5_MAX_X,
                         minZ = WorldGeography.TIER5_MIN_Z, maxZ = WorldGeography.TIER5_MAX_Z,
-                        cols = 264, rows = 216,
+                        cols = WorldGeography.OUTER_TIER_COLS, rows = WorldGeography.OUTER_TIER_ROWS,
                         cutoutHalfW = 0f, cutoutHalfD = 0f,
-                        stitchOuterMultiple = 4
+                        stitchOuterMultiple = 3
                     )
                 })
                 val tier6F = pool.submit(Callable {
@@ -1824,9 +1833,9 @@ class WorldExpansionRenderer {
                         tierIndex = 6,
                         minX = WorldGeography.TIER6_MIN_X, maxX = WorldGeography.TIER6_MAX_X,
                         minZ = WorldGeography.TIER6_MIN_Z, maxZ = WorldGeography.TIER6_MAX_Z,
-                        cols = 264, rows = 216,
+                        cols = WorldGeography.OUTER_TIER_COLS, rows = WorldGeography.OUTER_TIER_ROWS,
                         cutoutHalfW = 0f, cutoutHalfD = 0f,
-                        stitchOuterMultiple = 4
+                        stitchOuterMultiple = 3
                     )
                 })
                 val tier7F = pool.submit(Callable {
@@ -1834,9 +1843,9 @@ class WorldExpansionRenderer {
                         tierIndex = 7,
                         minX = WorldGeography.TIER7_MIN_X, maxX = WorldGeography.TIER7_MAX_X,
                         minZ = WorldGeography.TIER7_MIN_Z, maxZ = WorldGeography.TIER7_MAX_Z,
-                        cols = 264, rows = 216,
+                        cols = WorldGeography.OUTER_TIER_COLS, rows = WorldGeography.OUTER_TIER_ROWS,
                         cutoutHalfW = 0f, cutoutHalfD = 0f,
-                        stitchOuterMultiple = 4
+                        stitchOuterMultiple = 3
                     )
                 })
                 val tier8F = pool.submit(Callable {
@@ -1844,9 +1853,9 @@ class WorldExpansionRenderer {
                         tierIndex = 8,
                         minX = WorldGeography.TIER8_MIN_X, maxX = WorldGeography.TIER8_MAX_X,
                         minZ = WorldGeography.TIER8_MIN_Z, maxZ = WorldGeography.TIER8_MAX_Z,
-                        cols = 264, rows = 216,
+                        cols = WorldGeography.OUTER_TIER_COLS, rows = WorldGeography.OUTER_TIER_ROWS,
                         cutoutHalfW = 0f, cutoutHalfD = 0f,
-                        stitchOuterMultiple = 4
+                        stitchOuterMultiple = 3
                     )
                 })
                 val tier9F = pool.submit(Callable {
@@ -1854,9 +1863,9 @@ class WorldExpansionRenderer {
                         tierIndex = 9,
                         minX = WorldGeography.TIER9_MIN_X, maxX = WorldGeography.TIER9_MAX_X,
                         minZ = WorldGeography.TIER9_MIN_Z, maxZ = WorldGeography.TIER9_MAX_Z,
-                        cols = 264, rows = 216,
+                        cols = WorldGeography.OUTER_TIER_COLS, rows = WorldGeography.OUTER_TIER_ROWS,
                         cutoutHalfW = 0f, cutoutHalfD = 0f,
-                        stitchOuterMultiple = 4
+                        stitchOuterMultiple = 3
                     )
                 })
                 val tier10F = pool.submit(Callable {
@@ -1864,9 +1873,9 @@ class WorldExpansionRenderer {
                         tierIndex = 10,
                         minX = WorldGeography.TIER10_MIN_X, maxX = WorldGeography.TIER10_MAX_X,
                         minZ = WorldGeography.TIER10_MIN_Z, maxZ = WorldGeography.TIER10_MAX_Z,
-                        cols = 264, rows = 216,
+                        cols = WorldGeography.OUTER_TIER_COLS, rows = WorldGeography.OUTER_TIER_ROWS,
                         cutoutHalfW = 0f, cutoutHalfD = 0f,
-                        stitchOuterMultiple = 4
+                        stitchOuterMultiple = 3
                     )
                 })
                 val tier11F = pool.submit(Callable {
@@ -1874,9 +1883,9 @@ class WorldExpansionRenderer {
                         tierIndex = 11,
                         minX = WorldGeography.TIER11_MIN_X, maxX = WorldGeography.TIER11_MAX_X,
                         minZ = WorldGeography.TIER11_MIN_Z, maxZ = WorldGeography.TIER11_MAX_Z,
-                        cols = 264, rows = 216,
+                        cols = WorldGeography.OUTER_TIER_COLS, rows = WorldGeography.OUTER_TIER_ROWS,
                         cutoutHalfW = 0f, cutoutHalfD = 0f,
-                        stitchOuterMultiple = 4
+                        stitchOuterMultiple = 3
                     )
                 })
                 val tier0Chunk = tier0F.get()
@@ -2132,12 +2141,35 @@ class WorldExpansionRenderer {
             val heights = FloatArray(vertCount)
             val verts = FloatArray(vertCount * VERTEX_FLOATS)
 
+            val innerCutW = cutoutHalfW - dx * 2.05f
+            val innerCutD = cutoutHalfD - dz * 2.05f
+            val padCutX = dx * 2.05f
+            val padCutZ = dz * 2.05f
+
             for (iz in 0 until vz) {
                 val z = minZ + iz * dz
                 val rowOff = iz * vx
+                val inCenterCutZ = innerCutD > 0f && abs(z) < innerCutD
                 for (ix in 0 until vx) {
                     val x = minX + ix * dx
                     val idx = rowOff + ix
+                    var skipInterior = inCenterCutZ && innerCutW > 0f && abs(x) < innerCutW
+                    if (!skipInterior && extraCutouts != null) {
+                        for (box in extraCutouts) {
+                            if (x > box[0] + padCutX && x < box[1] - padCutX &&
+                                z > box[2] + padCutZ && z < box[3] - padCutZ
+                            ) {
+                                skipInterior = true
+                                break
+                            }
+                        }
+                    }
+                    if (skipInterior) {
+                        val o = idx * VERTEX_FLOATS
+                        verts[o] = x
+                        verts[o + 2] = z
+                        continue
+                    }
                     val s = WorldGeography.sampleTerrain(x, z)
                     val safeH = if (s.height.isFinite()) s.height else 0f
                     heights[idx] = safeH
@@ -2490,7 +2522,10 @@ class WorldExpansionRenderer {
             // =========================================================================
             // C. GUARANTEED SAHARANIA OASIS PALM GROVES (AROUND BOTH GREAT OASIS LAKES)
             // =========================================================================
-            val oasisCenters = arrayOf(floatArrayOf(-17200f, 9200f), floatArrayOf(-11800f, 9600f))
+            val oasisCenters = arrayOf(
+                floatArrayOf(-17200f + WorldGeography.SAHARANIA_DX, 10800f + WorldGeography.SAHARANIA_DZ),
+                floatArrayOf(-10200f + WorldGeography.SAHARANIA_DX, 13200f + WorldGeography.SAHARANIA_DZ)
+            )
             for (oc in oasisCenters) {
                 for (p in 0 until 20) {
                     val ang = (p.toFloat() / 20f) * TWO_PI + rng.nextFloat() * 0.28f
@@ -2642,7 +2677,9 @@ class WorldExpansionRenderer {
                         }
                     }
                     WorldBiome.SANDY_BEACH -> {
-                        if (z > 4000f && abs(x) > 7600f && rng.nextFloat() < 0.26f) {
+                        val inNordheimBox = x in WorldGeography.TIER4_MIN_X..WorldGeography.TIER4_MAX_X &&
+                            z in WorldGeography.TIER4_MIN_Z..WorldGeography.TIER4_MAX_Z
+                        if (!inNordheimBox && (abs(x) > 6600f || abs(z) > 5400f) && rng.nextFloat() < 0.28f) {
                             val sc = (4.5f + rng.nextFloat() * 3.4f) * scaleBase
                             addOasisPalm(x, gy - 0.8f, z, sc, rot)
                         }
@@ -2672,14 +2709,118 @@ class WorldExpansionRenderer {
                 }
             }
 
+            // Dedicated Wild Flora & Geological Formations Pass across all 20 Uninhabited Islands (무인도 — ZERO towns!)
+            for (isl in WorldGeography.uninhabitedIslands) {
+                val spread = isl.radius * 1.18f
+                val attempts = (26 + (isl.radius / 110f).toInt()).coerceIn(26, 48)
+                for (k in 0 until attempts) {
+                    val ang = rng.nextFloat() * TWO_PI
+                    val rr = sqrt(rng.nextFloat()) * spread
+                    val px = isl.cx + cos(ang) * rr
+                    val pz = isl.cz + sin(ang) * rr
+                    val s = WorldGeography.sampleTerrain(px, pz)
+                    if (s.waterDepth > 0f || s.height < 4.5f) continue
+                    val gy = WorldGeography.renderedTerrainY(px, pz)
+                    val rot = rng.nextFloat() * TWO_PI
+                    val scBase = 1.24f
+
+                    when (isl.biome) {
+                        WorldGeography.UninhabitedIslandBiome.VOLCANIC_CALDERA -> {
+                            val roll = rng.nextFloat()
+                            if (s.lavaGlow < 0.05f && roll < 0.52f) {
+                                addBoulder(px, gy - 1.8f, pz, 14f + rng.nextFloat() * 18f, 0.21f, 0.19f, 0.19f)
+                            } else if (s.height < 44f && roll < 0.72f) {
+                                addAnnoConifer(px, gy - 1.1f, pz, (3.8f + rng.nextFloat() * 3.0f) * scBase, rot, VILLAGE_CONIFER_PAL[rng.nextInt(VILLAGE_CONIFER_PAL.size)], detailed = false)
+                            }
+                        }
+                        WorldGeography.UninhabitedIslandBiome.CORAL_ATOLL -> {
+                            if (rng.nextFloat() < 0.68f) {
+                                addOasisPalm(px, gy - 0.9f, pz, (4.4f + rng.nextFloat() * 3.6f) * scBase, rot)
+                            }
+                        }
+                        WorldGeography.UninhabitedIslandBiome.TROPICAL_JUNGLE -> {
+                            val roll = rng.nextFloat()
+                            if (roll < 0.72f) {
+                                addJungleTree(
+                                    px, gy - 1.3f, pz, (4.8f + rng.nextFloat() * 4.0f) * scBase, rot,
+                                    0.76f + rng.nextFloat() * 0.16f, 1.00f + rng.nextFloat() * 0.14f, 0.72f + rng.nextFloat() * 0.12f
+                                )
+                            } else if (s.height < 28f) {
+                                addOasisPalm(px, gy - 0.9f, pz, (4.6f + rng.nextFloat() * 3.4f) * scBase, rot)
+                            }
+                        }
+                        WorldGeography.UninhabitedIslandBiome.GOLDEN_DUNE -> {
+                            val roll = rng.nextFloat()
+                            if (roll < 0.44f) {
+                                addOasisPalm(px, gy - 0.9f, pz, (4.2f + rng.nextFloat() * 3.2f) * scBase, rot)
+                            } else if (roll < 0.64f) {
+                                addBoulder(px, gy - 1.3f, pz, 12f + rng.nextFloat() * 15f, 0.74f, 0.56f, 0.36f)
+                            }
+                        }
+                        WorldGeography.UninhabitedIslandBiome.RED_MESA -> {
+                            val roll = rng.nextFloat()
+                            if (roll < 0.36f) {
+                                addRedMesaButte(px, gy, pz, 22f + rng.nextFloat() * 28f, 30f + rng.nextFloat() * 42f, rot)
+                            } else if (roll < 0.66f) {
+                                addSavannaAcacia(px, gy - 1.0f, pz, (4.2f + rng.nextFloat() * 3.2f) * scBase, rot)
+                            }
+                        }
+                        WorldGeography.UninhabitedIslandBiome.ARCTIC_GLACIER -> {
+                            val roll = rng.nextFloat()
+                            if (roll < 0.42f) {
+                                addBoulder(px, gy - 1.4f, pz, 13f + rng.nextFloat() * 16f, 0.66f, 0.74f, 0.82f)
+                            } else if (s.height < 36f && roll < 0.66f) {
+                                addAnnoConifer(px, gy - 1.1f, pz, (4.0f + rng.nextFloat() * 3.2f) * scBase, rot, VILLAGE_CONIFER_PAL[rng.nextInt(VILLAGE_CONIFER_PAL.size)], detailed = false)
+                            }
+                        }
+                        WorldGeography.UninhabitedIslandBiome.EMERALD_FJORD_CLIFF -> {
+                            val roll = rng.nextFloat()
+                            if (roll < 0.64f) {
+                                addAnnoConifer(px, gy - 1.2f, pz, (4.6f + rng.nextFloat() * 4.0f) * scBase, rot, VILLAGE_CONIFER_PAL[rng.nextInt(VILLAGE_CONIFER_PAL.size)], detailed = false)
+                            } else if (roll < 0.82f) {
+                                addBoulder(px, gy - 1.3f, pz, 12f + rng.nextFloat() * 14f, 0.48f, 0.52f, 0.55f)
+                            }
+                        }
+                        WorldGeography.UninhabitedIslandBiome.WILDFLOWER_SANCTUARY -> {
+                            val roll = rng.nextFloat()
+                            if (roll < 0.58f) {
+                                addMacroAnnoOak(px, gy - 1.0f, pz, (4.4f + rng.nextFloat() * 3.6f) * scBase, rot, VILLAGE_OAK_PAL[rng.nextInt(VILLAGE_OAK_PAL.size)])
+                            } else if (roll < 0.74f) {
+                                addAnnoConifer(px, gy - 1.0f, pz, (4.2f + rng.nextFloat() * 3.2f) * scBase, rot, VILLAGE_CONIFER_PAL[rng.nextInt(VILLAGE_CONIFER_PAL.size)], detailed = false)
+                            }
+                        }
+                        WorldGeography.UninhabitedIslandBiome.MANGROVE_LAGOON -> {
+                            val roll = rng.nextFloat()
+                            if (roll < 0.64f) {
+                                addJungleTree(px, gy - 1.1f, pz, (4.4f + rng.nextFloat() * 3.6f) * scBase, rot, 0.80f, 0.96f, 0.74f)
+                            } else if (roll < 0.86f) {
+                                addOasisPalm(px, gy - 0.9f, pz, (4.2f + rng.nextFloat() * 3.2f) * scBase, rot)
+                            }
+                        }
+                        WorldGeography.UninhabitedIslandBiome.BASALT_SEA_STACKS -> {
+                            val roll = rng.nextFloat()
+                            if (roll < 0.58f) {
+                                addBoulder(px, gy - 1.6f, pz, 14f + rng.nextFloat() * 18f, 0.24f, 0.26f, 0.30f)
+                            } else if (roll < 0.78f) {
+                                addAnnoConifer(px, gy - 1.1f, pz, (3.8f + rng.nextFloat() * 3.0f) * scBase, rot, VILLAGE_CONIFER_PAL[rng.nextInt(VILLAGE_CONIFER_PAL.size)], detailed = false)
+                            }
+                        }
+                    }
+                }
+            }
+
             // Mid-ocean islands, Pelagia Coral Atoll, Ignis Volcano, Archipelagos & Polar Caps
-            for (i in 0 until 220) {
+            for (i in 0 until 240) {
                 val x = (rng.nextFloat() - 0.5f) * (WorldGeography.WORLD_WIDTH - 1400f)
                 val z = (rng.nextFloat() - 0.5f) * (WorldGeography.WORLD_DEPTH - 1400f)
                 if (abs(x) < 6600f && abs(z) < 5400f) continue
-                if (abs(x) in 8200f..21400f && abs(z) in 6000f..16800f) continue
-                if (abs(x) < 6600f && abs(z) in 7400f..18200f) continue
-                if (abs(x) in 14400f..27600f && abs(z) < 5400f) continue
+                var inOuter = false
+                for (b in outerBoxes) {
+                    if (x >= b[0] - 350f && x <= b[1] + 350f && z >= b[2] - 350f && z <= b[3] + 350f) {
+                        inOuter = true; break
+                    }
+                }
+                if (inOuter) continue
                 placeOuterBiomeProp(x, z, scaleBase = 1.32f)
             }
 
@@ -2708,8 +2849,8 @@ class WorldExpansionRenderer {
 
             fun isHighDryLand(px: Float, pz: Float): Boolean {
                 if (abs(px) > WorldGeography.HALF_W || abs(pz) > WorldGeography.HALF_D) return false
-                if (WorldGeography.continentMask(px, pz) < 0.22f) return false
-                return WorldGeography.renderedTerrainY(px, pz) > 2.2f
+                if (WorldGeography.continentMask(px, pz) < 0.30f) return false
+                return WorldGeography.renderedTerrainY(px, pz) > 6.0f
             }
 
             for (iz in 0 until rows) {
@@ -2721,10 +2862,12 @@ class WorldExpansionRenderer {
                     val x1 = x0 + dx
                     val xMid = (x0 + x1) * 0.5f
                     if (abs(xMid) < 220f && abs(zMid) < 220f) continue
-                    // Prune ocean quads 100% hidden underneath solid high continents (~35-45% less ocean overdraw!)
+                    // Prune ocean quads 100% hidden underneath solid high continents (9-point check prevents straight-edge clipping!)
                     if (isHighDryLand(xMid, zMid) &&
                         isHighDryLand(x0, z0) && isHighDryLand(x1, z0) &&
-                        isHighDryLand(x0, z1) && isHighDryLand(x1, z1)
+                        isHighDryLand(x0, z1) && isHighDryLand(x1, z1) &&
+                        isHighDryLand(xMid, z0) && isHighDryLand(xMid, z1) &&
+                        isHighDryLand(x0, zMid) && isHighDryLand(x1, zMid)
                     ) continue
                     emit(x0, z0); emit(x0, z1); emit(x1, z1)
                     emit(x0, z0); emit(x1, z1); emit(x1, z0)

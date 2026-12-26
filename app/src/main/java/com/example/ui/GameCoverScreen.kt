@@ -1,0 +1,753 @@
+package com.example.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.example.R
+import com.example.anno3d.WorldGeography
+import com.example.ui.theme.EmeraldProsperity
+import com.example.ui.theme.ImperialLatinFamily
+import com.example.ui.theme.IvoryText
+import com.example.ui.theme.ObsidianDeep
+import com.example.ui.theme.ParchmentGold
+import com.example.ui.theme.ParchmentGoldBright
+import com.example.ui.theme.ParchmentGoldDim
+import com.example.ui.theme.ParchmentText
+import com.example.ui.theme.RoyalSansFamily
+import com.example.ui.theme.RoyalSerifFamily
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlin.math.PI
+import kotlin.math.sin
+
+enum class CoverEntryMode {
+    ROYAL_VILLAGE,
+    FORTRESS_WALL,
+    WORLD_ATLAS
+}
+
+private data class GoldenMote(
+    val xFrac: Float,
+    val yOffset: Float,
+    val speed: Float,
+    val radiusDp: Float,
+    val swayAmp: Float,
+    val phase: Float,
+    val peakAlpha: Float
+)
+
+@Composable
+fun GameCoverScreen(
+    onEnterWorld: (CoverEntryMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var worldReady by remember { mutableStateOf(false) }
+    var contentVisible by remember { mutableStateOf(false) }
+
+    // Reveal title choreography smoothly and pre-warm 3D world geography caches in background
+    LaunchedEffect(Unit) {
+        contentVisible = true
+        withContext(Dispatchers.Default) {
+            WorldGeography.warmUpCaches()
+        }
+        worldReady = true
+    }
+
+    val infinite = rememberInfiniteTransition(label = "cover_atmosphere")
+    val kenBurnsScale by infinite.animateFloat(
+        initialValue = 1.02f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 18000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "ken_burns_scale"
+    )
+    val kenBurnsDriftX by infinite.animateFloat(
+        initialValue = -14f,
+        targetValue = 14f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 22000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "ken_burns_drift"
+    )
+    val motePhase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 14000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "golden_mote_phase"
+    )
+    val ctaSheen by infinite.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.35f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "cta_sheen"
+    )
+    val pulseAlpha by infinite.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "ready_dot_pulse"
+    )
+
+    val motes = remember {
+        listOf(
+            GoldenMote(0.08f, 0.12f, 1.0f, 2.2f, 0.018f, 0.4f, 0.55f),
+            GoldenMote(0.16f, 0.64f, 1.0f, 1.6f, 0.014f, 1.7f, 0.42f),
+            GoldenMote(0.24f, 0.35f, 1.0f, 2.8f, 0.022f, 2.9f, 0.62f),
+            GoldenMote(0.31f, 0.82f, 1.0f, 1.9f, 0.015f, 4.1f, 0.48f),
+            GoldenMote(0.39f, 0.22f, 1.0f, 2.5f, 0.019f, 5.2f, 0.58f),
+            GoldenMote(0.47f, 0.55f, 1.0f, 1.7f, 0.012f, 0.9f, 0.45f),
+            GoldenMote(0.56f, 0.18f, 1.0f, 2.4f, 0.020f, 2.3f, 0.52f),
+            GoldenMote(0.64f, 0.72f, 1.0f, 2.0f, 0.016f, 3.6f, 0.46f),
+            GoldenMote(0.73f, 0.40f, 1.0f, 2.6f, 0.018f, 4.8f, 0.55f),
+            GoldenMote(0.84f, 0.60f, 1.0f, 1.8f, 0.014f, 1.2f, 0.40f),
+            GoldenMote(0.91f, 0.28f, 1.0f, 2.1f, 0.015f, 3.1f, 0.48f),
+            GoldenMote(0.19f, 0.91f, 1.0f, 1.5f, 0.013f, 5.7f, 0.38f)
+        )
+    }
+
+    val previewPainter = if (LocalInspectionMode.current) {
+        painterResource(R.drawable.img_game_cover_art_1798286468232)
+    } else {
+        null
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(ObsidianDeep)
+            .testTag("game_cover_root")
+    ) {
+        val isCompactHeight = maxHeight < 460.dp
+        val isWideTablet = maxWidth >= 840.dp
+        val titleFontSize = when {
+            isCompactHeight -> 36.sp
+            isWideTablet -> 56.sp
+            else -> 44.sp
+        }
+        val titleLineHeight = when {
+            isCompactHeight -> 42.sp
+            isWideTablet -> 64.sp
+            else -> 52.sp
+        }
+
+        // 1. Full-bleed Painterly Key Art with subtle cinematic Ken Burns motion
+        AsyncImage(
+            model = R.drawable.img_game_cover_art_1798286468232,
+            contentDescription = stringResource(R.string.cover_art_content_description),
+            placeholder = previewPainter,
+            error = previewPainter,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = kenBurnsScale
+                    scaleY = kenBurnsScale
+                    translationX = kenBurnsDriftX
+                }
+        )
+
+        // 2. Painterly directional vignettes (deep obsidian-amber on left for crystal-clear typography; sunlit citadel stays vivid on right)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        0.00f to ObsidianDeep.copy(alpha = 0.90f),
+                        0.28f to ObsidianDeep.copy(alpha = 0.76f),
+                        0.50f to ObsidianDeep.copy(alpha = 0.34f),
+                        0.72f to Color.Transparent,
+                        1.00f to ObsidianDeep.copy(alpha = 0.22f)
+                    )
+                )
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.00f to ObsidianDeep.copy(alpha = 0.42f),
+                        0.24f to Color.Transparent,
+                        0.72f to Color.Transparent,
+                        1.00f to ObsidianDeep.copy(alpha = 0.72f)
+                    )
+                )
+        )
+
+        // 3. Drifting Golden Sunbeams / Embers & Illuminated Chronicle Hairline Border
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+        ) {
+            val w = size.width
+            val h = size.height
+
+            // Soft golden sunlit motes drifting diagonally upward
+            for (m in motes) {
+                val prog = (m.yOffset - motePhase * m.speed + 1f) % 1f
+                val sway = sin((motePhase * 2f * PI + m.phase).toDouble()).toFloat() * m.swayAmp * w
+                val mx = (m.xFrac * w + sway).coerceIn(0f, w)
+                val my = prog * h
+                val edgeFade = (sin(prog * PI).toFloat()).coerceIn(0f, 1f)
+                val alpha = m.peakAlpha * edgeFade
+                val rPx = m.radiusDp.dp.toPx()
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            ParchmentGoldBright.copy(alpha = alpha),
+                            ParchmentGold.copy(alpha = alpha * 0.35f),
+                            Color.Transparent
+                        ),
+                        center = Offset(mx, my),
+                        radius = rPx * 3.2f
+                    ),
+                    radius = rPx * 3.2f,
+                    center = Offset(mx, my)
+                )
+                drawCircle(
+                    color = IvoryText.copy(alpha = alpha * 0.85f),
+                    radius = rPx * 0.55f,
+                    center = Offset(mx, my)
+                )
+            }
+
+            // Illuminated royal chronicle hairline frame with gilded diamond corner ornaments
+            val inset = 14.dp.toPx()
+            val corner = 18.dp.toPx()
+            val frameColor = ParchmentGold.copy(alpha = 0.36f)
+            val accentColor = ParchmentGoldBright.copy(alpha = 0.62f)
+            val stroke = 1.dp.toPx()
+
+            // Outer delicate hairline rectangle
+            drawLine(frameColor, Offset(inset + corner, inset), Offset(w - inset - corner, inset), stroke)
+            drawLine(frameColor, Offset(inset + corner, h - inset), Offset(w - inset - corner, h - inset), stroke)
+            drawLine(frameColor, Offset(inset, inset + corner), Offset(inset, h - inset - corner), stroke)
+            drawLine(frameColor, Offset(w - inset, inset + corner), Offset(w - inset, h - inset - corner), stroke)
+
+            // Four gilded L-corner brackets + tiny diamond finials
+            val corners = listOf(
+                Triple(inset, inset, 1f to 1f),
+                Triple(w - inset, inset, -1f to 1f),
+                Triple(inset, h - inset, 1f to -1f),
+                Triple(w - inset, h - inset, -1f to -1f)
+            )
+            val dSize = 3.5.dp.toPx()
+            for ((cx, cy, dir) in corners) {
+                val dx = dir.first
+                val dy = dir.second
+                drawLine(accentColor, Offset(cx, cy), Offset(cx + dx * corner, cy), stroke * 1.5f)
+                drawLine(accentColor, Offset(cx, cy), Offset(cx, cy + dy * corner), stroke * 1.5f)
+                val diamond = Path().apply {
+                    val mx = cx + dx * 6.dp.toPx()
+                    val my = cy + dy * 6.dp.toPx()
+                    moveTo(mx, my - dSize)
+                    lineTo(mx + dSize, my)
+                    lineTo(mx, my + dSize)
+                    lineTo(mx - dSize, my)
+                    close()
+                }
+                drawPath(diamond, color = accentColor)
+            }
+        }
+
+        // 4. Foreground Editorial Cover Content (safeDrawing inset protected)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(
+                    horizontal = if (isWideTablet) 44.dp else 28.dp,
+                    vertical = if (isCompactHeight) 18.dp else 28.dp
+                )
+        ) {
+            // Top-right understated chronicle edition seal
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 4.dp, end = 4.dp),
+                shape = RoundedCornerShape(100.dp),
+                color = ObsidianDeep.copy(alpha = 0.56f),
+                border = BorderStroke(1.dp, ParchmentGold.copy(alpha = 0.42f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(ParchmentGoldBright)
+                    )
+                    Text(
+                        text = stringResource(R.string.cover_edition_badge),
+                        color = ParchmentGoldBright,
+                        fontFamily = ImperialLatinFamily,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 2.2.sp
+                    )
+                }
+            }
+
+            // Left-aligned Monumental Title & Action Block
+            AnimatedVisibility(
+                visible = contentVisible,
+                enter = fadeIn(tween(650)) + slideInVertically(
+                    animationSpec = tween(650, easing = FastOutSlowInEasing),
+                    initialOffsetY = { it / 8 }
+                ),
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .widthIn(max = if (isWideTablet) 450.dp else 370.dp)
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.Start
+                ) {
+                    // Hand-crafted Royal Crown Crest
+                    RoyalCrownEmblem(
+                        modifier = Modifier
+                            .size(width = if (isCompactHeight) 44.dp else 56.dp, height = if (isCompactHeight) 28.dp else 36.dp)
+                    )
+
+                    Spacer(modifier = Modifier.height(if (isCompactHeight) 8.dp else 12.dp))
+
+                    // Imperial Latin Eyebrow with tapered hairline
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(26.dp)
+                                .height(1.5.dp)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(Color.Transparent, ParchmentGoldBright)
+                                    )
+                                )
+                        )
+                        Text(
+                            text = stringResource(R.string.cover_eyebrow_latin),
+                            color = ParchmentGoldBright,
+                            fontFamily = ImperialLatinFamily,
+                            fontSize = if (isCompactHeight) 11.sp else 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 3.4.sp,
+                            maxLines = 1
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(if (isCompactHeight) 4.dp else 8.dp))
+
+                    // Monumental Korean Title ("왕좌의 무게") with embossed metallic gold finish
+                    Box {
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            style = TextStyle(
+                                fontFamily = RoyalSerifFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = titleFontSize,
+                                lineHeight = titleLineHeight,
+                                letterSpacing = 1.5.sp,
+                                color = ObsidianDeep.copy(alpha = 0.82f),
+                                shadow = Shadow(
+                                    color = ObsidianDeep.copy(alpha = 0.92f),
+                                    offset = Offset(0f, 6f),
+                                    blurRadius = 18f
+                                )
+                            ),
+                            maxLines = 1
+                        )
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            style = TextStyle(
+                                fontFamily = RoyalSerifFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = titleFontSize,
+                                lineHeight = titleLineHeight,
+                                letterSpacing = 1.5.sp,
+                                brush = Brush.verticalGradient(
+                                    0.0f to IvoryText,
+                                    0.48f to ParchmentGoldBright,
+                                    1.0f to ParchmentGold
+                                )
+                            ),
+                            maxLines = 1,
+                            modifier = Modifier.testTag("cover_game_title")
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(if (isCompactHeight) 4.dp else 8.dp))
+
+                    Text(
+                        text = stringResource(R.string.cover_tagline),
+                        color = ParchmentText,
+                        fontFamily = RoyalSansFamily,
+                        fontSize = if (isCompactHeight) 12.sp else 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.4.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Spacer(modifier = Modifier.height(if (isCompactHeight) 14.dp else 20.dp))
+
+                    // Gilded ornamental diamond rule
+                    OrnamentalGoldRule(modifier = Modifier.fillMaxWidth(0.78f))
+
+                    Spacer(modifier = Modifier.height(if (isCompactHeight) 16.dp else 24.dp))
+
+                    // Primary Imperial CTA Button ("통치 시작하기")
+                    ImperialPrimaryStartButton(
+                        label = stringResource(R.string.cover_action_start),
+                        sheenProgress = ctaSheen,
+                        onClick = { onEnterWorld(CoverEntryMode.ROYAL_VILLAGE) },
+                        modifier = Modifier
+                            .fillMaxWidth(0.86f)
+                            .heightIn(min = if (isCompactHeight) 50.dp else 56.dp)
+                            .testTag("cover_start_game_button")
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Secondary Functional Quick-Entry Actions (Fortress Wall Tour & World Atlas)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(0.86f),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CoverSecondaryActionButton(
+                            icon = Icons.Rounded.Shield,
+                            label = stringResource(R.string.cover_action_fortress_wall),
+                            onClick = { onEnterWorld(CoverEntryMode.FORTRESS_WALL) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("cover_fortress_wall_button")
+                        )
+                        CoverSecondaryActionButton(
+                            icon = Icons.Rounded.Public,
+                            label = stringResource(R.string.cover_action_world_atlas),
+                            onClick = { onEnterWorld(CoverEntryMode.WORLD_ATLAS) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("cover_world_atlas_button")
+                        )
+                    }
+                }
+            }
+
+            // Bottom-right live world cache readiness badge
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(bottom = 4.dp, end = 4.dp)
+                    .testTag("cover_world_status_badge"),
+                shape = RoundedCornerShape(100.dp),
+                color = ObsidianDeep.copy(alpha = 0.66f),
+                border = BorderStroke(1.dp, ParchmentGold.copy(alpha = 0.36f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (worldReady) {
+                                    EmeraldProsperity
+                                } else {
+                                    ParchmentGoldBright.copy(alpha = pulseAlpha)
+                                }
+                            )
+                    )
+                    Text(
+                        text = if (worldReady) {
+                            stringResource(R.string.cover_status_ready)
+                        } else {
+                            stringResource(R.string.cover_status_warming)
+                        },
+                        color = if (worldReady) IvoryText else ParchmentText,
+                        fontFamily = RoyalSansFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoyalCrownEmblem(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val crownPath = Path().apply {
+            moveTo(w * 0.10f, h * 0.78f)
+            lineTo(w * 0.04f, h * 0.28f)
+            lineTo(w * 0.28f, h * 0.52f)
+            lineTo(w * 0.50f, h * 0.12f)
+            lineTo(w * 0.72f, h * 0.52f)
+            lineTo(w * 0.96f, h * 0.28f)
+            lineTo(w * 0.90f, h * 0.78f)
+            close()
+        }
+        drawPath(
+            path = crownPath,
+            brush = Brush.verticalGradient(
+                listOf(IvoryText, ParchmentGoldBright, ParchmentGold)
+            )
+        )
+        drawPath(
+            path = crownPath,
+            color = ParchmentGoldDim,
+            style = Stroke(width = 1.2.dp.toPx())
+        )
+        // Crown base band
+        drawLine(
+            brush = Brush.horizontalGradient(listOf(ParchmentGold, ParchmentGoldBright, ParchmentGold)),
+            start = Offset(w * 0.09f, h * 0.90f),
+            end = Offset(w * 0.91f, h * 0.90f),
+            strokeWidth = 2.4.dp.toPx()
+        )
+        // Three crown finials
+        val pearlR = 2.2.dp.toPx()
+        drawCircle(IvoryText, pearlR * 1.15f, Offset(w * 0.50f, h * 0.10f))
+        drawCircle(ParchmentGoldBright, pearlR, Offset(w * 0.04f, h * 0.26f))
+        drawCircle(ParchmentGoldBright, pearlR, Offset(w * 0.96f, h * 0.26f))
+    }
+}
+
+@Composable
+private fun OrnamentalGoldRule(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.height(10.dp)) {
+        val cy = size.height * 0.5f
+        val d = 4.dp.toPx()
+        val cx = 22.dp.toPx()
+        drawLine(
+            brush = Brush.horizontalGradient(
+                0f to ParchmentGoldBright.copy(alpha = 0.85f),
+                1f to Color.Transparent
+            ),
+            start = Offset(cx + d + 4.dp.toPx(), cy),
+            end = Offset(size.width, cy),
+            strokeWidth = 1.dp.toPx()
+        )
+        drawLine(
+            color = ParchmentGoldBright.copy(alpha = 0.85f),
+            start = Offset(0f, cy),
+            end = Offset(cx - d - 4.dp.toPx(), cy),
+            strokeWidth = 1.dp.toPx()
+        )
+        val diamond = Path().apply {
+            moveTo(cx, cy - d)
+            lineTo(cx + d, cy)
+            lineTo(cx, cy + d)
+            lineTo(cx - d, cy)
+            close()
+        }
+        drawPath(diamond, color = ParchmentGoldBright)
+    }
+}
+
+@Composable
+private fun ImperialPrimaryStartButton(
+    label: String,
+    sheenProgress: Float,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(14.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(
+                Brush.horizontalGradient(
+                    0.0f to Color(0xFFB8883B),
+                    0.45f to ParchmentGoldBright,
+                    1.0f to ParchmentGold
+                )
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = ObsidianDeep.copy(alpha = 0.25f)),
+                onClick = onClick
+            )
+    ) {
+        // Animated subtle specular gold sheen sweeping across button
+        Canvas(modifier = Modifier.matchParentSize()) {
+            val sx = sheenProgress * size.width
+            val band = size.width * 0.28f
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        IvoryText.copy(alpha = 0.34f),
+                        Color.Transparent
+                    ),
+                    start = Offset(sx - band, 0f),
+                    end = Offset(sx + band, size.height)
+                )
+            )
+            // Crisp inner golden highlight rim
+            drawRoundRect(
+                color = IvoryText.copy(alpha = 0.55f),
+                style = Stroke(width = 1.2.dp.toPx()),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(14.dp.toPx())
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(horizontal = 24.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.PlayArrow,
+                contentDescription = null,
+                tint = ObsidianDeep,
+                modifier = Modifier.size(24.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = label,
+                color = ObsidianDeep,
+                fontFamily = RoyalSerifFamily,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.0.sp,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun CoverSecondaryActionButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = ObsidianDeep.copy(alpha = 0.72f),
+        border = BorderStroke(1.dp, ParchmentGold.copy(alpha = 0.52f)),
+        shadowElevation = 4.dp,
+        modifier = modifier.heightIn(min = 48.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = ParchmentGoldBright,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(7.dp))
+            Text(
+                text = label,
+                color = IvoryText,
+                fontFamily = RoyalSansFamily,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
