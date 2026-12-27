@@ -224,6 +224,9 @@ object WorldFlowerMeadowsBuilder {
         if (abs(wx - WorldGeography.GLASSWORKS_X) < WorldGeography.GLASSWORKS_HALF_W * s + 3f &&
             abs(wz - WorldGeography.GLASSWORKS_Z) < WorldGeography.GLASSWORKS_HALF_D * s + 3f
         ) return true
+        if (abs(wx - WorldGeography.CARRIAGE_WORKSHOP_X) < WorldGeography.CARRIAGE_WORKSHOP_HALF_W * s + 3f &&
+            abs(wz - WorldGeography.CARRIAGE_WORKSHOP_Z) < WorldGeography.CARRIAGE_WORKSHOP_HALF_D * s + 3f
+        ) return true
         return false
     }
 

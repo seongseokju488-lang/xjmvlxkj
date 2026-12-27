@@ -31,7 +31,7 @@ object UltraTerrainPbrTextures {
 
     // Lightweight self-retiring worker pool for 1024x1024 procedural PBR row parallelism
     private val rowPool: ThreadPoolExecutor by lazy {
-        val threads = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 3)
+        val threads = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 6)
         ThreadPoolExecutor(
             threads,
             threads,
@@ -41,7 +41,7 @@ object UltraTerrainPbrTextures {
         ) { r ->
             Thread(r, "UltraPbrRowWorker").apply {
                 isDaemon = true
-                priority = Thread.NORM_PRIORITY - 1
+                priority = Thread.NORM_PRIORITY
             }
         }.apply {
             allowCoreThreadTimeOut(true)
@@ -49,7 +49,7 @@ object UltraTerrainPbrTextures {
     }
 
     private inline fun parallelRows(totalRows: Int, crossinline block: (stripIdx: Int, yStart: Int, yEnd: Int) -> Unit): Int {
-        val strips = min(4, Runtime.getRuntime().availableProcessors().coerceAtLeast(1))
+        val strips = min(6, Runtime.getRuntime().availableProcessors().coerceAtLeast(1))
         if (strips <= 1) {
             block(0, 0, totalRows)
             return 1

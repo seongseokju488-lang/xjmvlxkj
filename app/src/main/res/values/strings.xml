@@ -20,4 +20,19 @@
     <string name="cover_status_ready">9개 대륙 · 20개 무인도 · 영지 준비 완료</string>
     <string name="cover_art_content_description">왕좌의 무게 아우렐리아 왕립 성채 표지 일러스트</string>
     <string name="action_return_to_cover">표지 화면으로 돌아가기</string>
+    <string name="action_open_map_select">맵 선택 화면 열기</string>
+    <string name="map_name_nine_continents">9개 대륙</string>
+    <string name="map_name_supercontinent">단일 초대륙</string>
+    <string name="map_select_eyebrow_latin">IMPERIAL CARTOGRAPHY</string>
+    <string name="map_select_title">맵 선택</string>
+    <string name="map_select_back_cover">표지 화면</string>
+    <string name="map_select_list_header">저장된 맵</string>
+    <string name="map_select_count_format">저장된 맵 %1$d개</string>
+    <string name="map_select_selected_badge">선택됨</string>
+    <string name="map_select_continents_header">포함된 9개 대륙</string>
+    <string name="map_select_regions_header">초대륙 주요 권역</string>
+    <string name="map_select_weather_label">시작 날씨</string>
+    <string name="map_select_launch_button_format">%1$s 시작하기</string>
+    <string name="map_select_atlas_loading">%1$s 지형도를 불러오는 중…</string>
+    <string name="map_select_atlas_hint">지역 핀을 눌러 위치를 미리 확인하세요</string>
 </resources>

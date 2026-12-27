@@ -194,6 +194,12 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private var wagonCanvasVertCount = 0
     private var wagonTrimVbo = 0
     private var wagonTrimVertCount = 0
+    private var cargoWoodVbo = 0
+    private var cargoWoodVertCount = 0
+    private var cargoLoadVbo = 0
+    private var cargoLoadVertCount = 0
+    private var cargoTrimVbo = 0
+    private var cargoTrimVertCount = 0
     private var horseCoatVbo = 0
     private var horseCoatVertCount = 0
     private var horseTackVbo = 0
@@ -255,6 +261,12 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private var spearBodyVbo = 0; private var spearBodyCount = 0
     private var spearCoatVbo = 0; private var spearCoatCount = 0
     private var spearMetalVbo = 0; private var spearMetalCount = 0
+    // Live swinging dark-brown double citadel gate doors, external spear guards & gate-passing traffic
+    private val citadelGateSystem = CitadelGateSystem()
+    private var citadelGateMapMode: WorldMapMode? = null
+    private var gateDoorWoodVbo = 0; private var gateDoorWoodCount = 0
+    private var gateDoorMetalVbo = 0; private var gateDoorMetalCount = 0
+    private val gateRotScratch = FloatArray(2)
     private var cavHorseVbo = 0; private var cavHorseCount = 0
     private var cavDetailVbo = 0; private var cavDetailCount = 0
     private var cavCoatVbo = 0; private var cavCoatCount = 0
@@ -424,7 +436,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         if (worldStageUploaded >= 3 || (pendingCoreWorld != null && pendingStage1Batch != null && pendingStage2Batch != null)) return
         prebuildingGen = gen
         Thread({
-            Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 2)
+            Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
             try {
                 if (worldStageUploaded == 0 && pendingCoreWorld == null && (worldStageFailMask and 1) == 0) {
                     try {
@@ -453,7 +465,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 if (needStage2) {
                     stage2RequestedGen = gen
                     stage2Thread = Thread({
-                        Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 2)
+                        Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
                         try {
                             val stage2 = WorldExpansionRenderer.buildAureliaZonesBatch()
                             if (gen == surfaceGen) {
@@ -502,16 +514,21 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private fun startWorldPbrBuild() {
         val gen = surfaceGen
         if (pbrBuildingGen == gen || worldExpansion.hasPbrTextures || pendingWorldPbr != null || worldPbrFailed) return
+        claimPrewarmedWorldPbr()?.let {
+            pendingWorldPbr = it
+            return
+        }
+        if (prewarmWorldPbrBuilding) return
         pbrBuildingGen = gen
         val res = appContext.resources
         Thread({
-            Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 2)
+            Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
             try {
                 val bmps = WorldPbrTextures.generateBitmaps(res)
                 if (gen == surfaceGen) {
                     pendingWorldPbr = bmps
                 } else {
-                    WorldPbrTextures.beginUpload(bmps).recycleRemaining()
+                    WorldPbrTextures.recycleBitmaps(bmps)
                 }
             } catch (t: Throwable) {
                 android.util.Log.e("AnnoGlRenderer", "World PBR bitmap build failed", t)
@@ -541,8 +558,8 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         if (stage >= 2 && pendingDetailBatch != null) return
         worldStageBuildingGen = gen
         Thread({
-            // Keep in foreground cgroup (nice +2) so Android never throttles world loading to 5% CPU
-            Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 2)
+            // Keep at full foreground priority so Android never throttles map loading
+            Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
             try {
                 val batch = when (stage) {
                     1 -> WorldExpansionRenderer.buildPropsAndSettlementsBatch()
@@ -581,9 +598,14 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         val speed = baseDist * 0.00155f
         val c = cos(baseYaw)
         val s = sin(baseYaw)
-        desiredTargetX = (baseX - (dxPx * c + dyPx * s) * speed).coerceIn(-(WorldGeography.HALF_W - 1200f), WorldGeography.HALF_W - 1200f)
-        desiredTargetZ = (baseZ - (-dxPx * s + dyPx * c) * speed).coerceIn(-(WorldGeography.HALF_D - 1200f), WorldGeography.HALF_D - 1200f)
+        val boundX = WorldGeography.activeHalfW - 1200f
+        val boundZ = WorldGeography.activeHalfD - 1200f
+        desiredTargetX = (baseX - (dxPx * c + dyPx * s) * speed).coerceIn(-boundX, boundX)
+        desiredTargetZ = (baseZ - (-dxPx * s + dyPx * c) * speed).coerceIn(-boundZ, boundZ)
     }
+
+    private fun currentMaxDistance(): Float =
+        if (WorldGeography.isSupercontinentMode) SUPER_MAX_DISTANCE else MAX_DISTANCE
 
     private fun terrainSurfaceY(x: Float, z: Float): Float {
         if (!x.isFinite() || !z.isFinite()) return 0f
@@ -684,18 +706,19 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         yawRad: Float,
         minCandidate: Float
     ): Float {
-        val baseDist = minCandidate.coerceIn(MIN_DISTANCE, MAX_DISTANCE)
+        val maxDist = currentMaxDistance()
+        val baseDist = minCandidate.coerceIn(MIN_DISTANCE, maxDist)
         val initialDeficit = cameraTerrainDeficit(tx, ty, tz, yawRad, baseDist)
         if (initialDeficit <= 0f) return baseDist
 
         var lo = baseDist
-        var hi = (baseDist + initialDeficit / sinPitch * 1.15f + 6.0f).coerceIn(baseDist + 4.0f, MAX_DISTANCE)
+        var hi = (baseDist + initialDeficit / sinPitch * 1.15f + 6.0f).coerceIn(baseDist + 4.0f, maxDist)
         var guard = 0
-        while (hi < MAX_DISTANCE && guard < 14) {
+        while (hi < maxDist && guard < 14) {
             val def = cameraTerrainDeficit(tx, ty, tz, yawRad, hi)
             if (def <= 0f) break
             lo = hi
-            hi = min(MAX_DISTANCE, hi + max(18.0f, def / sinPitch * 1.25f) + hi * 0.22f)
+            hi = min(maxDist, hi + max(18.0f, def / sinPitch * 1.25f) + hi * 0.22f)
             guard++
         }
         if (cameraTerrainDeficit(tx, ty, tz, yawRad, hi) > 0f) return hi
@@ -713,14 +736,15 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
 
     fun zoomBy(factor: Float) {
         if (!factor.isFinite() || factor <= 0f) return
+        val maxDist = currentMaxDistance()
         val baseDist = if (desiredDistance.isFinite()) desiredDistance else 92f
-        val candidate = (baseDist * factor).coerceIn(MIN_DISTANCE, MAX_DISTANCE)
+        val candidate = (baseDist * factor).coerceIn(MIN_DISTANCE, maxDist)
         val tx = if (desiredTargetX.isFinite()) desiredTargetX else 2.5f
         val tz = if (desiredTargetZ.isFinite()) desiredTargetZ else 8.5f
         val ty = terrainSurfaceY(tx, tz)
         val yawSafe = if (desiredYaw.isFinite()) desiredYaw else 0.70f
         val minSafe = computeMinSafeDistance(tx, ty, tz, yawSafe, candidate)
-        desiredDistance = max(candidate, minSafe).coerceIn(MIN_DISTANCE, MAX_DISTANCE)
+        desiredDistance = max(candidate, minSafe).coerceIn(MIN_DISTANCE, maxDist)
     }
 
     fun rotateBy(deltaRad: Float) {
@@ -730,14 +754,17 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
 
     fun flyTo(x: Float, z: Float, dist: Float) {
         if (!x.isFinite() || !z.isFinite() || !dist.isFinite()) return
-        val nx = x.coerceIn(-(WorldGeography.HALF_W - 1200f), WorldGeography.HALF_W - 1200f)
-        val nz = z.coerceIn(-(WorldGeography.HALF_D - 1200f), WorldGeography.HALF_D - 1200f)
+        val maxDist = currentMaxDistance()
+        val boundX = WorldGeography.activeHalfW - 1200f
+        val boundZ = WorldGeography.activeHalfD - 1200f
+        val nx = x.coerceIn(-boundX, boundX)
+        val nz = z.coerceIn(-boundZ, boundZ)
         desiredTargetX = nx
         desiredTargetZ = nz
-        val candidate = dist.coerceIn(MIN_DISTANCE, MAX_DISTANCE)
+        val candidate = dist.coerceIn(MIN_DISTANCE, maxDist)
         val yawSafe = if (desiredYaw.isFinite()) desiredYaw else 0.70f
         val minSafe = computeMinSafeDistance(nx, terrainSurfaceY(nx, nz), nz, yawSafe, candidate)
-        desiredDistance = max(candidate, minSafe).coerceIn(MIN_DISTANCE, MAX_DISTANCE)
+        desiredDistance = max(candidate, minSafe).coerceIn(MIN_DISTANCE, maxDist)
     }
 
     fun resetView() {
@@ -798,6 +825,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         wagonWoodVbo = 0; wagonWoodVertCount = 0
         wagonCanvasVbo = 0; wagonCanvasVertCount = 0
         wagonTrimVbo = 0; wagonTrimVertCount = 0
+        cargoWoodVbo = 0; cargoWoodVertCount = 0
+        cargoLoadVbo = 0; cargoLoadVertCount = 0
+        cargoTrimVbo = 0; cargoTrimVertCount = 0
         horseCoatVbo = 0; horseCoatVertCount = 0
         horseTackVbo = 0; horseTackVertCount = 0
         carriageShadowVbo = 0
@@ -839,6 +869,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         spearBodyVbo = 0; spearBodyCount = 0
         spearCoatVbo = 0; spearCoatCount = 0
         spearMetalVbo = 0; spearMetalCount = 0
+        gateDoorWoodVbo = 0; gateDoorWoodCount = 0
+        gateDoorMetalVbo = 0; gateDoorMetalCount = 0
+        citadelGateMapMode = null
         cavHorseVbo = 0; cavHorseCount = 0
         cavDetailVbo = 0; cavDetailCount = 0
         cavCoatVbo = 0; cavCoatCount = 0
@@ -922,10 +955,10 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         worldStageFailMask = 0
         pendingCoreWorld?.let { core ->
             if (!core.bathyBitmap.isRecycled) core.bathyBitmap.recycle()
-            core.pbrBitmaps?.let { WorldPbrTextures.beginUpload(it).recycleRemaining() }
+            core.pbrBitmaps?.let { WorldPbrTextures.recycleBitmaps(it) }
         }
         pendingWorldPbr?.let { pbr ->
-            WorldPbrTextures.beginUpload(pbr).recycleRemaining()
+            WorldPbrTextures.recycleBitmaps(pbr)
         }
         pendingCoreWorld = null
         pendingStage1Batch = null
@@ -1013,8 +1046,8 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         villageShadersReady = true
     }
 
-    // Time-budgeted GPU upload (~28ms per frame) uploads all materials in 1-2 frames on fast GPUs while staying hitch-free
-    private fun stepUploadPreparedVillage() {
+    // Fast loading-screen GPU upload (~110ms per frame while loading) uploads all village materials in 1-2 frames!
+    private fun stepUploadPreparedVillage(budgetNs: Long = 110_000_000L) {
         val assets = stagingVillage ?: return
         val bmps = assets.bitmaps
         if (stagingMatIdx == 0) {
@@ -1022,7 +1055,6 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             stagedMaterials.clear()
         }
         val uploadStartNs = System.nanoTime()
-        val budgetNs = 36_000_000L
         var uploadedInFrame = 0
         while (stagingMatIdx < bmps.size) {
             val item = bmps[stagingMatIdx]
@@ -1031,7 +1063,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             item.bumpRoughBmp.recycle()
             stagingMatIdx++
             uploadedInFrame++
-            if (uploadedInFrame >= 8 && (System.nanoTime() - uploadStartNs) >= budgetNs) {
+            if (uploadedInFrame >= 16 && (System.nanoTime() - uploadStartNs) >= budgetNs) {
                 break
             }
         }
@@ -1121,6 +1153,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         wagonWoodVbo = uploadFloatBuffer(cm.wagonWoodMesh); wagonWoodVertCount = cm.wagonWoodMesh.size / 11
         wagonCanvasVbo = uploadFloatBuffer(cm.wagonCanvasMesh); wagonCanvasVertCount = cm.wagonCanvasMesh.size / 11
         wagonTrimVbo = uploadFloatBuffer(cm.wagonTrimMesh); wagonTrimVertCount = cm.wagonTrimMesh.size / 11
+        cargoWoodVbo = uploadFloatBuffer(cm.cargoWoodMesh); cargoWoodVertCount = cm.cargoWoodMesh.size / 11
+        cargoLoadVbo = uploadFloatBuffer(cm.cargoLoadMesh); cargoLoadVertCount = cm.cargoLoadMesh.size / 11
+        cargoTrimVbo = uploadFloatBuffer(cm.cargoTrimMesh); cargoTrimVertCount = cm.cargoTrimMesh.size / 11
         horseCoatVbo = uploadFloatBuffer(cm.horseCoatMesh); horseCoatVertCount = cm.horseCoatMesh.size / 11
         horseTackVbo = uploadFloatBuffer(cm.horseTackMesh); horseTackVertCount = cm.horseTackMesh.size / 11
 
@@ -1255,7 +1290,8 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         if (!desiredYaw.isFinite()) desiredYaw = 0.70f
         if (!targetX.isFinite()) targetX = desiredTargetX
         if (!targetZ.isFinite()) targetZ = desiredTargetZ
-        if (!distance.isFinite()) distance = desiredDistance.coerceIn(MIN_DISTANCE, MAX_DISTANCE)
+        val maxDist = currentMaxDistance()
+        if (!distance.isFinite()) distance = desiredDistance.coerceIn(MIN_DISTANCE, maxDist)
         if (!yaw.isFinite()) yaw = desiredYaw
 
         val camLerp = 1f - exp(-11.5f * dt)
@@ -1282,7 +1318,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 }
             }
         }
-        distance = distance.coerceIn(MIN_DISTANCE, MAX_DISTANCE)
+        distance = distance.coerceIn(MIN_DISTANCE, maxDist)
 
         currentTargetX = targetX
         currentTargetZ = targetZ
@@ -1301,9 +1337,12 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         Matrix.setLookAtM(viewMat, 0, camX, camY, camZ, targetX, targetY, targetZ, 0f, 1f, 0f)
         Matrix.multiplyMM(vpMat, 0, projMat, 0, viewMat, 0)
 
-        // Claim any prewarmed village & world geometry builds that finished on background threads
+        // Claim any prewarmed village, World PBR & world geometry builds that finished on background threads
         if (!villageUploaded && stagingVillage == null && pendingVillage == null) {
             claimPrewarmedVillage()?.let { pendingVillage = it }
+        }
+        if (!worldExpansion.hasPbrTextures && pendingWorldPbr == null && !worldPbrUploading) {
+            claimPrewarmedWorldPbr()?.let { pendingWorldPbr = it }
         }
         if (worldStageUploaded == 0 && pendingCoreWorld == null) {
             claimPrewarmedCoreWorld()?.let { pendingCoreWorld = it }
@@ -1314,11 +1353,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         if (worldStageUploaded <= 2 && pendingStage2Batch == null) {
             claimPrewarmedStage2()?.let { pendingStage2Batch = it }
         }
-        val villageFullyReady = villageUploaded && (shadowFbo == 0 || shadowRendered)
 
-        // Start World PBR texture generation immediately once village's 64 bitmaps are uploaded & recycled
-        // so village and world bitmaps NEVER overlap in RAM while finishing in ~0.35s.
-        if (villageUploaded && !worldExpansion.hasPbrTextures && pendingWorldPbr == null && !worldPbrFailed) {
+        // Start World PBR texture generation as soon as village textures are uploading/uploaded so CPU never idles!
+        if ((villageUploaded || stagingVillage != null) && !worldExpansion.hasPbrTextures && pendingWorldPbr == null && !worldPbrUploading && !worldPbrFailed) {
             startWorldPbrBuild()
         }
 
@@ -1333,139 +1370,202 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             worldStageUploaded = 4
         }
 
-        // Fallback: if Stage 2 wasn't built by prewarmer/concurrent builder, start it once Stage 0 completes.
-        if (villageFullyReady && worldStageUploaded in 1..2 && stage2RequestedGen != surfaceGen &&
-            pendingStage2Batch == null && pendingDetailBatch == null &&
-            !prewarmCoreBuilding && prebuildingGen != surfaceGen &&
-            worldStageBuildingGen != surfaceGen && (worldStageFailMask and (1 shl 2)) == 0
-        ) {
-            stage2RequestedGen = surfaceGen
-            startNextWorldStage(2)
-        }
-
-        val initialStage1Done = worldStageUploaded >= 2 || (worldStageFailMask and (1 shl 1)) != 0
-        val initialStage2Done = worldStageUploaded >= 3 || (worldStageFailMask and (1 shl 2)) != 0
-        val worldFatalFail = (worldStageFailMask and 1) != 0 || worldPbrFailed
-        val initialRevealReady = villageFullyReady && ((expansionUploaded && initialStage1Done && initialStage2Done) || worldFatalFail)
-        val uploadBudgetMs = if (initialRevealReady) 14L else 36L
-
-        // Stagger shader compilation 1 group per frame (Frame #2-#4) so early frames stay responsive while parallel builds run
+        // Fast shader init: Frame #2 compiles sky + village shaders & launches builders; Frame #3 compiles expansion shaders and immediately begins chained GPU uploads!
         if (!skyShadersReady) {
             initSkyShader()
             startAsyncBuild()
             startConcurrentWorldPrebuild()
-        } else if (!villageShadersReady) {
-            initVillageShaders()
-        } else if (!expansionShadersReady) {
-            worldExpansion.onSurfaceCreated()
-            expansionShadersReady = true
-        } else if (!villageUploaded && (stagingVillage != null || pendingVillage != null)) {
-            if (stagingVillage == null) {
-                stagingVillage = pendingVillage
-                pendingVillage = null
-                stagingMatIdx = 0
+            if (!villageShadersReady) {
+                initVillageShaders()
             }
-            stepUploadPreparedVillage()
-            if (villageUploaded) {
-                startWorldPbrBuild()
-                if (!shadowRendered && shadowFbo != 0) {
+        } else {
+            if (!villageShadersReady) {
+                initVillageShaders()
+            }
+            if (!expansionShadersReady) {
+                worldExpansion.onSurfaceCreated()
+                expansionShadersReady = true
+            }
+
+            // Chained time-budgeted GPU upload loop:
+            // During the loading screen (!initialRevealReady), spend up to 110ms per frame uploading
+            // ALL currently-ready stages back-to-back instead of stalling 1 VSync per stage!
+            // Once live (!), drop Stage 3 background upload budget to 12ms for silky 60 FPS gameplay.
+            val frameUploadStartNs = System.nanoTime()
+            val worldFatalFailNow = (worldStageFailMask and 1) != 0 || worldPbrFailed
+            var stepCount = 0
+            while (stepCount < 10) {
+                stepCount++
+                val vReadyNow = villageUploaded && (shadowFbo == 0 || shadowRendered)
+                val s1DoneNow = worldStageUploaded >= 2 || (worldStageFailMask and (1 shl 1)) != 0
+                val s2DoneNow = worldStageUploaded >= 3 || (worldStageFailMask and (1 shl 2)) != 0
+                val revealReadyNow = vReadyNow && ((expansionUploaded && s1DoneNow && s2DoneNow) || worldFatalFailNow)
+                val totalBudgetNs = if (revealReadyNow) 12_000_000L else 110_000_000L
+                val remainingNs = totalBudgetNs - (System.nanoTime() - frameUploadStartNs)
+                if (stepCount > 1 && remainingNs <= 4_000_000L) break
+                val stepBudgetMs = max(6L, remainingNs / 1_000_000L)
+
+                // Re-check newly completed prewarmed assets between chained steps
+                if (!worldExpansion.hasPbrTextures && pendingWorldPbr == null && !worldPbrUploading) {
+                    claimPrewarmedWorldPbr()?.let { pendingWorldPbr = it }
+                }
+                if (worldStageUploaded == 0 && pendingCoreWorld == null) {
+                    claimPrewarmedCoreWorld()?.let { pendingCoreWorld = it }
+                }
+                if (worldStageUploaded <= 1 && pendingStage1Batch == null) {
+                    claimPrewarmedStage1()?.let { pendingStage1Batch = it }
+                }
+                if (worldStageUploaded <= 2 && pendingStage2Batch == null) {
+                    claimPrewarmedStage2()?.let { pendingStage2Batch = it }
+                }
+
+                if (!villageUploaded && (stagingVillage != null || pendingVillage != null)) {
+                    if (stagingVillage == null) {
+                        stagingVillage = pendingVillage
+                        pendingVillage = null
+                        stagingMatIdx = 0
+                    }
+                    startWorldPbrBuild()
+                    stepUploadPreparedVillage(budgetNs = max(12_000_000L, remainingNs))
+                    if (villageUploaded) {
+                        startWorldPbrBuild()
+                        if (!shadowRendered && shadowFbo != 0) {
+                            renderShadowPass()
+                            shadowRendered = true
+                        }
+                    } else {
+                        break
+                    }
+                } else if (villageUploaded && !shadowRendered && shadowFbo != 0) {
                     renderShadowPass()
                     shadowRendered = true
-                }
-            }
-        } else if (villageUploaded && !shadowRendered && shadowFbo != 0) {
-            renderShadowPass()
-            shadowRendered = true
-        } else if (villageFullyReady && worldExpansion.isUploading) {
-            if (worldExpansion.stepUpload(budgetMs = uploadBudgetMs)) {
-                if (worldPbrUploading) {
-                    worldPbrUploading = false
+                } else if (vReadyNow && worldExpansion.isUploading) {
+                    if (worldExpansion.stepUpload(budgetMs = stepBudgetMs)) {
+                        if (worldPbrUploading) {
+                            worldPbrUploading = false
+                        } else {
+                            val finishedStage = worldStageUploadingIndex
+                            worldStageUploadingIndex = -1
+                            if (finishedStage >= 0) {
+                                worldStageUploaded = max(worldStageUploaded, finishedStage + 1)
+                            }
+                        }
+                        if (worldStageUploaded >= 1 && worldExpansion.hasPbrTextures) {
+                            expansionUploaded = true
+                        }
+                    } else {
+                        break
+                    }
+                } else if (vReadyNow && pendingWorldPbr != null) {
+                    val pbr = pendingWorldPbr
+                    if (pbr != null) {
+                        pendingWorldPbr = null
+                        worldExpansion.beginPbrUpload(pbr)
+                        worldPbrUploading = true
+                        if (worldExpansion.stepUpload(budgetMs = stepBudgetMs)) {
+                            worldPbrUploading = false
+                            if (worldStageUploaded >= 1 && worldExpansion.hasPbrTextures) {
+                                expansionUploaded = true
+                            }
+                        } else {
+                            break
+                        }
+                    }
+                } else if (vReadyNow && worldStageUploaded == 0 && pendingCoreWorld != null) {
+                    val core = pendingCoreWorld
+                    if (core != null) {
+                        pendingCoreWorld = null
+                        uploadLivingPigMeshes(core.pigUnitMeshes)
+                        uploadLivingCowMeshes(core.cowUnitMeshes)
+                        uploadWindpumpMesh(core.windpumpUnitMesh)
+                        uploadLivingChickenMeshes(core.chickenUnitMeshes)
+                        uploadInfantryMesh(core.infantryUnitMesh)
+                        uploadMilitaryUnitMeshes(core.militaryUnitMeshes)
+                        worldExpansion.beginCoreUpload(core)
+                        worldStageUploadingIndex = 0
+                        if (worldExpansion.stepUpload(budgetMs = stepBudgetMs)) {
+                            worldStageUploadingIndex = -1
+                            worldStageUploaded = 1
+                            if (worldExpansion.hasPbrTextures) {
+                                expansionUploaded = true
+                            }
+                        } else {
+                            break
+                        }
+                    }
+                } else if (vReadyNow && worldStageUploaded == 1 && pendingStage1Batch != null) {
+                    val batch = pendingStage1Batch
+                    if (batch != null) {
+                        pendingStage1Batch = null
+                        worldExpansion.beginDetailUpload(batch)
+                        worldStageUploadingIndex = 1
+                        if (worldExpansion.stepUpload(budgetMs = stepBudgetMs)) {
+                            worldStageUploadingIndex = -1
+                            worldStageUploaded = 2
+                        } else {
+                            break
+                        }
+                    }
+                } else if (vReadyNow && worldStageUploaded == 2 && pendingStage2Batch != null) {
+                    val batch = pendingStage2Batch
+                    if (batch != null) {
+                        pendingStage2Batch = null
+                        worldExpansion.beginDetailUpload(batch)
+                        worldStageUploadingIndex = 2
+                        if (worldExpansion.stepUpload(budgetMs = stepBudgetMs)) {
+                            worldStageUploadingIndex = -1
+                            worldStageUploaded = 3
+                        } else {
+                            break
+                        }
+                    }
+                } else if (vReadyNow && worldStageUploaded in 2..3 && pendingDetailBatch != null) {
+                    val batch = pendingDetailBatch
+                    if (batch != null) {
+                        pendingDetailBatch = null
+                        worldExpansion.beginDetailUpload(batch)
+                        worldStageUploadingIndex = worldStageUploaded
+                        if (worldExpansion.stepUpload(budgetMs = stepBudgetMs)) {
+                            worldStageUploadingIndex = -1
+                            worldStageUploaded++
+                        } else {
+                            break
+                        }
+                    }
                 } else {
-                    val finishedStage = worldStageUploadingIndex
-                    worldStageUploadingIndex = -1
-                    if (finishedStage >= 0) {
-                        worldStageUploaded = max(worldStageUploaded, finishedStage + 1)
+                    // Kick off any needed background stage builds & break out of GL upload loop
+                    if (vReadyNow && !worldExpansion.hasPbrTextures && pendingWorldPbr == null &&
+                        !worldPbrUploading && !worldPbrFailed && !prewarmWorldPbrBuilding && pbrBuildingGen != surfaceGen
+                    ) {
+                        startWorldPbrBuild()
                     }
-                }
-                if (worldStageUploaded >= 1 && worldExpansion.hasPbrTextures) {
-                    expansionUploaded = true
-                }
-            }
-        } else if (villageFullyReady && pendingWorldPbr != null) {
-            val pbr = pendingWorldPbr
-            if (pbr != null) {
-                pendingWorldPbr = null
-                worldExpansion.beginPbrUpload(pbr)
-                worldPbrUploading = true
-                if (worldExpansion.stepUpload(budgetMs = uploadBudgetMs)) {
-                    worldPbrUploading = false
-                    if (worldStageUploaded >= 1 && worldExpansion.hasPbrTextures) {
-                        expansionUploaded = true
+                    if (vReadyNow && worldStageUploaded in 1..2 && stage2RequestedGen != surfaceGen &&
+                        pendingStage2Batch == null && pendingDetailBatch == null &&
+                        !prewarmCoreBuilding && prebuildingGen != surfaceGen &&
+                        worldStageBuildingGen != surfaceGen && (worldStageFailMask and (1 shl 2)) == 0
+                    ) {
+                        stage2RequestedGen = surfaceGen
+                        startNextWorldStage(2)
+                    } else if (vReadyNow && worldStageUploaded == 0 && !prewarmCoreBuilding && prebuildingGen != surfaceGen && (worldStageFailMask and 1) == 0) {
+                        startConcurrentWorldPrebuild()
+                    } else if (vReadyNow && worldStageUploaded == 1 && !prewarmCoreBuilding && prebuildingGen != surfaceGen && worldStageBuildingGen != surfaceGen) {
+                        startNextWorldStage(1)
+                    } else if (vReadyNow && worldStageUploaded == 2 && !prewarmCoreBuilding && prebuildingGen != surfaceGen && worldStageBuildingGen != surfaceGen) {
+                        startNextWorldStage(2)
+                    } else if (vReadyNow && worldStageUploaded == 3 && worldStageBuildingGen != surfaceGen) {
+                        startNextWorldStage(3)
                     }
+                    break
+                }
+                // Stop looping immediately once the world becomes ready to present its first live frame!
+                if (!revealReadyNow && villageUploaded && (shadowFbo == 0 || shadowRendered) &&
+                    expansionUploaded && worldStageUploaded >= 3
+                ) {
+                    break
                 }
             }
-        } else if (villageFullyReady && worldStageUploaded == 0 && pendingCoreWorld != null) {
-            val core = pendingCoreWorld
-            if (core != null) {
-                pendingCoreWorld = null
-                uploadLivingPigMeshes(core.pigUnitMeshes)
-                uploadLivingCowMeshes(core.cowUnitMeshes)
-                uploadWindpumpMesh(core.windpumpUnitMesh)
-                uploadLivingChickenMeshes(core.chickenUnitMeshes)
-                uploadInfantryMesh(core.infantryUnitMesh)
-                uploadMilitaryUnitMeshes(core.militaryUnitMeshes)
-                worldExpansion.beginCoreUpload(core)
-                worldStageUploadingIndex = 0
-                if (worldExpansion.stepUpload(budgetMs = uploadBudgetMs)) {
-                    worldStageUploadingIndex = -1
-                    worldStageUploaded = 1
-                    if (worldExpansion.hasPbrTextures) {
-                        expansionUploaded = true
-                    }
-                }
-            }
-        } else if (villageFullyReady && worldStageUploaded == 1 && pendingStage1Batch != null) {
-            val batch = pendingStage1Batch
-            if (batch != null) {
-                pendingStage1Batch = null
-                worldExpansion.beginDetailUpload(batch)
-                worldStageUploadingIndex = 1
-                if (worldExpansion.stepUpload(budgetMs = uploadBudgetMs)) {
-                    worldStageUploadingIndex = -1
-                    worldStageUploaded = 2
-                }
-            }
-        } else if (villageFullyReady && worldStageUploaded == 2 && pendingStage2Batch != null) {
-            val batch = pendingStage2Batch
-            if (batch != null) {
-                pendingStage2Batch = null
-                worldExpansion.beginDetailUpload(batch)
-                worldStageUploadingIndex = 2
-                if (worldExpansion.stepUpload(budgetMs = uploadBudgetMs)) {
-                    worldStageUploadingIndex = -1
-                    worldStageUploaded = 3
-                }
-            }
-        } else if (villageFullyReady && worldStageUploaded in 2..3 && pendingDetailBatch != null) {
-            val batch = pendingDetailBatch
-            if (batch != null) {
-                pendingDetailBatch = null
-                worldExpansion.beginDetailUpload(batch)
-                worldStageUploadingIndex = worldStageUploaded
-                if (worldExpansion.stepUpload(budgetMs = uploadBudgetMs)) {
-                    worldStageUploadingIndex = -1
-                    worldStageUploaded++
-                }
-            }
-        } else if (villageFullyReady && worldStageUploaded == 0 && !prewarmCoreBuilding && prebuildingGen != surfaceGen && (worldStageFailMask and 1) == 0) {
-            startConcurrentWorldPrebuild()
-        } else if (villageFullyReady && worldStageUploaded == 1 && !prewarmCoreBuilding && prebuildingGen != surfaceGen && worldStageBuildingGen != surfaceGen) {
-            startNextWorldStage(1)
-        } else if (villageFullyReady && worldStageUploaded == 2 && !prewarmCoreBuilding && prebuildingGen != surfaceGen && worldStageBuildingGen != surfaceGen) {
-            startNextWorldStage(2)
-        } else if (villageFullyReady && worldStageUploaded == 3 && worldStageBuildingGen != surfaceGen) {
-            startNextWorldStage(3)
         }
+        val worldFatalFail = (worldStageFailMask and 1) != 0 || worldPbrFailed
 
         // Synchronized reveal gate: reveal the locked central village AND the surrounding map
         // (5-continent terrain, ocean, PBR textures, borderland woods/farms/24 towns, Aurelia zones/rivers)
@@ -1624,10 +1724,11 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 GLES20.glUniform1f(uWindStrength, 0f)
                 renderBarracksInfantry(elapsed)
             }
-            // 2d. Real-time 60fps Archers (with flying arrows), Spearmen, Galloping Cavalry, Fish & Ocean Whales/Sharks!
+            // 2d. Real-time 60fps Archers (with flying arrows), Spearmen, Galloping Cavalry, Swinging Citadel Gates, Fish & Ocean Whales/Sharks!
             if (expansionUploaded && militaryUnitsUploaded) {
                 GLES20.glUniform1f(uWindStrength, 0f)
                 renderSpecializedMilitaryUnits(elapsed)
+                renderCitadelGatesAndGuards(dt, elapsed)
                 renderOceanWhalesAndSharks(elapsed)
             }
             disableMainAttribs()
@@ -2459,6 +2560,19 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         pollinatorSwarms = WorldFlowerMeadowsBuilder.buildPollinatorSwarms()
         fishSchools = WorldAquaticLifeBuilder.buildFishSchools()
         oceanMegafaunaSchools = WorldAquaticLifeBuilder.buildOceanMegafaunaSchools()
+        val gateDoorMeshes = cachedGateDoorMeshes ?: CitadelGateSystem.buildGateDoorMeshes().also {
+            cachedGateDoorMeshes = it
+        }
+        if (gateDoorMeshes.woodVerts.isNotEmpty()) {
+            gateDoorWoodVbo = uploadFloatBuffer(gateDoorMeshes.woodVerts)
+            gateDoorWoodCount = gateDoorMeshes.woodVerts.size / 11
+        }
+        if (gateDoorMeshes.metalVerts.isNotEmpty()) {
+            gateDoorMetalVbo = uploadFloatBuffer(gateDoorMeshes.metalVerts)
+            gateDoorMetalCount = gateDoorMeshes.metalVerts.size / 11
+        }
+        citadelGateSystem.init()
+        citadelGateMapMode = WorldGeography.currentMapMode
         militaryUnitsUploaded = true
     }
 
@@ -2486,6 +2600,428 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             renderBeesAndButterflies(elapsed, canvasMat)
         }
         renderUnderwaterFish(elapsed, canvasMat)
+
+        GLES20.glUniform1f(uIsGround, 0f)
+        GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+        GLES20.glUniform3f(uActorPos, 0f, 0f, 0f)
+        GLES20.glUniform2f(uActorRot, 1f, 0f)
+        GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+        GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+    }
+
+    /**
+     * Renders all 5 Royal Citadel Fortress Gatehouses' dynamic elements at 60 FPS:
+     *  - Pass A: Swinging dark-brown ("흑갈색") arched oak double doors + wrought-iron strap hinges & ring handles
+     *  - Pass B: 2 Royal Spear-Wielding Gate Guards standing outside BOTH left & right sides of every gate
+     *  - Pass C: Live horse-drawn stagecoaches & covered merchant wagons crossing dead-center through the gates
+     *  - Pass D: Walking travelers passing through the gates on foot, triggering smooth door open/close motion
+     */
+    private fun renderCitadelGatesAndGuards(dt: Float, elapsed: Float) {
+        if (citadelGateMapMode != WorldGeography.currentMapMode || citadelGateSystem.gates.isEmpty()) {
+            citadelGateSystem.init()
+            citadelGateMapMode = WorldGeography.currentMapMode
+        }
+        citadelGateSystem.step(dt, carriageSim, creatureSim)
+        val gates = citadelGateSystem.gates
+        if (gates.isEmpty()) return
+
+        val canvasMat = materials[MatId.CANVAS_COLOR] ?: return
+        val timberDark = materials[MatId.TIMBER_DARK] ?: canvasMat
+        val timberBarn = materials[MatId.TIMBER_BARN] ?: timberDark
+
+        // Pass A: Swinging Dark-Brown Double Gate Doors (visible out to 1600u so citadel walls never show empty gaps)
+        if (distance <= 1600f && gateDoorWoodVbo != 0 && gateDoorWoodCount > 0) {
+            bindMaterial(timberDark)
+            GLES20.glUniform1f(uIsGround, 0f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+            GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+            bindMainVboPointers(gateDoorWoodVbo)
+            for (gate in gates) {
+                if (!worldExpansion.isSphereVisible(gate.cx, gate.cy + 4.5f, gate.cz, 20f)) continue
+                gate.leftLeafRot(gateRotScratch)
+                GLES20.glUniform3f(uActorPos, gate.leftHingeX, gate.leftHingeY, gate.leftHingeZ)
+                GLES20.glUniform2f(uActorRot, gateRotScratch[0], gateRotScratch[1])
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, gateDoorWoodCount)
+
+                gate.rightLeafRot(gateRotScratch)
+                GLES20.glUniform3f(uActorPos, gate.rightHingeX, gate.rightHingeY, gate.rightHingeZ)
+                GLES20.glUniform2f(uActorRot, gateRotScratch[0], gateRotScratch[1])
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, gateDoorWoodCount)
+            }
+
+            if (gateDoorMetalVbo != 0 && gateDoorMetalCount > 0) {
+                bindMaterial(canvasMat)
+                GLES20.glUniform1f(uIsGround, -9f)
+                GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+                bindMainVboPointers(gateDoorMetalVbo)
+                for (gate in gates) {
+                    if (!worldExpansion.isSphereVisible(gate.cx, gate.cy + 4.5f, gate.cz, 20f)) continue
+                    gate.leftLeafRot(gateRotScratch)
+                    GLES20.glUniform3f(uActorPos, gate.leftHingeX, gate.leftHingeY, gate.leftHingeZ)
+                    GLES20.glUniform2f(uActorRot, gateRotScratch[0], gateRotScratch[1])
+                    GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, gateDoorMetalCount)
+
+                    gate.rightLeafRot(gateRotScratch)
+                    GLES20.glUniform3f(uActorPos, gate.rightHingeX, gate.rightHingeY, gate.rightHingeZ)
+                    GLES20.glUniform2f(uActorRot, gateRotScratch[0], gateRotScratch[1])
+                    GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, gateDoorMetalCount)
+                }
+                GLES20.glUniform1f(uIsGround, 0f)
+            }
+        }
+
+        if (distance <= 580f) {
+            val guardScale = 1.18f
+            val travScale = 1.12f
+
+            // Pass B: 2 Royal Spear-Wielding Gate Guards standing outside BOTH left & right sides of every gate
+            if (spearBodyVbo != 0 && spearBodyCount > 0) {
+                if (villagerShadowVbo != 0 && distance < 320f) {
+                    GLES20.glEnable(GLES20.GL_BLEND)
+                    GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+                    GLES20.glDepthMask(false)
+                    GLES20.glUniform1f(uIsGround, -6f)
+                    GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+                    GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+                    GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+                    bindMainVboPointers(villagerShadowVbo)
+                    for (gate in gates) {
+                        if (!worldExpansion.isSphereVisible(gate.cx, gate.cy + 3f, gate.cz, 26f)) continue
+                        for (g in gate.guards) {
+                            GLES20.glUniform3f(uActorPos, g.x + 0.08f, g.y + 0.02f, g.z + 0.06f)
+                            GLES20.glUniform2f(uActorRot, 1.38f * guardScale, 0f)
+                            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
+                        }
+                    }
+                    GLES20.glDepthMask(true)
+                    GLES20.glDisable(GLES20.GL_BLEND)
+                }
+
+                bindMaterial(canvasMat)
+                GLES20.glUniform1f(uIsGround, 0f)
+                GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+                bindMainVboPointers(spearBodyVbo)
+                for (gate in gates) {
+                    if (!worldExpansion.isSphereVisible(gate.cx, gate.cy + 3f, gate.cz, 26f)) continue
+                    for (g in gate.guards) {
+                        val breath = sin(elapsed * 2.15f + g.phase * 1.4f)
+                        val pitch = -0.68f + g.saluteBlend * 0.28f + breath * 0.02f
+                        val lookYaw = sin(elapsed * 0.65f + g.phase * 2.0f) * (0.22f * (1f - g.saluteBlend * 0.7f))
+                        GLES20.glUniform3f(uActorPos, g.x, g.y, g.z)
+                        GLES20.glUniform2f(uActorRot, cos(g.yaw) * guardScale, sin(g.yaw) * guardScale)
+                        GLES20.glUniform4f(uActorAnim, g.saluteBlend * 0.08f, pitch, 0f, 20.0f)
+                        GLES20.glUniform4f(uActorLook, breath, lookYaw, 0f, 0f)
+                        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, spearBodyCount)
+                    }
+                }
+
+                if (spearCoatVbo != 0 && spearCoatCount > 0) {
+                    bindMainVboPointers(spearCoatVbo)
+                    for (gate in gates) {
+                        if (!worldExpansion.isSphereVisible(gate.cx, gate.cy + 3f, gate.cz, 26f)) continue
+                        for (g in gate.guards) {
+                            val breath = sin(elapsed * 2.15f + g.phase * 1.4f)
+                            val pitch = -0.68f + g.saluteBlend * 0.28f + breath * 0.02f
+                            val lookYaw = sin(elapsed * 0.65f + g.phase * 2.0f) * (0.22f * (1f - g.saluteBlend * 0.7f))
+                            when (g.style % 3) {
+                                0 -> GLES20.glUniform3f(uActorTint, 0.14f, 0.34f, 0.76f) // Royal Cobalt Gate Guard
+                                1 -> GLES20.glUniform3f(uActorTint, 0.74f, 0.16f, 0.20f) // Royal Crimson Citadel Guard
+                                else -> GLES20.glUniform3f(uActorTint, 0.16f, 0.38f, 0.72f) // Imperial Sapphire Guard
+                            }
+                            GLES20.glUniform3f(uActorPos, g.x, g.y, g.z)
+                            GLES20.glUniform2f(uActorRot, cos(g.yaw) * guardScale, sin(g.yaw) * guardScale)
+                            GLES20.glUniform4f(uActorAnim, g.saluteBlend * 0.08f, pitch, 0f, 20.0f)
+                            GLES20.glUniform4f(uActorLook, breath, lookYaw, 0f, 0f)
+                            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, spearCoatCount)
+                        }
+                    }
+                }
+
+                if (spearMetalVbo != 0 && spearMetalCount > 0) {
+                    GLES20.glUniform1f(uIsGround, -9f)
+                    GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+                    bindMainVboPointers(spearMetalVbo)
+                    for (gate in gates) {
+                        if (!worldExpansion.isSphereVisible(gate.cx, gate.cy + 3f, gate.cz, 26f)) continue
+                        for (g in gate.guards) {
+                            val breath = sin(elapsed * 2.15f + g.phase * 1.4f)
+                            val pitch = -0.68f + g.saluteBlend * 0.28f + breath * 0.02f
+                            val lookYaw = sin(elapsed * 0.65f + g.phase * 2.0f) * (0.22f * (1f - g.saluteBlend * 0.7f))
+                            GLES20.glUniform3f(uActorPos, g.x, g.y, g.z)
+                            GLES20.glUniform2f(uActorRot, cos(g.yaw) * guardScale, sin(g.yaw) * guardScale)
+                            GLES20.glUniform4f(uActorAnim, g.saluteBlend * 0.08f, pitch, 0f, 20.0f)
+                            GLES20.glUniform4f(uActorLook, breath, lookYaw, 0f, 0f)
+                            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, spearMetalCount)
+                        }
+                    }
+                    GLES20.glUniform1f(uIsGround, 0f)
+                }
+            }
+
+            // Pass C: Live horse-drawn stagecoaches, covered merchant wagons & cargo freight wagons driving right through the citadel gates!
+            if (carriageWheelsVbo != 0 && coachWoodVbo != 0 && wagonWoodVbo != 0 && cargoWoodVbo != 0 && horseCoatVbo != 0) {
+                if (carriageShadowVbo != 0 && horseShadowVbo != 0 && distance < 340f) {
+                    GLES20.glEnable(GLES20.GL_BLEND)
+                    GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+                    GLES20.glDepthMask(false)
+                    GLES20.glUniform1f(uIsGround, -6f)
+                    GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+                    GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+                    GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+                    bindMainVboPointers(carriageShadowVbo)
+                    for (gate in gates) {
+                        val c = gate.carriage
+                        if (!worldExpansion.isSphereVisible(c.carriageX, c.carriageY + 2f, c.carriageZ, 12f)) continue
+                        GLES20.glUniform3f(uActorPos, c.carriageX + 0.14f, c.carriageY + 0.02f, c.carriageZ + 0.11f)
+                        GLES20.glUniform2f(uActorRot, c.cosYaw, c.sinYaw)
+                        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
+                    }
+                    bindMainVboPointers(horseShadowVbo)
+                    for (gate in gates) {
+                        val c = gate.carriage
+                        if (!worldExpansion.isSphereVisible(c.horseX, c.horseY + 1.5f, c.horseZ, 10f)) continue
+                        GLES20.glUniform3f(uActorPos, c.horseX + 0.10f, c.horseY + 0.02f, c.horseZ + 0.08f)
+                        GLES20.glUniform2f(uActorRot, c.cosYaw, c.sinYaw)
+                        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
+                    }
+                    GLES20.glDepthMask(true)
+                    GLES20.glDisable(GLES20.GL_BLEND)
+                }
+
+                GLES20.glUniform1f(uIsGround, 0f)
+                bindMaterial(timberDark)
+                GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+                GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+                bindMainVboPointers(carriageWheelsVbo)
+                for (gate in gates) {
+                    val c = gate.carriage
+                    if (!worldExpansion.isSphereVisible(c.carriageX, c.carriageY + 2f, c.carriageZ, 12f)) continue
+                    GLES20.glUniform3f(uActorPos, c.carriageX, c.carriageY, c.carriageZ)
+                    GLES20.glUniform2f(uActorRot, c.cosYaw, c.sinYaw)
+                    GLES20.glUniform4f(uActorAnim, c.wheelAngle, c.wheelAngle, 0f, 4.0f)
+                    GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, carriageWheelsVertCount)
+                }
+
+                bindMainVboPointers(coachWoodVbo)
+                for (gate in gates) {
+                    val c = gate.carriage
+                    if (c.type != CarriageType.STAGECOACH || !worldExpansion.isSphereVisible(c.carriageX, c.carriageY + 2f, c.carriageZ, 12f)) continue
+                    val moving = if (c.pauseTimer > 0f) 0f else 1f
+                    val heave = sin(c.gaitPhase * 2f) * 0.024f * moving
+                    val roll = sin(c.gaitPhase) * 0.018f * moving
+                    GLES20.glUniform3f(uActorPos, c.carriageX, c.carriageY, c.carriageZ)
+                    GLES20.glUniform2f(uActorRot, c.cosYaw, c.sinYaw)
+                    GLES20.glUniform4f(uActorAnim, heave, 0f, roll, 5.0f)
+                    GLES20.glUniform4f(uActorLook, sin(c.breathPhase) * 0.08f, 0f, 0f, 0f)
+                    GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, coachWoodVertCount)
+                }
+
+                bindMaterial(timberBarn)
+                bindMainVboPointers(wagonWoodVbo)
+                for (gate in gates) {
+                    val c = gate.carriage
+                    if (c.type != CarriageType.COVERED_WAGON || !worldExpansion.isSphereVisible(c.carriageX, c.carriageY + 2f, c.carriageZ, 12f)) continue
+                    val moving = if (c.pauseTimer > 0f) 0f else 1f
+                    val heave = sin(c.gaitPhase * 2f) * 0.020f * moving
+                    val roll = sin(c.gaitPhase) * 0.015f * moving
+                    GLES20.glUniform3f(uActorPos, c.carriageX, c.carriageY, c.carriageZ)
+                    GLES20.glUniform2f(uActorRot, c.cosYaw, c.sinYaw)
+                    GLES20.glUniform4f(uActorAnim, heave, 0f, roll, 5.0f)
+                    GLES20.glUniform4f(uActorLook, sin(c.breathPhase) * 0.08f, 0f, 0f, 0f)
+                    GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, wagonWoodVertCount)
+                }
+                bindMainVboPointers(cargoWoodVbo)
+                for (gate in gates) {
+                    val c = gate.carriage
+                    if (c.type != CarriageType.CARGO_WAGON || !worldExpansion.isSphereVisible(c.carriageX, c.carriageY + 2f, c.carriageZ, 12f)) continue
+                    val moving = if (c.pauseTimer > 0f) 0f else 1f
+                    val heave = sin(c.gaitPhase * 2f) * 0.018f * moving
+                    val roll = sin(c.gaitPhase) * 0.014f * moving
+                    GLES20.glUniform3f(uActorPos, c.carriageX, c.carriageY, c.carriageZ)
+                    GLES20.glUniform2f(uActorRot, c.cosYaw, c.sinYaw)
+                    GLES20.glUniform4f(uActorAnim, heave, 0f, roll, 5.0f)
+                    GLES20.glUniform4f(uActorLook, sin(c.breathPhase) * 0.08f, 0f, 0f, 0f)
+                    GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, cargoWoodVertCount)
+                }
+
+                bindMaterial(canvasMat)
+                GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+                bindMainVboPointers(coachLiveryVbo)
+                for (gate in gates) {
+                    val c = gate.carriage
+                    if (c.type != CarriageType.STAGECOACH || !worldExpansion.isSphereVisible(c.carriageX, c.carriageY + 2f, c.carriageZ, 12f)) continue
+                    val moving = if (c.pauseTimer > 0f) 0f else 1f
+                    GLES20.glUniform3f(uActorTint, c.livR, c.livG, c.livB)
+                    GLES20.glUniform3f(uActorPos, c.carriageX, c.carriageY, c.carriageZ)
+                    GLES20.glUniform2f(uActorRot, c.cosYaw, c.sinYaw)
+                    GLES20.glUniform4f(uActorAnim, sin(c.gaitPhase * 2f) * 0.024f * moving, 0f, sin(c.gaitPhase) * 0.018f * moving, 5.0f)
+                    GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, coachLiveryVertCount)
+                }
+                bindMainVboPointers(wagonCanvasVbo)
+                for (gate in gates) {
+                    val c = gate.carriage
+                    if (c.type != CarriageType.COVERED_WAGON || !worldExpansion.isSphereVisible(c.carriageX, c.carriageY + 2f, c.carriageZ, 12f)) continue
+                    val moving = if (c.pauseTimer > 0f) 0f else 1f
+                    GLES20.glUniform3f(uActorTint, c.livR, c.livG, c.livB)
+                    GLES20.glUniform3f(uActorPos, c.carriageX, c.carriageY, c.carriageZ)
+                    GLES20.glUniform2f(uActorRot, c.cosYaw, c.sinYaw)
+                    GLES20.glUniform4f(uActorAnim, sin(c.gaitPhase * 2f) * 0.020f * moving, 0f, sin(c.gaitPhase) * 0.015f * moving, 5.0f)
+                    GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, wagonCanvasVertCount)
+                }
+                bindMainVboPointers(cargoLoadVbo)
+                for (gate in gates) {
+                    val c = gate.carriage
+                    if (c.type != CarriageType.CARGO_WAGON || !worldExpansion.isSphereVisible(c.carriageX, c.carriageY + 2f, c.carriageZ, 12f)) continue
+                    val moving = if (c.pauseTimer > 0f) 0f else 1f
+                    GLES20.glUniform3f(uActorTint, c.livR, c.livG, c.livB)
+                    GLES20.glUniform3f(uActorPos, c.carriageX, c.carriageY, c.carriageZ)
+                    GLES20.glUniform2f(uActorRot, c.cosYaw, c.sinYaw)
+                    GLES20.glUniform4f(uActorAnim, sin(c.gaitPhase * 2f) * 0.018f * moving, 0f, sin(c.gaitPhase) * 0.014f * moving, 5.0f)
+                    GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, cargoLoadVertCount)
+                }
+
+                GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+                bindMainVboPointers(coachTrimVbo)
+                for (gate in gates) {
+                    val c = gate.carriage
+                    if (c.type != CarriageType.STAGECOACH || !worldExpansion.isSphereVisible(c.carriageX, c.carriageY + 2f, c.carriageZ, 12f)) continue
+                    val moving = if (c.pauseTimer > 0f) 0f else 1f
+                    GLES20.glUniform3f(uActorPos, c.carriageX, c.carriageY, c.carriageZ)
+                    GLES20.glUniform2f(uActorRot, c.cosYaw, c.sinYaw)
+                    GLES20.glUniform4f(uActorAnim, sin(c.gaitPhase * 2f) * 0.024f * moving, 0f, sin(c.gaitPhase) * 0.018f * moving, 5.0f)
+                    GLES20.glUniform4f(uActorLook, sin(c.breathPhase) * 0.08f, 0f, 0f, 0f)
+                    GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, coachTrimVertCount)
+                }
+                bindMainVboPointers(wagonTrimVbo)
+                for (gate in gates) {
+                    val c = gate.carriage
+                    if (c.type != CarriageType.COVERED_WAGON || !worldExpansion.isSphereVisible(c.carriageX, c.carriageY + 2f, c.carriageZ, 12f)) continue
+                    val moving = if (c.pauseTimer > 0f) 0f else 1f
+                    GLES20.glUniform3f(uActorPos, c.carriageX, c.carriageY, c.carriageZ)
+                    GLES20.glUniform2f(uActorRot, c.cosYaw, c.sinYaw)
+                    GLES20.glUniform4f(uActorAnim, sin(c.gaitPhase * 2f) * 0.020f * moving, 0f, sin(c.gaitPhase) * 0.015f * moving, 5.0f)
+                    GLES20.glUniform4f(uActorLook, sin(c.breathPhase) * 0.08f, 0f, 0f, 0f)
+                    GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, wagonTrimVertCount)
+                }
+                bindMainVboPointers(cargoTrimVbo)
+                for (gate in gates) {
+                    val c = gate.carriage
+                    if (c.type != CarriageType.CARGO_WAGON || !worldExpansion.isSphereVisible(c.carriageX, c.carriageY + 2f, c.carriageZ, 12f)) continue
+                    val moving = if (c.pauseTimer > 0f) 0f else 1f
+                    GLES20.glUniform3f(uActorPos, c.carriageX, c.carriageY, c.carriageZ)
+                    GLES20.glUniform2f(uActorRot, c.cosYaw, c.sinYaw)
+                    GLES20.glUniform4f(uActorAnim, sin(c.gaitPhase * 2f) * 0.018f * moving, 0f, sin(c.gaitPhase) * 0.014f * moving, 5.0f)
+                    GLES20.glUniform4f(uActorLook, sin(c.breathPhase) * 0.08f, 0f, 0f, 0f)
+                    GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, cargoTrimVertCount)
+                }
+
+                // Articulated glossy draft horses pulling each gate carriage (mode 6.0)
+                GLES20.glUniform1f(uIsGround, -9f)
+                bindMainVboPointers(horseCoatVbo)
+                for (gate in gates) {
+                    val c = gate.carriage
+                    if (!worldExpansion.isSphereVisible(c.horseX, c.horseY + 1.5f, c.horseZ, 10f)) continue
+                    val trot = if (c.pauseTimer > 0f) 0f else 0.92f
+                    val wait = if (c.pauseTimer > 0f) 1f else 0f
+                    GLES20.glUniform3f(uActorTint, c.horR, c.horG, c.horB)
+                    GLES20.glUniform3f(uActorPos, c.horseX, c.horseY, c.horseZ)
+                    GLES20.glUniform2f(uActorRot, c.cosYaw, c.sinYaw)
+                    GLES20.glUniform4f(uActorAnim, c.gaitPhase, trot, c.breathPhase, 6.0f)
+                    GLES20.glUniform4f(uActorLook, sin(c.breathPhase * 0.6f) * 0.08f, c.tailPhase, sin(c.gaitPhase) * 0.14f * trot, wait)
+                    GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, horseCoatVertCount)
+                }
+                GLES20.glUniform1f(uIsGround, 0f)
+
+                bindMaterial(timberDark)
+                GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+                bindMainVboPointers(horseTackVbo)
+                for (gate in gates) {
+                    val c = gate.carriage
+                    if (!worldExpansion.isSphereVisible(c.horseX, c.horseY + 1.5f, c.horseZ, 10f)) continue
+                    val trot = if (c.pauseTimer > 0f) 0f else 0.92f
+                    val wait = if (c.pauseTimer > 0f) 1f else 0f
+                    GLES20.glUniform3f(uActorPos, c.horseX, c.horseY, c.horseZ)
+                    GLES20.glUniform2f(uActorRot, c.cosYaw, c.sinYaw)
+                    GLES20.glUniform4f(uActorAnim, c.gaitPhase, trot, c.breathPhase, 6.0f)
+                    GLES20.glUniform4f(uActorLook, sin(c.breathPhase * 0.6f) * 0.08f, c.tailPhase, sin(c.gaitPhase) * 0.14f * trot, wait)
+                    GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, horseTackVertCount)
+                }
+            }
+
+            // Pass D: Walking travelers crossing the citadel gates on foot (mode 26.0)
+            if (marketCitBodyVbo != 0 && marketCitBodyCount > 0) {
+                if (villagerShadowVbo != 0 && distance < 320f) {
+                    GLES20.glEnable(GLES20.GL_BLEND)
+                    GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+                    GLES20.glDepthMask(false)
+                    GLES20.glUniform1f(uIsGround, -6f)
+                    GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+                    GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+                    GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+                    bindMainVboPointers(villagerShadowVbo)
+                    for (gate in gates) {
+                        for (tr in gate.travelers) {
+                            if (!worldExpansion.isSphereVisible(tr.x, tr.y + 1.2f, tr.z, 6f)) continue
+                            GLES20.glUniform3f(uActorPos, tr.x + 0.07f, tr.y + 0.02f, tr.z + 0.05f)
+                            GLES20.glUniform2f(uActorRot, 1.24f * travScale, 0f)
+                            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
+                        }
+                    }
+                    GLES20.glDepthMask(true)
+                    GLES20.glDisable(GLES20.GL_BLEND)
+                }
+
+                bindMaterial(canvasMat)
+                GLES20.glUniform1f(uIsGround, 0f)
+                GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+                bindMainVboPointers(marketCitBodyVbo)
+                for (gate in gates) {
+                    for (tr in gate.travelers) {
+                        if (!worldExpansion.isSphereVisible(tr.x, tr.y + 1.2f, tr.z, 6f)) continue
+                        val walkBlend = if (tr.pauseTimer > 0f) 0f else 1f
+                        GLES20.glUniform3f(uActorPos, tr.x, tr.y, tr.z)
+                        GLES20.glUniform2f(uActorRot, tr.cosYaw * travScale, tr.sinYaw * travScale)
+                        GLES20.glUniform4f(uActorAnim, tr.gaitPhase, walkBlend, 0f, 26.0f)
+                        GLES20.glUniform4f(uActorLook, sin(tr.breathPhase), sin(tr.breathPhase * 0.5f) * 0.14f, 0f, 0f)
+                        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, marketCitBodyCount)
+                    }
+                }
+
+                if (marketCitCoatVbo != 0 && marketCitCoatCount > 0) {
+                    bindMainVboPointers(marketCitCoatVbo)
+                    for (gate in gates) {
+                        for (tr in gate.travelers) {
+                            if (!worldExpansion.isSphereVisible(tr.x, tr.y + 1.2f, tr.z, 6f)) continue
+                            val walkBlend = if (tr.pauseTimer > 0f) 0f else 1f
+                            GLES20.glUniform3f(uActorTint, tr.coatR, tr.coatG, tr.coatB)
+                            GLES20.glUniform3f(uActorPos, tr.x, tr.y, tr.z)
+                            GLES20.glUniform2f(uActorRot, tr.cosYaw * travScale, tr.sinYaw * travScale)
+                            GLES20.glUniform4f(uActorAnim, tr.gaitPhase, walkBlend, 0f, 26.0f)
+                            GLES20.glUniform4f(uActorLook, sin(tr.breathPhase), sin(tr.breathPhase * 0.5f) * 0.14f, 0f, 0f)
+                            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, marketCitCoatCount)
+                        }
+                    }
+                }
+
+                if (marketCitMetalVbo != 0 && marketCitMetalCount > 0) {
+                    GLES20.glUniform1f(uIsGround, -9f)
+                    GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+                    bindMainVboPointers(marketCitMetalVbo)
+                    for (gate in gates) {
+                        for (tr in gate.travelers) {
+                            if (!worldExpansion.isSphereVisible(tr.x, tr.y + 1.2f, tr.z, 6f)) continue
+                            val walkBlend = if (tr.pauseTimer > 0f) 0f else 1f
+                            GLES20.glUniform3f(uActorPos, tr.x, tr.y, tr.z)
+                            GLES20.glUniform2f(uActorRot, tr.cosYaw * travScale, tr.sinYaw * travScale)
+                            GLES20.glUniform4f(uActorAnim, tr.gaitPhase, walkBlend, 0f, 26.0f)
+                            GLES20.glUniform4f(uActorLook, sin(tr.breathPhase), sin(tr.breathPhase * 0.5f) * 0.14f, 0f, 0f)
+                            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, marketCitMetalCount)
+                        }
+                    }
+                }
+            }
+        }
 
         GLES20.glUniform1f(uIsGround, 0f)
         GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
@@ -6028,7 +6564,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         val timberDark = materials[MatId.TIMBER_DARK] ?: canvasMat
         val timberBarn = materials[MatId.TIMBER_BARN] ?: canvasMat
 
-        val isCoach = carriageSim.visStagecoach
+        val cType = carriageSim.visType
         val livR = carriageSim.visLiveryR; val livG = carriageSim.visLiveryG; val livB = carriageSim.visLiveryB
         val horR = carriageSim.visHorseR; val horG = carriageSim.visHorseG; val horB = carriageSim.visHorseB
 
@@ -6088,7 +6624,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         // Pass 2: Stagecoach dark-timber chassis, springs, gallery & coachman coat (mode 5.0)
         bindMainVboPointers(coachWoodVbo)
         for (k in 0 until count) {
-            if (!isCoach[k]) continue
+            if (cType[k] != CarriageType.STAGECOACH) continue
             GLES20.glUniform3f(uActorPos, cX[k], 0f, cZ[k])
             GLES20.glUniform2f(uActorRot, cCos[k], cSin[k])
             GLES20.glUniform4f(uActorAnim, sHeave[k], sPitch[k], sRoll[k], 5.0f)
@@ -6096,24 +6632,35 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, coachWoodVertCount)
         }
 
-        // Pass 3: Covered merchant wagon oak bed, cargo barrels/crates & wagoner coat (mode 5.0)
+        // Pass 3: Covered merchant wagon & open-bed cargo freight wagon oak beds, casks, crates & wagoner coats (mode 5.0)
         bindMaterial(timberBarn)
         bindMainVboPointers(wagonWoodVbo)
         for (k in 0 until count) {
-            if (isCoach[k]) continue
+            if (cType[k] != CarriageType.COVERED_WAGON) continue
             GLES20.glUniform3f(uActorPos, cX[k], 0f, cZ[k])
             GLES20.glUniform2f(uActorRot, cCos[k], cSin[k])
             GLES20.glUniform4f(uActorAnim, sHeave[k], sPitch[k], sRoll[k], 5.0f)
             GLES20.glUniform4f(uActorLook, cHead[k], 0f, 0f, 0f)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, wagonWoodVertCount)
         }
+        if (cargoWoodVbo != 0 && cargoWoodVertCount > 0) {
+            bindMainVboPointers(cargoWoodVbo)
+            for (k in 0 until count) {
+                if (cType[k] != CarriageType.CARGO_WAGON) continue
+                GLES20.glUniform3f(uActorPos, cX[k], 0f, cZ[k])
+                GLES20.glUniform2f(uActorRot, cCos[k], cSin[k])
+                GLES20.glUniform4f(uActorAnim, sHeave[k], sPitch[k], sRoll[k], 5.0f)
+                GLES20.glUniform4f(uActorLook, cHead[k], 0f, 0f, 0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, cargoWoodVertCount)
+            }
+        }
 
-        // Pass 4: Tinted stagecoach painted liveries & covered wagon arched canvas hoods (mode 5.0)
+        // Pass 4: Tinted stagecoach painted liveries, covered wagon hoods & cargo wagon burlap grain sacks / cloth bales (mode 5.0)
         bindMaterial(canvasMat)
         GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
         bindMainVboPointers(coachLiveryVbo)
         for (k in 0 until count) {
-            if (!isCoach[k]) continue
+            if (cType[k] != CarriageType.STAGECOACH) continue
             GLES20.glUniform3f(uActorTint, livR[k], livG[k], livB[k])
             GLES20.glUniform3f(uActorPos, cX[k], 0f, cZ[k])
             GLES20.glUniform2f(uActorRot, cCos[k], cSin[k])
@@ -6122,19 +6669,30 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         }
         bindMainVboPointers(wagonCanvasVbo)
         for (k in 0 until count) {
-            if (isCoach[k]) continue
+            if (cType[k] != CarriageType.COVERED_WAGON) continue
             GLES20.glUniform3f(uActorTint, livR[k], livG[k], livB[k])
             GLES20.glUniform3f(uActorPos, cX[k], 0f, cZ[k])
             GLES20.glUniform2f(uActorRot, cCos[k], cSin[k])
             GLES20.glUniform4f(uActorAnim, sHeave[k], sPitch[k], sRoll[k], 5.0f)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, wagonCanvasVertCount)
         }
+        if (cargoLoadVbo != 0 && cargoLoadVertCount > 0) {
+            bindMainVboPointers(cargoLoadVbo)
+            for (k in 0 until count) {
+                if (cType[k] != CarriageType.CARGO_WAGON) continue
+                GLES20.glUniform3f(uActorTint, livR[k], livG[k], livB[k])
+                GLES20.glUniform3f(uActorPos, cX[k], 0f, cZ[k])
+                GLES20.glUniform2f(uActorRot, cCos[k], cSin[k])
+                GLES20.glUniform4f(uActorAnim, sHeave[k], sPitch[k], sRoll[k], 5.0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, cargoLoadVertCount)
+            }
+        }
 
-        // Pass 5: Untinted brass trim, glowing amber lanterns, glass windows, trunks & coachman faces/reins (mode 5.0)
+        // Pass 5: Untinted brass trim, glowing amber lanterns, glass windows, lash ropes & coachman faces/reins (mode 5.0)
         GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
         bindMainVboPointers(coachTrimVbo)
         for (k in 0 until count) {
-            if (!isCoach[k]) continue
+            if (cType[k] != CarriageType.STAGECOACH) continue
             GLES20.glUniform3f(uActorPos, cX[k], 0f, cZ[k])
             GLES20.glUniform2f(uActorRot, cCos[k], cSin[k])
             GLES20.glUniform4f(uActorAnim, sHeave[k], sPitch[k], sRoll[k], 5.0f)
@@ -6143,12 +6701,23 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         }
         bindMainVboPointers(wagonTrimVbo)
         for (k in 0 until count) {
-            if (isCoach[k]) continue
+            if (cType[k] != CarriageType.COVERED_WAGON) continue
             GLES20.glUniform3f(uActorPos, cX[k], 0f, cZ[k])
             GLES20.glUniform2f(uActorRot, cCos[k], cSin[k])
             GLES20.glUniform4f(uActorAnim, sHeave[k], sPitch[k], sRoll[k], 5.0f)
             GLES20.glUniform4f(uActorLook, cHead[k], 0f, 0f, 0f)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, wagonTrimVertCount)
+        }
+        if (cargoTrimVbo != 0 && cargoTrimVertCount > 0) {
+            bindMainVboPointers(cargoTrimVbo)
+            for (k in 0 until count) {
+                if (cType[k] != CarriageType.CARGO_WAGON) continue
+                GLES20.glUniform3f(uActorPos, cX[k], 0f, cZ[k])
+                GLES20.glUniform2f(uActorRot, cCos[k], cSin[k])
+                GLES20.glUniform4f(uActorAnim, sHeave[k], sPitch[k], sRoll[k], 5.0f)
+                GLES20.glUniform4f(uActorLook, cHead[k], 0f, 0f, 0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, cargoTrimVertCount)
+            }
         }
 
         // Pass 6: Articulated anatomical carriage horses with glossy satin coat shading (uIsGround = -9.0, mode 6.0)
@@ -6408,49 +6977,121 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     companion object {
         private const val MIN_DISTANCE = 20f
         private const val MAX_DISTANCE = 66000f
+        private const val SUPER_MAX_DISTANCE = 195000f
         private const val FOV_DEG = 36f
         private val TAN_HALF_FOV = tan((FOV_DEG * 0.5 * PI / 180.0)).toFloat()
 
-        // Early app-launch parallel prewarmer: starts BOTH village & 10,000x world builds in MainActivity.onCreate()
-        // at full foreground priority (no THREAD_PRIORITY_BACKGROUND throttling!) before Compose/EGL finish.
+        // Early app-launch parallel prewarmer: starts village, World PBR textures & selected world geometry
+        // immediately in MainActivity.onCreate() and MapSelectionScreen at full foreground priority!
         private val prewarmLock = Any()
+        @Volatile private var prewarmMapMode: WorldMapMode = WorldMapMode.NINE_CONTINENTS
+        @Volatile private var prewarmGen: Int = 0
+        @Volatile private var cachedVillageMesh: VillageMeshData? = null
+        @Volatile private var cachedGateDoorMeshes: CitadelGateDoorMeshes? = null
         @Volatile private var prewarmVillageData: PreparedVillage? = null
+        @Volatile private var prewarmWorldPbrData: WorldPbrBitmaps? = null
         @Volatile private var prewarmWorldData: WorldExpansionData? = null
         @Volatile private var prewarmCoreWorldData: WorldCoreData? = null
         @Volatile private var prewarmStage1Data: WorldDetailBatch? = null
         @Volatile private var prewarmStage2Data: WorldDetailBatch? = null
         @Volatile private var prewarmVillageBuilding = false
+        @Volatile private var prewarmWorldPbrBuilding = false
         @Volatile private var prewarmWorldBuilding = false
         @Volatile private var prewarmCoreBuilding = false
         @Volatile private var prewarmWorldFailed = false
 
+        fun syncPrewarmForMapMode(mode: WorldMapMode) {
+            synchronized(prewarmLock) {
+                if (prewarmMapMode != mode) {
+                    prewarmMapMode = mode
+                    prewarmGen++
+                    prewarmCoreWorldData = null
+                    prewarmStage1Data = null
+                    prewarmStage2Data = null
+                    prewarmWorldData = null
+                    prewarmWorldFailed = false
+                    prewarmCoreBuilding = false
+                    prewarmWorldBuilding = false
+                }
+            }
+        }
+
+        /**
+         * Prewarms village textures/mesh, World PBR textures & the chosen map mode's Core + Stage 1 + Stage 2
+         * while the user previews maps on MapSelectionScreen so tapping Launch reveals the 3D world near-instantly!
+         */
+        fun prewarmForMapMode(context: Context, mode: WorldMapMode) {
+            val appCtx = context.applicationContext
+            WorldGeography.setMapMode(mode)
+            syncPrewarmForMapMode(mode)
+            prewarm(appCtx)
+        }
+
         fun prewarm(context: Context) {
             val appCtx = context.applicationContext
-            // Start BOTH village AND 9-continent geometry (no PBR bitmaps yet) immediately at Activity.onCreate()
-            // so CPU work runs in parallel with Compose/EGL initialization with zero RAM contention!
             prewarmVillage(appCtx)
             prewarmCoreAndInitialStages()
         }
 
+        private fun prewarmWorldPbr(appCtx: Context) {
+            // Only pre-build World PBR bitmaps alongside village bitmaps on devices with >= 192MB heap
+            if (Runtime.getRuntime().maxMemory() < 192L * 1024L * 1024L) return
+            synchronized(prewarmLock) {
+                if (prewarmWorldPbrData != null || prewarmWorldPbrBuilding) return
+                prewarmWorldPbrBuilding = true
+            }
+            val res = appCtx.resources
+            Thread({
+                Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
+                try {
+                    val bmps = WorldPbrTextures.generateBitmaps(res)
+                    synchronized(prewarmLock) {
+                        if (prewarmWorldPbrData == null) {
+                            prewarmWorldPbrData = bmps
+                        } else {
+                            WorldPbrTextures.recycleBitmaps(bmps)
+                        }
+                    }
+                } catch (t: Throwable) {
+                    android.util.Log.e("AnnoGlRenderer", "Prewarm World PBR failed", t)
+                } finally {
+                    synchronized(prewarmLock) {
+                        prewarmWorldPbrBuilding = false
+                    }
+                }
+            }, "PrewarmWorldPbr").apply {
+                isDaemon = true
+                start()
+            }
+        }
+
         private fun prewarmCoreAndInitialStages() {
+            val startedMode: WorldMapMode
+            val startedGen: Int
             synchronized(prewarmLock) {
                 if (prewarmCoreWorldData != null || prewarmCoreBuilding) return
                 prewarmCoreBuilding = true
+                startedMode = WorldGeography.currentMapMode
+                prewarmMapMode = startedMode
+                startedGen = prewarmGen
             }
             Thread({
-                Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 2)
+                Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
                 try {
                     val core = WorldExpansionRenderer.buildCoreGeometryOnly()
                     synchronized(prewarmLock) {
+                        if (prewarmGen != startedGen || prewarmMapMode != startedMode || WorldGeography.currentMapMode != startedMode) return@Thread
                         prewarmCoreWorldData = core
                     }
                     // Immediately build Stage 1 (borderlands/towns) and Stage 2 (Aurelia zones/rivers/lakes) IN PARALLEL!
                     val s2Thread = Thread({
-                        Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 2)
+                        Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
                         try {
                             val s2 = WorldExpansionRenderer.buildAureliaZonesBatch()
                             synchronized(prewarmLock) {
-                                prewarmStage2Data = s2
+                                if (prewarmGen == startedGen && prewarmMapMode == startedMode && WorldGeography.currentMapMode == startedMode) {
+                                    prewarmStage2Data = s2
+                                }
                             }
                         } catch (t: Throwable) {
                             android.util.Log.e("AnnoGlRenderer", "Prewarm Stage 2 failed", t)
@@ -6462,7 +7103,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                     try {
                         val s1 = WorldExpansionRenderer.buildPropsAndSettlementsBatch()
                         synchronized(prewarmLock) {
-                            prewarmStage1Data = s1
+                            if (prewarmGen == startedGen && prewarmMapMode == startedMode && WorldGeography.currentMapMode == startedMode) {
+                                prewarmStage1Data = s1
+                            }
                         }
                     } catch (t: Throwable) {
                         android.util.Log.e("AnnoGlRenderer", "Prewarm Stage 1 failed", t)
@@ -6472,7 +7115,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                     android.util.Log.e("AnnoGlRenderer", "Prewarm core geometry failed", t)
                 } finally {
                     synchronized(prewarmLock) {
-                        prewarmCoreBuilding = false
+                        if (prewarmGen == startedGen && prewarmMapMode == startedMode) {
+                            prewarmCoreBuilding = false
+                        }
                     }
                 }
             }, "PrewarmWorldCore").apply {
@@ -6483,34 +7128,42 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
 
         private fun prewarmVillage(appCtx: Context) {
             synchronized(prewarmLock) {
-                if (prewarmVillageData != null || prewarmVillageBuilding) return
+                if (prewarmVillageData != null) {
+                    // Village already ready; ensure World PBR textures are prewarmed too!
+                    prewarmWorldPbr(appCtx)
+                    return
+                }
+                if (prewarmVillageBuilding) return
                 prewarmVillageBuilding = true
             }
             Thread({
-                // Keep in foreground cgroup (nice +2) so village builds quickly without starving UI/GL
-                Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 2)
+                Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
                 try {
-                    var builtVillage: VillageMeshData? = null
+                    var builtVillage: VillageMeshData? = cachedVillageMesh
                     var meshErr: Throwable? = null
-                    val meshThread = Thread({
-                        Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 2)
-                        try {
-                            builtVillage = AnnoVillageBuilder().buildVillage()
-                        } catch (t: Throwable) {
-                            meshErr = t
+                    val meshThread = if (builtVillage == null) {
+                        Thread({
+                            Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
+                            try {
+                                builtVillage = AnnoVillageBuilder().buildVillage().also { cachedVillageMesh = it }
+                            } catch (t: Throwable) {
+                                meshErr = t
+                            }
+                        }, "AnnoVillageMeshWorker").apply {
+                            isDaemon = true
+                            start()
                         }
-                    }, "AnnoVillageMeshWorker").apply {
-                        isDaemon = true
-                        start()
-                    }
+                    } else null
                     val bitmaps = AnnoVillageTextures.generateAllBitmaps(appCtx.resources)
-                    meshThread.join()
+                    meshThread?.join()
                     val err = meshErr
                     if (err != null) throw err
-                    val village = builtVillage ?: AnnoVillageBuilder().buildVillage()
+                    val village = builtVillage ?: cachedVillageMesh ?: AnnoVillageBuilder().buildVillage().also { cachedVillageMesh = it }
                     synchronized(prewarmLock) {
                         prewarmVillageData = PreparedVillage(village, bitmaps)
                     }
+                    // Immediately start prewarming World PBR textures (reusing the cached meadow PBR!)
+                    prewarmWorldPbr(appCtx)
                 } catch (t: Throwable) {
                     android.util.Log.e("AnnoGlRenderer", "Village build failed", t)
                 } finally {
@@ -6525,25 +7178,36 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         }
 
         private fun prewarmWorld(appCtx: Context) {
+            val startedMode: WorldMapMode
+            val startedGen: Int
             synchronized(prewarmLock) {
                 if (prewarmWorldData != null || prewarmWorldBuilding || prewarmWorldFailed) return
                 prewarmWorldBuilding = true
+                startedMode = WorldGeography.currentMapMode
+                prewarmMapMode = startedMode
+                startedGen = prewarmGen
             }
             Thread({
-                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND + Process.THREAD_PRIORITY_MORE_FAVORABLE)
+                Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
                 try {
                     val data = WorldExpansionRenderer.buildWorldData(appCtx.resources)
                     synchronized(prewarmLock) {
-                        prewarmWorldData = data
+                        if (prewarmGen == startedGen && prewarmMapMode == startedMode && WorldGeography.currentMapMode == startedMode) {
+                            prewarmWorldData = data
+                        }
                     }
                 } catch (t: Throwable) {
                     android.util.Log.e("AnnoGlRenderer", "World expansion build failed", t)
                     synchronized(prewarmLock) {
-                        prewarmWorldFailed = true
+                        if (prewarmGen == startedGen && prewarmMapMode == startedMode) {
+                            prewarmWorldFailed = true
+                        }
                     }
                 } finally {
                     synchronized(prewarmLock) {
-                        prewarmWorldBuilding = false
+                        if (prewarmGen == startedGen && prewarmMapMode == startedMode) {
+                            prewarmWorldBuilding = false
+                        }
                     }
                 }
             }, "WorldExpansionBuilder").apply {
@@ -6558,25 +7222,35 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             v
         }
 
+        private fun claimPrewarmedWorldPbr(): WorldPbrBitmaps? = synchronized(prewarmLock) {
+            val p = prewarmWorldPbrData
+            prewarmWorldPbrData = null
+            p
+        }
+
         private fun claimPrewarmedWorld(): WorldExpansionData? = synchronized(prewarmLock) {
+            if (prewarmMapMode != WorldGeography.currentMapMode) return@synchronized null
             val w = prewarmWorldData
             prewarmWorldData = null
             w
         }
 
         private fun claimPrewarmedCoreWorld(): WorldCoreData? = synchronized(prewarmLock) {
+            if (prewarmMapMode != WorldGeography.currentMapMode) return@synchronized null
             val c = prewarmCoreWorldData
             prewarmCoreWorldData = null
             c
         }
 
         private fun claimPrewarmedStage1(): WorldDetailBatch? = synchronized(prewarmLock) {
+            if (prewarmMapMode != WorldGeography.currentMapMode) return@synchronized null
             val b = prewarmStage1Data
             prewarmStage1Data = null
             b
         }
 
         private fun claimPrewarmedStage2(): WorldDetailBatch? = synchronized(prewarmLock) {
+            if (prewarmMapMode != WorldGeography.currentMapMode) return@synchronized null
             val b = prewarmStage2Data
             prewarmStage2Data = null
             b

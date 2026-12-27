@@ -345,12 +345,25 @@ class ContinentGeographyAuditTest {
             )
         }
         for (g in gateNodes) {
-            println(String.format("  Gatehouse: %s at (%.0f, %.0f)", g.gateNameKo, g.x, g.z))
+            println(String.format("  Gatehouse: %s at (%.0f, %.0f) out=(%.2f, %.2f)", g.gateNameKo, g.x, g.z, g.outX, g.outZ))
+            val nLen = kotlin.math.hypot(g.outX, g.outZ)
+            assertTrue("Gate '${g.gateNameKo}' outward normal must be unit length, got $nLen", abs(nLen - 1f) < 0.02f)
+            assertTrue("Gate '${g.gateNameKo}' outward normal must point outside fortress!", g.outX * g.x + g.outZ * g.z > 0f)
+        }
+        val expectedGates = listOf("왕관 서부 성문", "왕관 북부 성문", "왕관 동부 성문", "왕관 남동 성문", "왕관 남부 성문")
+        for (name in expectedGates) {
+            assertTrue("Missing expected gatehouse '$name'", plan.gateByName(name) != null)
+        }
+        for (i in gateNodes.indices) {
+            for (j in i + 1 until gateNodes.size) {
+                val sep = kotlin.math.hypot(gateNodes[i].x - gateNodes[j].x, gateNodes[i].z - gateNodes[j].z)
+                assertTrue("Gatehouses '${gateNodes[i].gateNameKo}' and '${gateNodes[j].gateNameKo}' too close: $sep", sep >= 55f)
+            }
         }
 
         assertTrue("Expected rich wall polygon (>= 150 nodes), got ${allNodes.size}", allNodes.size >= 150)
         assertTrue("Expected at least 1 dry span", drySpans.isNotEmpty())
-        assertTrue("Expected >= 4 gatehouses", gateNodes.size >= 4)
+        assertTrue("Expected 5 gatehouses", gateNodes.size == 5)
 
         // 0. Enclosure check: locked village, 4 suburbs, and all 25 surrounding buildings lie STRICTLY inside the wall & unclipped!
         val enclosedTargets = listOf(
@@ -382,6 +395,7 @@ class ContinentGeographyAuditTest {
             "Large Warehouse" to (WorldGeography.LARGE_WAREHOUSE_X to WorldGeography.LARGE_WAREHOUSE_Z),
             "Pottery" to (WorldGeography.POTTERY_X to WorldGeography.POTTERY_Z),
             "Glassworks" to (WorldGeography.GLASSWORKS_X to WorldGeography.GLASSWORKS_Z),
+            "Carriage Workshop" to (WorldGeography.CARRIAGE_WORKSHOP_X to WorldGeography.CARRIAGE_WORKSHOP_Z),
             "Mushroom Farm" to (WorldGeography.MUSHROOM_FARM_X to WorldGeography.MUSHROOM_FARM_Z),
             "Silkworm Farm" to (WorldGeography.SILKWORM_FARM_X to WorldGeography.SILKWORM_FARM_Z),
             "Weaving Mill" to (WorldGeography.WEAVING_MILL_X to WorldGeography.WEAVING_MILL_Z),
@@ -461,7 +475,310 @@ class ContinentGeographyAuditTest {
         }
         println("Fortress Wall 3D Mesh OK: ${wallMesh.matChunks.size} material chunks, $totalTris triangles, ${wallMesh.shadowVerts.size / 5} shadow verts")
         assertTrue("Expected substantial 3D fortress wall geometry (>= 10,000 tris), got $totalTris", totalTris >= 10000)
+
+        // 6. Verify Carriage Workshop 3D procedural geometry, quenching water pit & tree exclusion
+        assertTrue(
+            "Carriage Workshop center must be excluded from random trees",
+            WorldGeography.isInsideSpecializedTerrainZone(WorldGeography.CARRIAGE_WORKSHOP_X, WorldGeography.CARRIAGE_WORKSHOP_Z)
+        )
+        val cwMesh = WorldCarriageWorkshopBuilder.buildCarriageWorkshop()
+        assertTrue("Expected non-empty Carriage Workshop matChunks", cwMesh.matChunks.isNotEmpty())
+        assertTrue("Expected non-empty Carriage Workshop shadows", cwMesh.shadowVerts.isNotEmpty())
+        assertTrue("Expected non-empty Carriage Workshop tire-quenching water pit", cwMesh.waterVerts.isNotEmpty())
+        var cwTris = 0
+        for (chunk in cwMesh.matChunks) {
+            assertTrue("CW chunk vertex stride mismatch", chunk.verts.size % 11 == 0)
+            val vertCount = chunk.verts.size / 11
+            for (v in chunk.verts) assertTrue("Non-finite vertex in Carriage Workshop mesh", v.isFinite())
+            for (rawIdx in chunk.indices) {
+                val idx = rawIdx.toInt() and 0xFFFF
+                assertTrue("Out-of-bounds index $idx in Carriage Workshop mesh", idx in 0 until vertCount)
+            }
+            cwTris += chunk.indices.size / 3
+        }
+        println("Carriage Workshop 3D Mesh OK: ${cwMesh.matChunks.size} material chunks, $cwTris triangles, ${cwMesh.waterVerts.size / 5} water verts")
+        assertTrue("Expected ultra-detailed Carriage Workshop geometry (>= 4,000 tris), got $cwTris", cwTris >= 4000)
+    }
+
+    @Test
+    fun supercontinentAreaAndFeaturesAudit() {
+        val prevMode = WorldGeography.currentMapMode
+        try {
+            // 1. Measure total land area of the 9 continents in NINE_CONTINENTS mode
+            WorldGeography.setMapMode(WorldMapMode.NINE_CONTINENTS)
+            val nineBoxes = listOf(
+                floatArrayOf(-6600f, 6600f, -5400f, 5400f),
+                floatArrayOf(WorldGeography.TIER4_MIN_X, WorldGeography.TIER4_MAX_X, WorldGeography.TIER4_MIN_Z, WorldGeography.TIER4_MAX_Z),
+                floatArrayOf(WorldGeography.TIER5_MIN_X, WorldGeography.TIER5_MAX_X, WorldGeography.TIER5_MIN_Z, WorldGeography.TIER5_MAX_Z),
+                floatArrayOf(WorldGeography.TIER6_MIN_X, WorldGeography.TIER6_MAX_X, WorldGeography.TIER6_MIN_Z, WorldGeography.TIER6_MAX_Z),
+                floatArrayOf(WorldGeography.TIER7_MIN_X, WorldGeography.TIER7_MAX_X, WorldGeography.TIER7_MIN_Z, WorldGeography.TIER7_MAX_Z),
+                floatArrayOf(WorldGeography.TIER8_MIN_X, WorldGeography.TIER8_MAX_X, WorldGeography.TIER8_MIN_Z, WorldGeography.TIER8_MAX_Z),
+                floatArrayOf(WorldGeography.TIER9_MIN_X, WorldGeography.TIER9_MAX_X, WorldGeography.TIER9_MIN_Z, WorldGeography.TIER9_MAX_Z),
+                floatArrayOf(WorldGeography.TIER10_MIN_X, WorldGeography.TIER10_MAX_X, WorldGeography.TIER10_MIN_Z, WorldGeography.TIER10_MAX_Z),
+                floatArrayOf(WorldGeography.TIER11_MIN_X, WorldGeography.TIER11_MAX_X, WorldGeography.TIER11_MIN_Z, WorldGeography.TIER11_MAX_Z)
+            )
+            val step = 250f
+            val cellArea = step * step
+            var nineLandCells = 0L
+            for (b in nineBoxes) {
+                var z = b[2] + step * 0.5f
+                while (z < b[3]) {
+                    var x = b[0] + step * 0.5f
+                    while (x < b[1]) {
+                        if (WorldGeography.continentMask(x, z) > 0f) nineLandCells++
+                        x += step
+                    }
+                    z += step
+                }
+            }
+            val nineTotalAreaM = (nineLandCells * cellArea) / 1_000_000.0
+
+            // 2. Switch to SUPERCONTINENT mode and measure full 228,000 x 176,400 world land area
+            WorldGeography.setMapMode(WorldMapMode.SUPERCONTINENT)
+            val superStep = 600f
+            val superCellArea = superStep * superStep
+            var superLandCells = 0L
+            var forbiddenBiomeHits = 0
+            var z = -WorldGeography.SUPER_HALF_D + superStep * 0.5f
+            while (z < WorldGeography.SUPER_HALF_D) {
+                var x = -WorldGeography.SUPER_HALF_W + superStep * 0.5f
+                while (x < WorldGeography.SUPER_HALF_W) {
+                    val m = WorldGeography.continentMask(x, z)
+                    if (m > 0f) {
+                        superLandCells++
+                        // Sample biome every 2400u to ensure 100% locked-zone temperate palette
+                        if (((x.toInt() / 600) and 3) == 0 && ((z.toInt() / 600) and 3) == 0) {
+                            val bio = WorldGeography.sampleTerrain(x, z).biome
+                            if (bio == WorldBiome.DESERT_DUNES ||
+                                bio == WorldBiome.DESERT_OASIS ||
+                                bio == WorldBiome.CANYON_MESA ||
+                                bio == WorldBiome.TROPICAL_RAINFOREST ||
+                                bio == WorldBiome.VOLCANO_CALDERA ||
+                                bio == WorldBiome.ARCTIC_TUNDRA ||
+                                bio == WorldBiome.GLACIER_ICE
+                            ) {
+                                forbiddenBiomeHits++
+                            }
+                        }
+                    }
+                    x += superStep
+                }
+                z += superStep
+            }
+            val superAreaM = (superLandCells * superCellArea) / 1_000_000.0
+            val areaRatio = superAreaM / nineTotalAreaM
+
+            val rivers = WorldGeography.expandedRivers
+            val lakes = WorldGeography.expandedLakes
+            val sandbars = WorldGeography.riverSandbarSites
+            val mudflats = WorldGeography.mudflatSites
+            val flowers = WorldGeography.flowerMeadowSites
+            val zones = WorldGeography.allExpandedZones
+            val reefs = WorldGeography.coralReefSites
+            val salt = WorldGeography.saltPanSite
+            val cane = WorldGeography.sugarcaneSite
+            val sandQ = WorldGeography.sandQuarrySite
+            val whale = WorldGeography.whaleSeaSite
+            val islands = WorldGeography.uninhabitedIslands
+            val wallPlan = WorldGeography.citadelWallPlan
+
+            println("=== 10x SUPERCONTINENT AUDIT ===")
+            println(String.format("9-Continent Combined Area = %.2f M sq u | 10x Supercontinent Area = %.2f M sq u | Ratio = %.3fx", nineTotalAreaM, superAreaM, areaRatio))
+            println("Rivers=${rivers.size} | Lakes=${lakes.size} | Sandbars=${sandbars.size} | Mudflats=${mudflats.size} | Flowers=${flowers.size} | Zones=${zones.size} | Reefs=${reefs.size} | Islands=${islands.size}")
+            println("Coastal sites: salt=(${salt.centerX.toInt()},${salt.centerZ.toInt()}) cane=(${cane.centerX.toInt()},${cane.centerZ.toInt()}) sandQ=(${sandQ.centerX.toInt()},${sandQ.centerZ.toInt()}) whale=(${whale[0].toInt()},${whale[1].toInt()})")
+            println("Wall nodes=${wallPlan.allNodes.size} | Forbidden biome hits=$forbiddenBiomeHits")
+
+            // ASCII Map of 10x Supercontinent
+            val mapCols = 78
+            val mapRows = 38
+            val sb = StringBuilder()
+            for (row in 0 until mapRows) {
+                val wz = -WorldGeography.SUPER_HALF_D + (row + 0.5f) / mapRows * WorldGeography.SUPER_WORLD_DEPTH
+                sb.append("|")
+                for (col in 0 until mapCols) {
+                    val wx = -WorldGeography.SUPER_HALF_W + (col + 0.5f) / mapCols * WorldGeography.SUPER_WORLD_WIDTH
+                    val m = WorldGeography.continentMask(wx, wz)
+                    sb.append(when {
+                        m > 0.12f -> '#'
+                        m > 0f -> '+'
+                        else -> '.'
+                    })
+                }
+                sb.append("|\n")
+            }
+            print(sb.toString())
+
+            assertTrue("10x Supercontinent area ratio ($areaRatio) should be ~10x of 9 continents combined (9.2..10.8)", areaRatio in 9.2..10.8)
+            assertTrue("Supercontinent must use locked-zone temperate graphics only (forbiddenBiomeHits=$forbiddenBiomeHits)", forbiddenBiomeHits == 0)
+            assertTrue("Supercontinent must have ZERO detached uninhabited islands, got ${islands.size}", islands.isEmpty())
+            assertTrue("Expected 16 rivers on Supercontinent, got ${rivers.size}", rivers.size == 16)
+            assertTrue("Expected 20 lakes on Supercontinent, got ${lakes.size}", lakes.size == 20)
+            assertTrue("Expected >= 35 riverside sandbars on Supercontinent, got ${sandbars.size}", sandbars.size >= 35)
+            assertTrue("Expected >= 16 mudflats on Supercontinent, got ${mudflats.size}", mudflats.size >= 16)
+            assertTrue("Expected >= 50 flower meadows on Supercontinent, got ${flowers.size}", flowers.size >= 50)
+            assertTrue("Expected >= 135 forests/mines/quarries on Supercontinent, got ${zones.size}", zones.size >= 135)
+            assertTrue("Expected >= 8 coral reef sites on Supercontinent, got ${reefs.size}", reefs.size >= 8)
+            assertTrue("Expected coastal salt pan on 10x outer supercontinent shore (r > 28000), got (${salt.centerX}, ${salt.centerZ})", kotlin.math.hypot(salt.centerX, salt.centerZ) > 28000f)
+            assertTrue("Expected coastal sugarcane on 10x outer supercontinent shore (r > 28000), got (${cane.centerX}, ${cane.centerZ})", kotlin.math.hypot(cane.centerX, cane.centerZ) > 28000f)
+            assertTrue("Expected coastal sand quarry on 10x outer supercontinent shore (r > 28000), got (${sandQ.centerX}, ${sandQ.centerZ})", kotlin.math.hypot(sandQ.centerX, sandQ.centerZ) > 28000f)
+            assertTrue("Expected fortress wall intact on Supercontinent", wallPlan.allNodes.size >= 150)
+
+            // Verify locked central village heartland (r <= 720) matches NINE_CONTINENTS identically
+            val superSamples = listOf(0f to 0f, 45f to -35f, -55f to 40f, 180f to 140f).map { (tx, tz) ->
+                WorldGeography.sampleTerrain(tx, tz)
+            }
+            WorldGeography.setMapMode(WorldMapMode.NINE_CONTINENTS)
+            val nineSamples = listOf(0f to 0f, 45f to -35f, -55f to 40f, 180f to 140f).map { (tx, tz) ->
+                WorldGeography.sampleTerrain(tx, tz)
+            }
+            for (idx in superSamples.indices) {
+                val s = superSamples[idx]
+                val n = nineSamples[idx]
+                assertTrue("Locked zone sample #$idx height mismatch: super=${s.height} vs nine=${n.height}", abs(s.height - n.height) < 0.001f)
+                assertTrue("Locked zone sample #$idx biome mismatch: super=${s.biome} vs nine=${n.biome}", s.biome == n.biome)
+                assertTrue("Locked zone sample #$idx waterDepth mismatch: super=${s.waterDepth} vs nine=${n.waterDepth}", abs(s.waterDepth - n.waterDepth) < 0.001f)
+            }
+        } finally {
+            WorldGeography.setMapMode(prevMode)
+        }
+    }
+
+    @Test
+    fun verifyCitadelGatesSwingAnimationAndSpearGuards() {
+        val meshes = CitadelGateSystem.buildGateDoorMeshes()
+        assertTrue("Gate door wood mesh must be non-empty", meshes.woodVerts.isNotEmpty())
+        assertTrue("Gate door wood mesh stride must be 11 floats", meshes.woodVerts.size % 11 == 0)
+        assertTrue("Gate door metal hardware mesh must be non-empty", meshes.metalVerts.isNotEmpty())
+        assertTrue("Gate door metal hardware mesh stride must be 11 floats", meshes.metalVerts.size % 11 == 0)
+        assertTrue("All wood vertices must be finite", meshes.woodVerts.all { it.isFinite() })
+        assertTrue("All metal vertices must be finite", meshes.metalVerts.all { it.isFinite() })
+
+        val sys = CitadelGateSystem()
+        sys.init()
+        assertTrue("Expected 5 royal citadel gates, got ${sys.gates.size}", sys.gates.size == 5)
+
+        val rotPair = FloatArray(2)
+        for (gate in sys.gates) {
+            assertTrue("Each gate must have 2 spear guards, got ${gate.guards.size}", gate.guards.size == 2)
+            val leftGuard = gate.guards[0]
+            val rightGuard = gate.guards[1]
+            val lOut = (leftGuard.x - gate.cx) * gate.outX + (leftGuard.z - gate.cz) * gate.outZ
+            val rOut = (rightGuard.x - gate.cx) * gate.outX + (rightGuard.z - gate.cz) * gate.outZ
+            val lSide = (leftGuard.x - gate.cx) * gate.tanX + (leftGuard.z - gate.cz) * gate.tanZ
+            val rSide = (rightGuard.x - gate.cx) * gate.tanX + (rightGuard.z - gate.cz) * gate.tanZ
+            assertTrue("Left spear guard at ${gate.nameKo} must stand outside gate (out=$lOut)", lOut > 6.5f)
+            assertTrue("Right spear guard at ${gate.nameKo} must stand outside gate (out=$rOut)", rOut > 6.5f)
+            assertTrue("Spear guards at ${gate.nameKo} must flank opposite sides (lSide=$lSide, rSide=$rSide)", lSide < -3.5f && rSide > 3.5f)
+
+            // Verify unit-length door leaf rotations
+            gate.leftLeafRot(rotPair)
+            val lNorm = kotlin.math.hypot(rotPair[0], rotPair[1])
+            assertTrue("Left door leaf rotation must be unit length, got $lNorm", abs(lNorm - 1f) < 0.001f)
+            gate.rightLeafRot(rotPair)
+            val rNorm = kotlin.math.hypot(rotPair[0], rotPair[1])
+            assertTrue("Right door leaf rotation must be unit length, got $rNorm", abs(rNorm - 1f) < 0.001f)
+        }
+
+        // Simulate 45 seconds (at 30 FPS) and verify every gate opens wide (>0.95) for traffic AND closes (<0.05) afterward!
+        val minOpen = FloatArray(sys.gates.size) { 1f }
+        val maxOpen = FloatArray(sys.gates.size) { 0f }
+        val maxSalute = FloatArray(sys.gates.size) { 0f }
+        val closedAfterOpen = BooleanArray(sys.gates.size) { false }
+        val seenOpen = BooleanArray(sys.gates.size) { false }
+
+        for (frame in 0 until 1350) {
+            sys.step(1f / 30f, null, null)
+            for ((idx, gate) in sys.gates.withIndex()) {
+                if (gate.openFrac < minOpen[idx]) minOpen[idx] = gate.openFrac
+                if (gate.openFrac > maxOpen[idx]) maxOpen[idx] = gate.openFrac
+                if (gate.openFrac > 0.95f) seenOpen[idx] = true
+                if (seenOpen[idx] && gate.openFrac < 0.05f) closedAfterOpen[idx] = true
+                for (g in gate.guards) {
+                    if (g.saluteBlend > maxSalute[idx]) maxSalute[idx] = g.saluteBlend
+                }
+            }
+        }
+        for ((idx, gate) in sys.gates.withIndex()) {
+            assertTrue("Gate ${gate.nameKo} never swung wide open (maxOpen=${maxOpen[idx]})", maxOpen[idx] > 0.95f)
+            assertTrue("Gate ${gate.nameKo} never closed cleanly after traffic passed (minOpen=${minOpen[idx]}, closedAfterOpen=${closedAfterOpen[idx]})", closedAfterOpen[idx])
+            assertTrue("Spear guards at ${gate.nameKo} never raised salute when gate opened (maxSalute=${maxSalute[idx]})", maxSalute[idx] > 0.85f)
+        }
+    }
+
+    @Test
+    fun auditUltraPrecisionRallyPointMeshAndMaterials() {
+        val data = WorldRallyPointBuilder.buildRallyPoint()
+        assertTrue("Rally point must produce multiple PBR material chunks", data.matChunks.size >= 10)
+        assertTrue("Rally point must produce ground shadow geometry", data.shadowVerts.size >= 300)
+        assertTrue("Rally point watering trough must produce animated water mesh", data.waterVerts.size == 30)
+
+        val usedCustomMats = HashSet<CustomWorldMat>()
+        var totalVerts = 0
+        var totalTris = 0
+        for (chunk in data.matChunks) {
+            usedCustomMats.add(chunk.customMat)
+            val vCount = chunk.verts.size / 11
+            assertTrue("Chunk vertex array must be multiple of 11 floats", chunk.verts.size % 11 == 0)
+            assertTrue("Chunk vertex count must fit in 16-bit signed Short", vCount in 3..32767)
+            assertTrue("Chunk index count must be multiple of 3", chunk.indices.size % 3 == 0 && chunk.indices.isNotEmpty())
+            for (f in chunk.verts) {
+                assertTrue("All Rally Point vertex floats must be finite", f.isFinite())
+            }
+            for (idx in chunk.indices) {
+                val i = idx.toInt()
+                assertTrue("Triangle index $i out of bounds 0..${vCount - 1}", i in 0 until vCount)
+            }
+            totalVerts += vCount
+            totalTris += chunk.indices.size / 3
+        }
+        assertTrue("Ultra-precision Rally Point should have rich high-poly geometry (verts=$totalVerts)", totalVerts > 15000)
+        assertTrue("Ultra-precision Rally Point should have rich triangle density (tris=$totalTris)", totalTris > 10000)
+        for (req in arrayOf(
+            CustomWorldMat.FORTRESS_ASHLAR,
+            CustomWorldMat.FORTRESS_PLINTH,
+            CustomWorldMat.PALACE_LIMESTONE,
+            CustomWorldMat.PALACE_GOLD,
+            CustomWorldMat.PALACE_MANSARD,
+            CustomWorldMat.MARKET_COBBLESTONE,
+            CustomWorldMat.MARKET_AWNING,
+            CustomWorldMat.SMELTER_IRON,
+            CustomWorldMat.SMELTER_MOLTEN
+        )) {
+            assertTrue("Rally Point must utilize photorealistic PBR material $req", usedCustomMats.contains(req))
+        }
+    }
+
+    @Test
+    fun auditCargoWagonMeshesAndTraffic() {
+        val meshes = CarriageMeshBuilder.buildAll()
+        val cargoParts = listOf(
+            "cargoWoodMesh" to meshes.cargoWoodMesh,
+            "cargoLoadMesh" to meshes.cargoLoadMesh,
+            "cargoTrimMesh" to meshes.cargoTrimMesh
+        )
+        for ((name, arr) in cargoParts) {
+            assertTrue("$name must be non-empty", arr.isNotEmpty())
+            assertTrue("$name must be multiple of 11 floats", arr.size % 11 == 0)
+            val verts = arr.size / 11
+            assertTrue("$name must be made of triangles (verts=$verts)", verts % 3 == 0)
+            for (f in arr) {
+                assertTrue("$name float must be finite", f.isFinite())
+            }
+        }
+        assertTrue(
+            "Cargo wagon wood mesh should be rich & detailed (verts=${meshes.cargoWoodMesh.size / 11})",
+            meshes.cargoWoodMesh.size / 11 >= 600
+        )
+        assertTrue(
+            "Cargo wagon load mesh should include sacks/bales/tarp (verts=${meshes.cargoLoadMesh.size / 11})",
+            meshes.cargoLoadMesh.size / 11 >= 240
+        )
+
+        val gateSys = CitadelGateSystem()
+        gateSys.init()
+        val gateTypes = gateSys.gates.map { it.carriage.type }.toSet()
+        assertTrue("Citadel gates should include CARGO_WAGON traffic: $gateTypes", gateTypes.contains(CarriageType.CARGO_WAGON))
+        assertTrue("Citadel gates should preserve STAGECOACH traffic: $gateTypes", gateTypes.contains(CarriageType.STAGECOACH))
+        assertTrue("Citadel gates should preserve COVERED_WAGON traffic: $gateTypes", gateTypes.contains(CarriageType.COVERED_WAGON))
     }
 }
-
-

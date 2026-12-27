@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Remove
@@ -63,6 +64,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,10 +93,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import com.example.anno3d.AnnoGlRenderer
 import com.example.anno3d.AnnoGlView
+import com.example.anno3d.MapLaunchRequest
+import com.example.anno3d.SavedMapCatalog
 import com.example.anno3d.WeatherType
 import com.example.anno3d.WorldGeography
 import com.example.ui.CoverEntryMode
 import com.example.ui.GameCoverScreen
+import com.example.ui.MapSelectionScreen
 import com.example.ui.theme.WeightOfTheCrownTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -104,6 +109,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Immediately begin prewarming village geometry, PBR textures & default world in background during cover screen
+        AnnoGlRenderer.prewarm(applicationContext)
         setContent {
             WeightOfTheCrownTheme {
                 WeightOfTheCrownApp()
@@ -112,50 +119,114 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private enum class AppScreen {
+    COVER,
+    MAP_SELECT,
+    WORLD
+}
+
 @Composable
 private fun WeightOfTheCrownApp() {
-    var showCover by rememberSaveable { mutableStateOf(true) }
-    var entryMode by rememberSaveable { mutableStateOf(CoverEntryMode.ROYAL_VILLAGE) }
+    var currentScreen by rememberSaveable { mutableStateOf(AppScreen.COVER) }
+    var selectedMapId by rememberSaveable { mutableStateOf(SavedMapCatalog.NINE_CONTINENTS_ID) }
+    var selectedWeatherName by rememberSaveable { mutableStateOf(WeatherType.CLEAR.name) }
+    var openAtlasOnEntry by rememberSaveable { mutableStateOf(false) }
+    var customTargetEntry by rememberSaveable { mutableStateOf(false) }
+
+    val activeLaunch = remember(selectedMapId, selectedWeatherName, openAtlasOnEntry, customTargetEntry) {
+        val savedMap = SavedMapCatalog.findById(selectedMapId)
+        val weather = WeatherType.entries.firstOrNull { it.name == selectedWeatherName } ?: savedMap.defaultWeather
+        MapLaunchRequest(
+            savedMap = savedMap,
+            weather = weather,
+            customTarget = if (customTargetEntry) Triple(255f, -155f, 340f) else null,
+            openAtlasImmediately = openAtlasOnEntry
+        )
+    }
 
     Crossfade(
-        targetState = showCover,
-        animationSpec = tween(durationMillis = 420),
-        label = "cover_world_transition"
-    ) { isCover ->
-        if (isCover) {
-            GameCoverScreen(
-                onEnterWorld = { mode ->
-                    entryMode = mode
-                    showCover = false
-                }
-            )
-        } else {
-            AnnoDioramaScreen(
-                initialEntryMode = entryMode,
-                onReturnToCover = { showCover = true }
-            )
+        targetState = currentScreen,
+        animationSpec = tween(durationMillis = 180),
+        label = "app_screen_transition"
+    ) { screen ->
+        when (screen) {
+            AppScreen.COVER -> {
+                GameCoverScreen(
+                    onEnterWorld = { mode ->
+                        when (mode) {
+                            CoverEntryMode.ROYAL_VILLAGE -> {
+                                currentScreen = AppScreen.MAP_SELECT
+                            }
+                            CoverEntryMode.FORTRESS_WALL -> {
+                                selectedMapId = SavedMapCatalog.NINE_CONTINENTS_ID
+                                selectedWeatherName = WeatherType.CLEAR.name
+                                customTargetEntry = true
+                                openAtlasOnEntry = false
+                                currentScreen = AppScreen.WORLD
+                            }
+                            CoverEntryMode.WORLD_ATLAS -> {
+                                selectedMapId = SavedMapCatalog.NINE_CONTINENTS_ID
+                                selectedWeatherName = WeatherType.CLEAR.name
+                                customTargetEntry = false
+                                openAtlasOnEntry = true
+                                currentScreen = AppScreen.WORLD
+                            }
+                        }
+                    }
+                )
+            }
+
+            AppScreen.MAP_SELECT -> {
+                MapSelectionScreen(
+                    initialSelectedMapId = selectedMapId,
+                    onBackToCover = { currentScreen = AppScreen.COVER },
+                    onLaunchMap = { request ->
+                        selectedMapId = request.savedMap.id
+                        selectedWeatherName = request.weather.name
+                        customTargetEntry = request.customTarget != null
+                        openAtlasOnEntry = request.openAtlasImmediately
+                        currentScreen = AppScreen.WORLD
+                    }
+                )
+            }
+
+            AppScreen.WORLD -> {
+                AnnoDioramaScreen(
+                    launchRequest = activeLaunch,
+                    onReturnToMapSelect = { currentScreen = AppScreen.MAP_SELECT },
+                    onReturnToCover = { currentScreen = AppScreen.COVER }
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun AnnoDioramaScreen(
-    initialEntryMode: CoverEntryMode = CoverEntryMode.ROYAL_VILLAGE,
+    launchRequest: MapLaunchRequest,
+    onReturnToMapSelect: () -> Unit = {},
     onReturnToCover: () -> Unit = {}
 ) {
-    BackHandler(onBack = onReturnToCover)
+    BackHandler(onBack = onReturnToMapSelect)
 
-    var glViewRef by remember { mutableStateOf<AnnoGlView?>(null) }
-    var atlasExpanded by remember { mutableStateOf(initialEntryMode == CoverEntryMode.WORLD_ATLAS) }
-    var appliedEntryCamera by remember { mutableStateOf(false) }
+    // Synchronize the active map mode BEFORE AnnoGlView / AnnoGlRenderer constructs world geometry
+    remember(launchRequest.savedMap.mapMode) {
+        WorldGeography.setMapMode(launchRequest.savedMap.mapMode)
+        AnnoGlRenderer.syncPrewarmForMapMode(launchRequest.savedMap.mapMode)
+        true
+    }
+
+    var glViewRef by remember(launchRequest.savedMap.id) { mutableStateOf<AnnoGlView?>(null) }
+    var atlasExpanded by remember(launchRequest) { mutableStateOf(launchRequest.openAtlasImmediately) }
+    var appliedEntryCamera by remember(launchRequest) { mutableStateOf(false) }
     var weatherExpanded by remember { mutableStateOf(false) }
-    var currentWeather by remember { mutableStateOf(WeatherType.CLEAR) }
+    var currentWeather by remember(launchRequest) { mutableStateOf(launchRequest.weather) }
     var autoWeather by remember { mutableStateOf(false) }
-    var atlasBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var camTargetX by remember { mutableFloatStateOf(2.5f) }
-    var camTargetZ by remember { mutableFloatStateOf(8.5f) }
-    var regionTitle by remember { mutableStateOf("아노 1800 왕관 마을") }
-    var biomeSubtitle by remember { mutableStateOf("아우렐리아 중앙 온대 평원") }
+    var atlasBitmap by remember(launchRequest.savedMap.id) { mutableStateOf<Bitmap?>(null) }
+    var camTargetX by remember(launchRequest) { mutableFloatStateOf(launchRequest.savedMap.spawnX) }
+    var camTargetZ by remember(launchRequest) { mutableFloatStateOf(launchRequest.savedMap.spawnZ) }
+    var regionTitle by remember(launchRequest.savedMap.id) { mutableStateOf("아노 1800 왕관 마을") }
+    var biomeSubtitle by remember(launchRequest.savedMap.id) { mutableStateOf("아우렐리아 중앙 온대 평원") }
 
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -177,20 +248,21 @@ private fun AnnoDioramaScreen(
     val atlasImageBitmap = remember(atlasBitmap) { atlasBitmap?.asImageBitmap() }
 
     // Poll lightweight camera coordinates & world atlas bitmap at ~5Hz, keeping geography queries off the main thread
-    LaunchedEffect(glViewRef) {
+    LaunchedEffect(glViewRef, launchRequest) {
         delay(350L)
-        var lastX = 2.5f
-        var lastZ = 8.5f
-        var lastDist = 102f
+        var lastX = Float.NaN
+        var lastZ = Float.NaN
+        var lastDist = Float.NaN
         var lastAtlasOpen = false
         while (true) {
             val r = glViewRef?.renderer
             if (r != null) {
                 if (!appliedEntryCamera) {
                     appliedEntryCamera = true
-                    if (initialEntryMode == CoverEntryMode.FORTRESS_WALL) {
-                        r.flyTo(255f, -155f, 340f)
+                    launchRequest.customTarget?.let { (tx, tz, dist) ->
+                        r.flyTo(tx, tz, dist)
                     }
+                    r.setWeather(launchRequest.weather)
                 }
                 if (atlasBitmap == null) {
                     r.worldExpansion.worldAtlasBitmap?.let { atlasBitmap = it }
@@ -200,6 +272,7 @@ private fun AnnoDioramaScreen(
                 val nd = r.currentDistance
                 val atlasOpen = latestAtlasExpanded
                 val moved =
+                    lastX.isNaN() ||
                     kotlin.math.abs(nx - lastX) > 2.5f ||
                     kotlin.math.abs(nz - lastZ) > 2.5f ||
                     kotlin.math.abs(nd - lastDist) > 2.5f
@@ -243,14 +316,18 @@ private fun AnnoDioramaScreen(
             .fillMaxSize()
             .testTag("anno_diorama_root")
     ) {
-        AndroidView(
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("native_opengl_view"),
-            factory = { context ->
-                AnnoGlView(context).also { glViewRef = it }
-            }
-        )
+        key(launchRequest.savedMap.id) {
+            AndroidView(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("native_opengl_view"),
+                factory = { context ->
+                    WorldGeography.setMapMode(launchRequest.savedMap.mapMode)
+                    AnnoGlRenderer.syncPrewarmForMapMode(launchRequest.savedMap.mapMode)
+                    AnnoGlView(context).also { glViewRef = it }
+                }
+            )
+        }
 
         // Top-left compact live Region & Biome indicator pill
         Surface(
@@ -277,7 +354,7 @@ private fun AnnoDioramaScreen(
                 )
                 Column {
                     Text(
-                        text = regionTitle,
+                        text = "${launchRequest.savedMap.nameKo} · $regionTitle",
                         color = textPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -334,6 +411,26 @@ private fun AnnoDioramaScreen(
                     shadowElevation = 6.dp
                 ) {
                     FilledTonalIconButton(
+                        onClick = onReturnToMapSelect,
+                        colors = buttonColors,
+                        modifier = Modifier
+                            .padding(3.dp)
+                            .testTag("return_to_map_select_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Map,
+                            contentDescription = stringResource(R.string.action_open_map_select)
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = panelBg,
+                    border = BorderStroke(1.dp, panelBorder),
+                    shadowElevation = 6.dp
+                ) {
+                    FilledTonalIconButton(
                         onClick = { atlasExpanded = !atlasExpanded },
                         colors = buttonColors,
                         modifier = Modifier
@@ -374,7 +471,7 @@ private fun AnnoDioramaScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "다대륙 세계 지도 (10,000x)",
+                                text = "${launchRequest.savedMap.nameKo} · 세계 지도",
                                 color = textPrimary,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -388,17 +485,19 @@ private fun AnnoDioramaScreen(
 
                         // Interactive tap-to-fly Topographical World Map
                         val imgBmp = atlasImageBitmap
+                        val mapW = WorldGeography.worldWidthFor(launchRequest.savedMap.mapMode)
+                        val mapD = WorldGeography.worldDepthFor(launchRequest.savedMap.mapMode)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .aspectRatio(WorldGeography.WORLD_WIDTH / WorldGeography.WORLD_DEPTH)
+                                .aspectRatio(mapW / mapD)
                                 .clip(RoundedCornerShape(12.dp))
-                                .pointerInput(Unit) {
+                                .pointerInput(launchRequest.savedMap.id) {
                                     detectTapGestures { tapOffset ->
                                         val normX = (tapOffset.x / size.width.toFloat()).coerceIn(0f, 1f)
                                         val normZ = (tapOffset.y / size.height.toFloat()).coerceIn(0f, 1f)
-                                        val wx = (normX - 0.5f) * WorldGeography.WORLD_WIDTH
-                                        val wz = (normZ - 0.5f) * WorldGeography.WORLD_DEPTH
+                                        val wx = (normX - 0.5f) * mapW
+                                        val wz = (normZ - 0.5f) * mapD
                                         val targetDist = if (kotlin.math.abs(wx) < 220f && kotlin.math.abs(wz) < 220f) 102f else 1850f
                                         glViewRef?.renderer?.flyTo(wx, wz, targetDist)
                                     }
@@ -408,7 +507,7 @@ private fun AnnoDioramaScreen(
                             if (imgBmp != null) {
                                 Image(
                                     bitmap = imgBmp,
-                                    contentDescription = "다대륙 세계 지도",
+                                    contentDescription = "세계 지도",
                                     contentScale = ContentScale.FillBounds,
                                     modifier = Modifier.fillMaxSize()
                                 )
@@ -430,8 +529,8 @@ private fun AnnoDioramaScreen(
                                     style = Stroke(width = 1.2.dp.toPx())
                                 )
 
-                                val cX = ((camTargetX / WorldGeography.WORLD_WIDTH) + 0.5f).coerceIn(0f, 1f) * size.width
-                                val cY = ((camTargetZ / WorldGeography.WORLD_DEPTH) + 0.5f).coerceIn(0f, 1f) * size.height
+                                val cX = ((camTargetX / mapW) + 0.5f).coerceIn(0f, 1f) * size.width
+                                val cY = ((camTargetZ / mapD) + 0.5f).coerceIn(0f, 1f) * size.height
                                 drawCircle(
                                     color = ComposeColor(0xFFFFFFFF),
                                     radius = 7.dp.toPx(),

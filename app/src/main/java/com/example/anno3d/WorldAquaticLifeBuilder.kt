@@ -724,13 +724,16 @@ object WorldAquaticLifeBuilder {
             }
         }
 
-        // 3. 24 Coastal Sea Schools encircling Aurelia's ENTIRE 360° Ocean Coastline!
+        // 3. 24 Coastal Sea Schools encircling the main landmass's ENTIRE 360° Ocean Coastline!
+        val coastSearchStart = if (WorldGeography.isSupercontinentMode) 28000f else 2400f
+        val coastSearchMax = if (WorldGeography.isSupercontinentMode) 82000f else 7200f
+        val coastSearchStep = if (WorldGeography.isSupercontinentMode) 240f else 48f
         for (k in 0 until 24) {
             val ang = (k.toFloat() / 24f) * TWO_PI + 0.09f
             val dx = cos(ang); val dz = sin(ang)
-            var r = 2400f
+            var r = coastSearchStart
             var hitX = 0f; var hitZ = 0f; var found = false
-            while (r < 7200f) {
+            while (r < coastSearchMax) {
                 val px = dx * r; val pz = dz * r
                 if (WorldGeography.continentMask(px, pz) < -0.075f) {
                     hitX = px + dx * 125f
@@ -738,7 +741,7 @@ object WorldAquaticLifeBuilder {
                     found = true
                     break
                 }
-                r += 48f
+                r += coastSearchStep
             }
             if (found) {
                 val pool = when (k % 4) {
@@ -910,13 +913,16 @@ object WorldAquaticLifeBuilder {
             )
         )
 
-        // 2. 8 Offshore Ocean Pods encircling Aurelia's entire ocean perimeter (360°!)
+        // 2. 8 Offshore Ocean Pods encircling the main coastline perimeter (360°!)
+        val megaSearchStart = if (WorldGeography.isSupercontinentMode) 30000f else 2800f
+        val megaSearchMax = if (WorldGeography.isSupercontinentMode) 84000f else 7600f
+        val megaSearchStep = if (WorldGeography.isSupercontinentMode) 280f else 64f
         for (k in 0 until 8) {
             val ang = (k.toFloat() / 8f) * TWO_PI + 0.36f
             val dx = cos(ang); val dz = sin(ang)
-            var r = 2800f
+            var r = megaSearchStart
             var hitX = 0f; var hitZ = 0f; var found = false
-            while (r < 7600f) {
+            while (r < megaSearchMax) {
                 val px = dx * r; val pz = dz * r
                 if (WorldGeography.continentMask(px, pz) < -0.22f) {
                     hitX = px + dx * 220f
@@ -924,7 +930,7 @@ object WorldAquaticLifeBuilder {
                     found = true
                     break
                 }
-                r += 64f
+                r += megaSearchStep
             }
             if (found) {
                 val spPool = when (k % 3) {

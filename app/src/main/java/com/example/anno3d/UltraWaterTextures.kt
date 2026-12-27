@@ -38,7 +38,7 @@ object UltraWaterTextures {
     private const val TWO_PI = (2.0 * PI).toFloat()
 
     private val rowPool: ThreadPoolExecutor by lazy {
-        val threads = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 3)
+        val threads = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 6)
         ThreadPoolExecutor(
             threads,
             threads,
@@ -48,7 +48,7 @@ object UltraWaterTextures {
         ) { r ->
             Thread(r, "UltraWaterRowWorker").apply {
                 isDaemon = true
-                priority = Thread.NORM_PRIORITY - 1
+                priority = Thread.NORM_PRIORITY
             }
         }.apply {
             allowCoreThreadTimeOut(true)
@@ -56,7 +56,7 @@ object UltraWaterTextures {
     }
 
     private inline fun parallelRows(totalRows: Int, crossinline block: (yStart: Int, yEnd: Int) -> Unit) {
-        val strips = min(4, Runtime.getRuntime().availableProcessors().coerceAtLeast(1))
+        val strips = min(6, Runtime.getRuntime().availableProcessors().coerceAtLeast(1))
         if (strips <= 1) {
             block(0, totalRows)
             return

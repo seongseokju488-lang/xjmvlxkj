@@ -1330,6 +1330,11 @@ object WorldTerrainZonesBuilder {
             val cx = WorldGeography.GLASSWORKS_X; val cz = WorldGeography.GLASSWORKS_Z
             WorldGlassworksData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
+        val carriageWorkshopF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldCarriageWorkshopBuilder.buildCarriageWorkshop()
+            val cx = WorldGeography.CARRIAGE_WORKSHOP_X; val cz = WorldGeography.CARRIAGE_WORKSHOP_Z
+            WorldCarriageWorkshopData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
         val flowerMeadowsF = pool.submit(Callable {
             WorldFlowerMeadowsBuilder.buildFlowerMeadows(includeAurelia, includeOuter)
         })
@@ -1385,6 +1390,7 @@ object WorldTerrainZonesBuilder {
             val sugarcane = sugarcaneF?.get()
             val sandQuarry = sandQuarryF?.get()
             val glassworks = glassworksF?.get()
+            val carriageWorkshop = carriageWorkshopF?.get()
             val flowerMeadows = flowerMeadowsF.get()
             val coralReefs = coralReefsF.get()
             val mudflats = mudflatsF.get()
@@ -1427,6 +1433,7 @@ object WorldTerrainZonesBuilder {
             sugarcane?.let { allChunks.addAll(it.matChunks) }
             sandQuarry?.let { allChunks.addAll(it.matChunks) }
             glassworks?.let { allChunks.addAll(it.matChunks) }
+            carriageWorkshop?.let { allChunks.addAll(it.matChunks) }
             allChunks.addAll(flowerMeadows.matChunks)
             allChunks.addAll(coralReefs.matChunks)
             allChunks.addAll(mudflats.matChunks)
@@ -1467,6 +1474,7 @@ object WorldTerrainZonesBuilder {
                     (sugarcane?.shadowVerts?.size ?: 0) +
                     (sandQuarry?.shadowVerts?.size ?: 0) +
                     (glassworks?.shadowVerts?.size ?: 0) +
+                    (carriageWorkshop?.shadowVerts?.size ?: 0) +
                     flowerMeadows.shadowVerts.size +
                     mudflats.shadowVerts.size +
                     (citadelWall?.shadowVerts?.size ?: 0)
@@ -1512,6 +1520,7 @@ object WorldTerrainZonesBuilder {
             sugarcane?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
             sandQuarry?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
             glassworks?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            carriageWorkshop?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
             if (flowerMeadows.shadowVerts.isNotEmpty()) {
                 System.arraycopy(flowerMeadows.shadowVerts, 0, combinedShadows, sOff, flowerMeadows.shadowVerts.size)
                 sOff += flowerMeadows.shadowVerts.size
@@ -1554,6 +1563,7 @@ object WorldTerrainZonesBuilder {
                     (sugarcane?.waterVerts?.size ?: 0) +
                     (sandQuarry?.waterVerts?.size ?: 0) +
                     (glassworks?.waterVerts?.size ?: 0) +
+                    (carriageWorkshop?.waterVerts?.size ?: 0) +
                     mudflats.waterVerts.size
             )
             var wOff = 0
@@ -1583,6 +1593,7 @@ object WorldTerrainZonesBuilder {
             sugarcane?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
             sandQuarry?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
             glassworks?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            carriageWorkshop?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
             if (mudflats.waterVerts.isNotEmpty()) {
                 System.arraycopy(mudflats.waterVerts, 0, combinedWater, wOff, mudflats.waterVerts.size)
                 wOff += mudflats.waterVerts.size
@@ -1593,11 +1604,11 @@ object WorldTerrainZonesBuilder {
     }
 
     fun buildZonePhase(includeAurelia: Boolean, includeOuter: Boolean): WorldTerrainZonesData {
-        val workers = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 4)
+        val workers = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 8)
         val pool = Executors.newFixedThreadPool(workers) { r ->
             Thread(r, "TerrainZoneWorker").apply {
                 isDaemon = true
-                priority = Thread.NORM_PRIORITY - 1
+                priority = Thread.NORM_PRIORITY
             }
         }
         return try {

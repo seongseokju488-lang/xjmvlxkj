@@ -14,8 +14,8 @@ import kotlin.math.sin
 /**
  * Zero-allocation articulated horse-drawn carriage traffic & biomechanics simulator.
  *
- * Simulates 6 European Anno 1800 stagecoaches & covered merchant wagons patrolling
- * unobstructed village road loops with:
+ * Simulates 9 European Anno 1800 stagecoaches, covered merchant wagons, and heavy open-bed
+ * cargo freight wagons patrolling unobstructed village road loops with:
  * - Smoothly filleted circular-Bezier intersection curves (zero 90-degree snaps)
  * - True articulated tractor-trailer hitch kinematics (horse leads into turns, carriage tracks behind)
  * - Exact no-slip front/rear spoked wheel rotation & front Ackerman wheel steering
@@ -54,7 +54,7 @@ class CarriageSim {
     }
 
     private class CarriageState(
-        val isStagecoach: Boolean,
+        val type: CarriageType,
         val loop: RoadLoop,
         val liveryR: Float, val liveryG: Float, val liveryB: Float,
         val horseR: Float, val horseG: Float, val horseB: Float,
@@ -92,7 +92,7 @@ class CarriageSim {
     // Pre-allocated visible render arrays (zero per-frame allocations)
     var visCount = 0
         private set
-    val visStagecoach = BooleanArray(MAX_CARRIAGES)
+    val visType = Array(MAX_CARRIAGES) { CarriageType.STAGECOACH }
     val visLiveryR = FloatArray(MAX_CARRIAGES)
     val visLiveryG = FloatArray(MAX_CARRIAGES)
     val visLiveryB = FloatArray(MAX_CARRIAGES)
@@ -161,7 +161,7 @@ class CarriageSim {
 
         fun makeCarriage(
             idx: Int,
-            isStagecoach: Boolean,
+            type: CarriageType,
             loop: RoadLoop,
             startFrac: Float,
             cruiseSpeed: Float,
@@ -176,7 +176,7 @@ class CarriageSim {
             val cx = hx - sin(hyaw) * hitchTotal
             val cz = hz - cos(hyaw) * hitchTotal
             return CarriageState(
-                isStagecoach = isStagecoach,
+                type = type,
                 loop = loop,
                 liveryR = lin(lr), liveryG = lin(lg), liveryB = lin(lb),
                 horseR = lin(hr), horseG = lin(hg), horseB = lin(hb),
@@ -210,17 +210,23 @@ class CarriageSim {
 
         states = arrayOf(
             // 0: Royal Navy Stagecoach cruising right past Market Plaza along Central Boulevard
-            makeCarriage(0, true, loop1, startFrac = 0.06f, cruiseSpeed = 2.55f, lr = 0.24f, lg = 0.36f, lb = 0.56f, hr = 0.52f, hg = 0.28f, hb = 0.16f),
+            makeCarriage(0, CarriageType.STAGECOACH, loop1, startFrac = 0.06f, cruiseSpeed = 2.55f, lr = 0.24f, lg = 0.36f, lb = 0.56f, hr = 0.52f, hg = 0.28f, hb = 0.16f),
             // 1: Deep Burgundy Noble Coach on Town Center Avenue
-            makeCarriage(1, true, loop2, startFrac = 0.18f, cruiseSpeed = 2.45f, lr = 0.58f, lg = 0.20f, lb = 0.22f, hr = 0.80f, hg = 0.78f, hb = 0.74f),
+            makeCarriage(1, CarriageType.STAGECOACH, loop2, startFrac = 0.18f, cruiseSpeed = 2.45f, lr = 0.58f, lg = 0.20f, lb = 0.22f, hr = 0.80f, hg = 0.78f, hb = 0.74f),
             // 2: Unbleached Linen Covered Merchant Wagon on Grand Village Ring
-            makeCarriage(2, false, loop3, startFrac = 0.08f, cruiseSpeed = 2.15f, lr = 0.94f, lg = 0.89f, lb = 0.79f, hr = 0.38f, hg = 0.22f, hb = 0.14f),
+            makeCarriage(2, CarriageType.COVERED_WAGON, loop3, startFrac = 0.08f, cruiseSpeed = 2.15f, lr = 0.94f, lg = 0.89f, lb = 0.79f, hr = 0.38f, hg = 0.22f, hb = 0.14f),
             // 3: Olive-Sage Covered Shepherd Supply Wagon patrolling the 6 Sheep Pastures
-            makeCarriage(3, false, loop4, startFrac = 0.12f, cruiseSpeed = 2.08f, lr = 0.74f, lg = 0.80f, lb = 0.64f, hr = 0.68f, hg = 0.46f, hb = 0.26f),
+            makeCarriage(3, CarriageType.COVERED_WAGON, loop4, startFrac = 0.12f, cruiseSpeed = 2.08f, lr = 0.74f, lg = 0.80f, lb = 0.64f, hr = 0.68f, hg = 0.46f, hb = 0.26f),
             // 4: Royal Mail Ochre Stagecoach weaving through Urban Quarter & Festival Park
-            makeCarriage(4, true, loop5, startFrac = 0.52f, cruiseSpeed = 2.68f, lr = 0.78f, lg = 0.56f, lb = 0.25f, hr = 0.26f, hg = 0.24f, hb = 0.24f),
+            makeCarriage(4, CarriageType.STAGECOACH, loop5, startFrac = 0.52f, cruiseSpeed = 2.68f, lr = 0.78f, lg = 0.56f, lb = 0.25f, hr = 0.26f, hg = 0.24f, hb = 0.24f),
             // 5: Warm Terracotta-Canvas Farm Supply Wagon linking Eastern Cottages & Pastures
-            makeCarriage(5, false, loop6, startFrac = 0.46f, cruiseSpeed = 2.22f, lr = 0.88f, lg = 0.72f, lb = 0.58f, hr = 0.56f, hg = 0.31f, hb = 0.17f)
+            makeCarriage(5, CarriageType.COVERED_WAGON, loop6, startFrac = 0.46f, cruiseSpeed = 2.22f, lr = 0.88f, lg = 0.72f, lb = 0.58f, hr = 0.56f, hg = 0.31f, hb = 0.17f),
+            // 6: Golden Burlap Grain-Sack & Wine-Cask Freight Cargo Wagon on Central Boulevard
+            makeCarriage(6, CarriageType.CARGO_WAGON, loop1, startFrac = 0.54f, cruiseSpeed = 2.02f, lr = 0.90f, lg = 0.80f, lb = 0.56f, hr = 0.48f, hg = 0.27f, hb = 0.15f),
+            // 7: Royal Indigo Cloth-Bale & Timber Freight Cargo Wagon on Grand Village Ring
+            makeCarriage(7, CarriageType.CARGO_WAGON, loop3, startFrac = 0.56f, cruiseSpeed = 1.98f, lr = 0.30f, lg = 0.44f, lb = 0.68f, hr = 0.74f, hg = 0.72f, hb = 0.68f),
+            // 8: Warm Terracotta Spice-Sack & Crate Freight Cargo Wagon on Town Center Avenue
+            makeCarriage(8, CarriageType.CARGO_WAGON, loop2, startFrac = 0.68f, cruiseSpeed = 2.06f, lr = 0.80f, lg = 0.42f, lb = 0.26f, hr = 0.30f, hg = 0.20f, hb = 0.14f)
         )
     }
 
@@ -356,7 +362,7 @@ class CarriageSim {
             val midX = (st.horseX + st.carriageX) * 0.5f
             val midZ = (st.horseZ + st.carriageZ) * 0.5f
             if (worldExpansion.isSphereVisible(midX, 0.85f, midZ, 2.4f) && vc < MAX_CARRIAGES) {
-                visStagecoach[vc] = st.isStagecoach
+                visType[vc] = st.type
                 visLiveryR[vc] = st.liveryR; visLiveryG[vc] = st.liveryG; visLiveryB[vc] = st.liveryB
                 visHorseR[vc] = st.horseR; visHorseG[vc] = st.horseG; visHorseB[vc] = st.horseB
 
@@ -461,7 +467,7 @@ class CarriageSim {
     }
 
     companion object {
-        private const val MAX_CARRIAGES = 8
+        private const val MAX_CARRIAGES = 12
         private const val PI_F = PI.toFloat()
         private const val TWO_PI = (PI * 2.0).toFloat()
     }

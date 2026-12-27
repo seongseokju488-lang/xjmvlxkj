@@ -59,6 +59,10 @@ data class WorldPbrBitmaps(
     val smelterIronBr: Bitmap,
     val smelterMoltenDiff: Bitmap,
     val smelterMoltenBr: Bitmap,
+    val fortressAshlarDiff: Bitmap,
+    val fortressAshlarBr: Bitmap,
+    val fortressPlinthDiff: Bitmap,
+    val fortressPlinthBr: Bitmap,
     val waterNormal: Bitmap,
     val waterOptics: Bitmap
 )
@@ -88,7 +92,9 @@ data class WorldPbrGl(
     val marketAwningMat: MaterialGl,
     val smelterBrickMat: MaterialGl,
     val smelterIronMat: MaterialGl,
-    val smelterMoltenMat: MaterialGl
+    val smelterMoltenMat: MaterialGl,
+    val fortressAshlarMat: MaterialGl,
+    val fortressPlinthMat: MaterialGl
 )
 
 /**
@@ -173,6 +179,14 @@ object WorldPbrTextures {
             val d = drawSmelterMoltenTile512(resources)
             d to deriveSobelBumpRough(d, baseRough = 0.22f, bumpScale = 3.8f)
         })
+        val fortAshlarF = pool.submit(Callable {
+            val d = drawFortressAshlarTile512(resources)
+            d to deriveSobelBumpRough(d, baseRough = 0.78f, bumpScale = 4.6f)
+        })
+        val fortPlinthF = pool.submit(Callable {
+            val d = drawFortressPlinthTile512(resources)
+            d to deriveSobelBumpRough(d, baseRough = 0.74f, bumpScale = 5.0f)
+        })
         val waterF = pool.submit(Callable {
             UltraWaterTextures.createUltraWaterPbr512()
         })
@@ -195,6 +209,8 @@ object WorldPbrTextures {
             val (smBrickDiff, smBrickBr) = smBrickF.get()
             val (smIronDiff, smIronBr) = smIronF.get()
             val (smMoltenDiff, smMoltenBr) = smMoltenF.get()
+            val (fortAshlarDiff, fortAshlarBr) = fortAshlarF.get()
+            val (fortPlinthDiff, fortPlinthBr) = fortPlinthF.get()
             val (waterNormal, waterOptics) = waterF.get()
             WorldPbrBitmaps(
                 grassDiff = grassDiff,
@@ -233,6 +249,10 @@ object WorldPbrTextures {
                 smelterIronBr = smIronBr,
                 smelterMoltenDiff = smMoltenDiff,
                 smelterMoltenBr = smMoltenBr,
+                fortressAshlarDiff = fortAshlarDiff,
+                fortressAshlarBr = fortAshlarBr,
+                fortressPlinthDiff = fortPlinthDiff,
+                fortressPlinthBr = fortPlinthBr,
                 waterNormal = waterNormal,
                 waterOptics = waterOptics
             )
@@ -245,11 +265,11 @@ object WorldPbrTextures {
     ): WorldPbrBitmaps {
         val ownPool = sharedPool == null
         val pool = sharedPool ?: run {
-            val workers = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 4)
+            val workers = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 8)
             Executors.newFixedThreadPool(workers) { r ->
                 Thread(r, "WorldPbrWorker").apply {
                     isDaemon = true
-                    priority = Thread.NORM_PRIORITY - 1
+                    priority = Thread.NORM_PRIORITY
                 }
             }
         }
@@ -282,6 +302,8 @@ object WorldPbrTextures {
         private var smelterBrickMat: MaterialGl? = null
         private var smelterIronMat: MaterialGl? = null
         private var smelterMoltenMat: MaterialGl? = null
+        private var fortressAshlarMat: MaterialGl? = null
+        private var fortressPlinthMat: MaterialGl? = null
 
         var result: WorldPbrGl? = null
             private set
@@ -410,6 +432,20 @@ object WorldPbrTextures {
                         roughnessBase = 0.22f, bumpStrength = 0.42f, metalness = 0.14f, translucency = 0.78f
                     )
                 }
+                18 -> {
+                    fortressAshlarMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.fortressAshlarDiff),
+                        bumpRoughTex = uploadAndFree(bmps.fortressAshlarBr),
+                        roughnessBase = 0.78f, bumpStrength = 0.64f, metalness = 0.03f, translucency = 0f
+                    )
+                }
+                19 -> {
+                    fortressPlinthMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.fortressPlinthDiff),
+                        bumpRoughTex = uploadAndFree(bmps.fortressPlinthBr),
+                        roughnessBase = 0.74f, bumpStrength = 0.68f, metalness = 0.04f, translucency = 0f
+                    )
+                }
                 else -> {
                     waterNormalTex = uploadAndFree(bmps.waterNormal)
                     waterOpticsTex = uploadAndFree(bmps.waterOptics)
@@ -443,7 +479,9 @@ object WorldPbrTextures {
                         marketAwningMat = marketAwningMat!!,
                         smelterBrickMat = smelterBrickMat!!,
                         smelterIronMat = smelterIronMat!!,
-                        smelterMoltenMat = smelterMoltenMat!!
+                        smelterMoltenMat = smelterMoltenMat!!,
+                        fortressAshlarMat = fortressAshlarMat!!,
+                        fortressPlinthMat = fortressPlinthMat!!
                     )
                     return true
                 }
@@ -452,22 +490,28 @@ object WorldPbrTextures {
         }
 
         fun recycleRemaining() {
-            val all = arrayOf(
-                bmps.grassDiff, bmps.grassBr, bmps.rockDiff, bmps.rockBr,
-                bmps.sandSnowDiff, bmps.sandSnowBr, bmps.foliageDiff, bmps.foliageBr,
-                bmps.plowedSoilDiff, bmps.plowedSoilBr, bmps.palaceLimestoneDiff, bmps.palaceLimestoneBr,
-                bmps.palaceFacadeDiff, bmps.palaceFacadeBr, bmps.palaceGoldDiff, bmps.palaceGoldBr,
-                bmps.palaceMansardDiff, bmps.palaceMansardBr, bmps.pigMudGroundDiff, bmps.pigMudGroundBr,
-                bmps.pigSkinDiff, bmps.pigSkinBr, bmps.cowHideDiff, bmps.cowHideBr,
-                bmps.marketCobbleDiff, bmps.marketCobbleBr, bmps.marketBrickDiff, bmps.marketBrickBr,
-                bmps.marketAwningDiff, bmps.marketAwningBr,
-                bmps.smelterBrickDiff, bmps.smelterBrickBr, bmps.smelterIronDiff, bmps.smelterIronBr,
-                bmps.smelterMoltenDiff, bmps.smelterMoltenBr,
-                bmps.waterNormal, bmps.waterOptics
-            )
-            for (b in all) {
-                if (!b.isRecycled) b.recycle()
-            }
+            recycleBitmaps(bmps)
+        }
+    }
+
+    fun recycleBitmaps(bmps: WorldPbrBitmaps) {
+        val all = arrayOf(
+            bmps.grassDiff, bmps.grassBr, bmps.rockDiff, bmps.rockBr,
+            bmps.sandSnowDiff, bmps.sandSnowBr, bmps.foliageDiff, bmps.foliageBr,
+            bmps.plowedSoilDiff, bmps.plowedSoilBr, bmps.palaceLimestoneDiff, bmps.palaceLimestoneBr,
+            bmps.palaceFacadeDiff, bmps.palaceFacadeBr, bmps.palaceGoldDiff, bmps.palaceGoldBr,
+            bmps.palaceMansardDiff, bmps.palaceMansardBr, bmps.pigMudGroundDiff, bmps.pigMudGroundBr,
+            bmps.pigSkinDiff, bmps.pigSkinBr, bmps.cowHideDiff, bmps.cowHideBr,
+            bmps.marketCobbleDiff, bmps.marketCobbleBr, bmps.marketBrickDiff, bmps.marketBrickBr,
+            bmps.marketAwningDiff, bmps.marketAwningBr,
+            bmps.smelterBrickDiff, bmps.smelterBrickBr, bmps.smelterIronDiff, bmps.smelterIronBr,
+            bmps.smelterMoltenDiff, bmps.smelterMoltenBr,
+            bmps.fortressAshlarDiff, bmps.fortressAshlarBr,
+            bmps.fortressPlinthDiff, bmps.fortressPlinthBr,
+            bmps.waterNormal, bmps.waterOptics
+        )
+        for (b in all) {
+            if (!b.isRecycled) b.recycle()
         }
     }
 
@@ -2293,6 +2337,91 @@ object WorldPbrTextures {
         val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(Color.rgb(255, 132, 22))
+        return bmp
+    }
+
+    // Photorealistic 512x512 hand-chiseled European dressed ashlar limestone & warm buff sandstone masonry
+    private fun drawFortressAshlarTile512(resources: Resources?): Bitmap {
+        decodeSeamlessDrawable512(resources, R.drawable.img_fortress_ashlar_albedo_1798371753533)?.let { bmp ->
+            val px = IntArray(512 * 512)
+            bmp.getPixels(px, 0, 512, 0, 0, 512, 512)
+            for (i in px.indices) {
+                val col = px[i]
+                // Gentle sunlit limestone lift & subtle mortar crispness for high-relief Sobel normals
+                val r = ((col shr 16) and 0xFF) * 1.10f + 8f
+                val g = ((col shr 8) and 0xFF) * 1.09f + 7f
+                val b = (col and 0xFF) * 1.06f + 5f
+                px[i] = Color.argb(
+                    255,
+                    r.toInt().coerceIn(28, 246),
+                    g.toInt().coerceIn(26, 242),
+                    b.toInt().coerceIn(22, 234)
+                )
+            }
+            bmp.setPixels(px, 0, 512, 0, 0, 512, 512)
+            return bmp
+        }
+        val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(122, 117, 108))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        for (row in 0 until 12) {
+            val y = row * (512f / 12f)
+            val h = 512f / 12f
+            val off = if (row % 2 == 1) 42.6f else 0f
+            for (col in 0 until 6) {
+                val x = (col * (512f / 6f) + off) % 512f
+                val v = ((row * 37 + col * 59) % 30) - 15
+                p.color = Color.rgb(
+                    (196 + v).coerceIn(145, 228),
+                    (189 + v).coerceIn(138, 222),
+                    (174 + v).coerceIn(124, 208)
+                )
+                c.drawRoundRect(RectF(x + 2.5f, y + 2.5f, x + 82.5f, y + h - 2.5f), 3f, 3f, p)
+            }
+        }
+        return bmp
+    }
+
+    // Photorealistic 512x512 weathered dark granite & basalt cyclopean fortress foundation plinth
+    private fun drawFortressPlinthTile512(resources: Resources?): Bitmap {
+        decodeSeamlessDrawable512(resources, R.drawable.img_fortress_plinth_albedo_1798371754917)?.let { bmp ->
+            val px = IntArray(512 * 512)
+            bmp.getPixels(px, 0, 512, 0, 0, 512, 512)
+            for (i in px.indices) {
+                val col = px[i]
+                // Lift dark granite midtones so rough stone cleavage & subtle moss read clearly in 3D
+                val r = ((col shr 16) and 0xFF) * 1.18f + 16f
+                val g = ((col shr 8) and 0xFF) * 1.18f + 16f
+                val b = (col and 0xFF) * 1.16f + 14f
+                px[i] = Color.argb(
+                    255,
+                    r.toInt().coerceIn(22, 228),
+                    g.toInt().coerceIn(22, 226),
+                    b.toInt().coerceIn(20, 220)
+                )
+            }
+            bmp.setPixels(px, 0, 512, 0, 0, 512, 512)
+            return bmp
+        }
+        val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(66, 65, 60))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        for (row in 0 until 8) {
+            val y = row * 64f
+            val off = if (row % 2 == 1) 48f else 0f
+            for (col in 0 until 5) {
+                val x = (col * 102.4f + off) % 512f
+                val v = ((row * 43 + col * 71) % 28) - 14
+                p.color = Color.rgb(
+                    (116 + v).coerceIn(76, 152),
+                    (114 + v).coerceIn(76, 150),
+                    (106 + v).coerceIn(70, 142)
+                )
+                c.drawRoundRect(RectF(x + 3.5f, y + 3.5f, x + 98f, y + 60f), 5f, 5f, p)
+            }
+        }
         return bmp
     }
 

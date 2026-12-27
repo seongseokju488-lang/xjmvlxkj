@@ -10,6 +10,13 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+/** Visual & functional carriage variants sharing the same spoked wheels, suspension & draft horse rig. */
+enum class CarriageType {
+    STAGECOACH,
+    COVERED_WAGON,
+    CARGO_WAGON
+}
+
 /**
  * Reusable unit VBO meshes for moving Anno 1800 horse-drawn carriages.
  * Reuses existing locked village PBR materials (TIMBER_DARK, TIMBER_BARN, CANVAS_COLOR)
@@ -23,6 +30,9 @@ data class CarriageUnitMeshes(
     val wagonWoodMesh: FloatArray,
     val wagonCanvasMesh: FloatArray,
     val wagonTrimMesh: FloatArray,
+    val cargoWoodMesh: FloatArray,
+    val cargoLoadMesh: FloatArray,
+    val cargoTrimMesh: FloatArray,
     val horseCoatMesh: FloatArray,
     val horseTackMesh: FloatArray
 )
@@ -55,6 +65,9 @@ object CarriageMeshBuilder {
         wagonWoodMesh = buildCoveredWagonWoodMesh(),
         wagonCanvasMesh = buildCoveredWagonCanvasMesh(),
         wagonTrimMesh = buildCoveredWagonTrimMesh(),
+        cargoWoodMesh = buildCargoWagonWoodMesh(),
+        cargoLoadMesh = buildCargoWagonLoadMesh(),
+        cargoTrimMesh = buildCargoWagonTrimMesh(),
         horseCoatMesh = buildDraftHorseCoatMesh(),
         horseTackMesh = buildDraftHorseTackMesh()
     )
@@ -1020,6 +1033,142 @@ object CarriageMeshBuilder {
 
         // Woven terracotta wool seat blanket + sculpted wagoner face/neckerchief/gloves/reins & whip!
         addBox(list, 0f, 0.89f, 0.76f, 0.68f, 0.048f, 0.28f, r = 0.68f, g = 0.34f, b = 0.26f)
+        addCoachmanFaceAndReins(list, seatY = 0.88f, seatZ = 0.76f, isStagecoach = false)
+        return list.toTrimmedArray()
+    }
+
+    // 8. Heavy Open-Bed Freight Cargo Wagon ("화물 마차"): Staked Oak Flatbed, Iron-Hooped Wine Casks, Cross-Braced Crates, Bundled Timber & Wagoner
+    private fun buildCargoWagonWoodMesh(): FloatArray {
+        val list = FloatList(18432)
+        // Heavy reinforced freight axles, bolster, reach beam & forged iron C-scroll rear helper springs
+        addBox(list, 0f, FRONT_WHEEL_R, FRONT_WHEEL_Z, WHEEL_TRACK_X * 2f + 0.06f, 0.076f, 0.086f, 0.70f, 0.62f, 0.52f)
+        addBox(list, 0f, REAR_WHEEL_R, REAR_WHEEL_Z, WHEEL_TRACK_X * 2f + 0.06f, 0.088f, 0.096f, 0.70f, 0.62f, 0.52f)
+        addBox(list, 0f, 0.37f, FRONT_WHEEL_Z, 0.84f, 0.085f, 0.15f, 0.74f, 0.66f, 0.56f)
+        addBox(list, 0f, 0.40f, -0.02f, 0.16f, 0.085f, 1.32f, 0.72f, 0.64f, 0.54f)
+        addBox(list, 0f, 0.42f, CARRIAGE_HITCH_Z, 0.58f, 0.068f, 0.078f, 0.68f, 0.60f, 0.52f)
+        addStrut(list, -0.25f, 0.42f, CARRIAGE_HITCH_Z, -0.35f, 0.37f, FRONT_WHEEL_Z, 0.026f, 0.026f, 0.68f, 0.60f, 0.52f)
+        addStrut(list, 0.25f, 0.42f, CARRIAGE_HITCH_Z, 0.35f, 0.37f, FRONT_WHEEL_Z, 0.026f, 0.026f, 0.68f, 0.60f, 0.52f)
+        for (side in floatArrayOf(-1f, 1f)) {
+            addCScrollSpring(list, side * 0.42f, REAR_WHEEL_R + 0.03f, REAR_WHEEL_Z, dirZ = -1f, height = 0.24f, reach = 0.24f)
+            // Heavy oak underside cross-bearers supporting the freight deck
+            addBox(list, side * 0.36f, 0.46f, -0.04f, 0.075f, 0.075f, 1.78f, 0.76f, 0.66f, 0.54f)
+        }
+
+        // Broad heavy-plank oak freight flatbed + open-stake slatted cargo side-rails!
+        addBox(list, 0f, 0.53f, -0.04f, 0.96f, 0.12f, 1.88f, 0.90f, 0.80f, 0.68f)
+        for (side in floatArrayOf(-1f, 1f)) {
+            // Lower solid oak kick-board + two open-spaced cargo containment side slats
+            addBox(list, side * 0.465f, 0.64f, -0.10f, 0.052f, 0.12f, 1.66f, 0.88f, 0.78f, 0.66f)
+            addBox(list, side * 0.480f, 0.79f, -0.10f, 0.046f, 0.085f, 1.66f, 0.93f, 0.84f, 0.72f)
+            addBox(list, side * 0.495f, 0.93f, -0.10f, 0.046f, 0.085f, 1.66f, 0.95f, 0.86f, 0.74f)
+            // 5 tall iron-strapped cargo stake posts rising above the side rails with rope tie-cleats!
+            for (pz in floatArrayOf(-0.90f, -0.50f, -0.10f, 0.30f, 0.66f)) {
+                addStrut(list, side * 0.46f, 0.53f, pz, side * 0.51f, 1.05f, pz, 0.028f, 0.028f, 0.70f, 0.58f, 0.46f)
+                addBox(list, side * 0.51f, 0.61f, pz, 0.024f, 0.060f, 0.048f, 0.34f, 0.36f, 0.40f)
+                addBox(list, side * 0.515f, 0.98f, pz, 0.030f, 0.045f, 0.048f, 0.34f, 0.36f, 0.40f)
+            }
+        }
+        // Slatted rear freight tailgate + twin forged-iron drop chains + elevated front wagoner seat & headboard
+        addBox(list, 0f, 0.66f, -0.94f, 0.94f, 0.12f, 0.052f, 0.84f, 0.74f, 0.62f)
+        addBox(list, 0f, 0.82f, -0.95f, 0.96f, 0.11f, 0.052f, 0.88f, 0.78f, 0.66f)
+        addBox(list, 0f, 0.78f, 0.56f, 0.94f, 0.42f, 0.058f, 0.82f, 0.72f, 0.60f) // Cargo bulkhead behind wagoner
+        for (side in floatArrayOf(-1f, 1f)) {
+            addStrut(list, side * 0.49f, 0.96f, -0.82f, side * 0.47f, 0.84f, -0.95f, 0.013f, 0.013f, 0.34f, 0.36f, 0.40f)
+        }
+        addBox(list, 0f, 0.84f, 0.76f, 0.94f, 0.075f, 0.30f, 0.90f, 0.80f, 0.68f)
+        addBox(list, 0f, 0.65f, 0.96f, 0.86f, 0.055f, 0.20f, 0.82f, 0.72f, 0.62f)
+
+        // Helper: Bulging stave-profiled oak cargo barrel with twin dark forged-iron hoops!
+        fun addCargoBarrel(bx: Float, by: Float, bz: Float, rad: Float, h: Float) {
+            val yArr = floatArrayOf(by, by + h * 0.22f, by + h * 0.50f, by + h * 0.78f, by + h)
+            val cxA = FloatArray(5) { bx }; val czA = FloatArray(5) { bz }
+            val rArr = floatArrayOf(rad * 0.84f, rad * 0.96f, rad * 1.03f, rad * 0.96f, rad * 0.84f)
+            val cR = floatArrayOf(0.68f, 0.78f, 0.84f, 0.78f, 0.70f)
+            val cG = floatArrayOf(0.54f, 0.62f, 0.68f, 0.62f, 0.56f)
+            val cB = floatArrayOf(0.40f, 0.46f, 0.50f, 0.46f, 0.42f)
+            addLoftedVertical(list, yArr, cxA, czA, rArr, rArr, cR, cG, cB, segs = 12, capBot = false, capTop = true)
+            addCylinderY(list, bx, by + h * 0.16f, bz, rad * 0.97f, rad * 0.99f, 0.030f, 0.32f, 0.34f, 0.38f, segs = 12, capTop = false)
+            addCylinderY(list, bx, by + h * 0.76f, bz, rad * 0.99f, rad * 0.97f, 0.030f, 0.32f, 0.34f, 0.38f, segs = 12, capTop = false)
+        }
+
+        // Helper: Cross-braced wooden shipping crate with corner framing battens & iron edge bands!
+        fun addFramedCrate(cx: Float, cy: Float, cz: Float, w: Float, h: Float, d: Float, r: Float, g: Float, b: Float) {
+            addBox(list, cx, cy, cz, w * 0.92f, h * 0.92f, d * 0.92f, r, g, b)
+            // Outer top & bottom hardwood frame rails
+            addBox(list, cx, cy - h * 0.44f, cz, w, h * 0.12f, d, r * 0.82f, g * 0.82f, b * 0.82f)
+            addBox(list, cx, cy + h * 0.44f, cz, w, h * 0.12f, d, r * 0.86f, g * 0.86f, b * 0.86f)
+            // Diagonal cross-brace slat on visible outer sides
+            addStrut(list, cx - w * 0.46f, cy - h * 0.42f, cz - d * 0.46f, cx - w * 0.46f, cy + h * 0.42f, cz + d * 0.46f, 0.022f, 0.022f, r * 0.84f, g * 0.84f, b * 0.84f)
+            addStrut(list, cx + w * 0.46f, cy - h * 0.42f, cz + d * 0.46f, cx + w * 0.46f, cy + h * 0.42f, cz - d * 0.46f, 0.022f, 0.022f, r * 0.84f, g * 0.84f, b * 0.84f)
+        }
+
+        // 1) Rear Heavy Freight Tier: Large upright oak wine cask + cradled horizontal ale barrel on timber chocks!
+        addCargoBarrel(-0.22f, 0.59f, -0.66f, rad = 0.195f, h = 0.48f)
+        // Cradled horizontal wine barrel at rear right
+        addCylinderX(list, 0.21f, 0.78f, -0.66f, radius = 0.165f, width = 0.38f, r = 0.78f, g = 0.62f, b = 0.46f, segs = 12)
+        addCylinderX(list, 0.09f, 0.78f, -0.66f, radius = 0.172f, width = 0.028f, r = 0.32f, g = 0.34f, b = 0.38f, segs = 12)
+        addCylinderX(list, 0.33f, 0.78f, -0.66f, radius = 0.172f, width = 0.028f, r = 0.32f, g = 0.34f, b = 0.38f, segs = 12)
+
+        // 2) Mid-Bed Stacked Cross-Braced Timber Shipping Crates (piled cleanly 2 tiers high!)
+        addFramedCrate(-0.18f, 0.80f, -0.14f, 0.44f, 0.42f, 0.46f, 0.96f, 0.84f, 0.66f)
+        addFramedCrate(0.22f, 0.78f, -0.08f, 0.38f, 0.38f, 0.42f, 0.88f, 0.74f, 0.58f)
+        addFramedCrate(-0.08f, 1.18f, -0.16f, 0.38f, 0.34f, 0.38f, 0.94f, 0.82f, 0.64f)
+
+        // 3) Forward Crate & Bundled Hewn Oak Timber Logs resting neatly behind the bulkhead!
+        addFramedCrate(-0.19f, 0.78f, 0.32f, 0.40f, 0.38f, 0.36f, 0.90f, 0.78f, 0.62f)
+        // 3 stacked round oak logs strapped along right forward side
+        for (logOff in arrayOf(0.14f to 0.68f, 0.30f to 0.68f, 0.22f to 0.81f)) {
+            addStrut(list, logOff.first, logOff.second, 0.12f, logOff.first, logOff.second, 0.52f, 0.068f, 0.068f, 0.74f, 0.58f, 0.42f)
+        }
+
+        // Forged iron lantern hook on front right stake
+        addStrut(list, 0.50f, 0.95f, 0.66f, 0.55f, 1.26f, 0.68f, 0.014f, 0.014f, 0.34f, 0.36f, 0.40f)
+        // Exact same anatomically sculpted seated European wagoner!
+        addCoachmanDarkGarment(list, seatY = 0.88f, seatZ = 0.76f, topHat = false)
+        return list.toTrimmedArray()
+    }
+
+    // 9. Cargo Wagon Tinted Freight Load: Plump Cinched Burlap Grain/Spice Sacks, Cloth Bales & Corner Tarp (tinted per wagon!)
+    private fun buildCargoWagonLoadMesh(): FloatArray {
+        val list = FloatList(6144)
+        // Plump grain/flour/wool sacks nestled atop the crates and barrels (naturally slumped silhouettes!)
+        addEllipsoid(list, 0.22f, 1.07f, -0.10f, 0.19f, 0.13f, 0.22f, 0.96f, 0.92f, 0.84f, segs = 12, rings = 7, rollRad = 0.18f)
+        addEllipsoid(list, 0.18f, 1.21f, -0.22f, 0.16f, 0.11f, 0.18f, 0.92f, 0.88f, 0.80f, segs = 12, rings = 7, rollRad = -0.24f)
+        addEllipsoid(list, -0.14f, 1.41f, -0.18f, 0.18f, 0.11f, 0.16f, 0.98f, 0.94f, 0.86f, segs = 12, rings = 7, rollRad = 0.10f)
+        // Bound dyed trade cloth bale resting atop the forward crate
+        addBox(list, -0.18f, 1.08f, 0.30f, 0.36f, 0.22f, 0.32f, 0.94f, 0.90f, 0.84f, botAO = 0.82f, topAO = 1.04f)
+        // Rolled canvas weather tarpaulin strapped cleanly along the left cargo rail
+        addStrut(list, -0.45f, 1.04f, -0.55f, -0.45f, 1.04f, 0.35f, 0.068f, 0.068f, 0.92f, 0.88f, 0.80f)
+        // Tied burlap sack tucked behind the horizontal barrel
+        addEllipsoid(list, 0.18f, 1.02f, -0.64f, 0.16f, 0.11f, 0.17f, 0.90f, 0.86f, 0.78f, segs = 10, rings = 6, rollRad = -0.15f)
+        return list.toTrimmedArray()
+    }
+
+    // 10. Cargo Wagon Trim: Criss-Cross Hemp Cargo Lash Ropes, Hanging Brass Lantern, Brass Crate Plates & Wagoner Face/Reins
+    private fun buildCargoWagonTrimMesh(): FloatArray {
+        val list = FloatList(8192)
+        // Swinging ornate hexagonal brass lantern hanging from front right iron hook
+        addOrnateBrassLantern(list, 0.55f, 1.15f, 0.68f, scale = 0.96f)
+
+        // Criss-crossing taut hemp cargo lash-ropes securing the stacked crates, barrels & sacks to the side cleats!
+        val ropeR = 0.86f; val ropeG = 0.74f; val ropeB = 0.52f
+        val zCl = floatArrayOf(-0.88f, -0.50f, -0.10f, 0.30f)
+        for (i in 0 until zCl.size - 1) {
+            val za = zCl[i]; val zb = zCl[i + 1]
+            val zMid = (za + zb) * 0.5f
+            val peakY = if (i == 1) 1.52f else 1.24f
+            // Over-the-top diagonal lashings from left cleat -> cargo crest -> right cleat
+            addStrut(list, -0.50f, 0.96f, za, 0.0f, peakY, zMid, 0.011f, 0.011f, ropeR, ropeG, ropeB)
+            addStrut(list, 0.0f, peakY, zMid, 0.50f, 0.96f, zb, 0.011f, 0.011f, ropeR, ropeG, ropeB)
+            addStrut(list, 0.50f, 0.96f, za, 0.0f, peakY, zMid, 0.011f, 0.011f, ropeR, ropeG, ropeB)
+            addStrut(list, 0.0f, peakY, zMid, -0.50f, 0.96f, zb, 0.011f, 0.011f, ropeR, ropeG, ropeB)
+        }
+        // Brass bale straps & barrel tap spigot accents
+        addBox(list, -0.18f, 1.08f, 0.30f, 0.37f, 0.23f, 0.032f, 1.12f, 0.92f, 0.44f)
+        addBox(list, 0.21f, 0.78f, -0.84f, 0.042f, 0.042f, 0.065f, 1.18f, 0.96f, 0.46f)
+
+        // Woven cargo-master seat blanket + exact same sculpted wagoner face/neckerchief/gloves/reins & whip!
+        addBox(list, 0f, 0.89f, 0.76f, 0.70f, 0.048f, 0.28f, r = 0.58f, g = 0.38f, b = 0.22f)
         addCoachmanFaceAndReins(list, seatY = 0.88f, seatZ = 0.76f, isStagecoach = false)
         return list.toTrimmedArray()
     }

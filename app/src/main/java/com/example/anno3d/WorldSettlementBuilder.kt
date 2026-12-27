@@ -33,7 +33,9 @@ enum class CustomWorldMat {
     MARKET_AWNING,
     SMELTER_BRICK,
     SMELTER_IRON,
-    SMELTER_MOLTEN
+    SMELTER_MOLTEN,
+    FORTRESS_ASHLAR,
+    FORTRESS_PLINTH
 }
 
 class WorldMatChunk(
@@ -1836,6 +1838,106 @@ object WorldSettlementBuilder {
             b.flushDirtRoadChunk()
         }
 
+        // Routes an external highway strictly dead-center & perpendicular through a Citadel Gatehouse opening!
+        fun addHighwayThroughGate(
+            gateNameKo: String,
+            x0: Float, z0: Float,
+            dx0: Float, dz0: Float,
+            x3: Float, z3: Float,
+            dx3: Float, dz3: Float,
+            w0: Float, wGate: Float, w3: Float,
+            maxStep: Float = 14f,
+            fadeEnd: Boolean = false,
+            midInX: Float? = null,
+            midInZ: Float? = null
+        ) {
+            val gate = WorldGeography.citadelWallPlan.gateByName(gateNameKo)
+            if (gate == null) {
+                addHighway(x0, z0, dx0, dz0, x3, z3, dx3, dz3, w0, w3, maxStep)
+                return
+            }
+            val ox = gate.outX
+            val oz = gate.outZ
+            val gateHalfClear = 12.5f
+            val inX = gate.x - ox * gateHalfClear
+            val inZ = gate.z - oz * gateHalfClear
+            val outX = gate.x + ox * gateHalfClear
+            val outZ = gate.z + oz * gateHalfClear
+
+            // 1. Inside suburb plaza -> Inner gate threshold (arrives aligned straight into archway)
+            if (midInX != null && midInZ != null) {
+                val txM = inX - x0
+                val tzM = inZ - z0
+                val tLenM = max(1e-4f, hypot(txM, tzM))
+                val mxDir = txM / tLenM
+                val mzDir = tzM / tLenM
+                val dA = hypot(midInX - x0, midInZ - z0)
+                val hA = minOf(dA * 0.36f, 44f)
+                b.addCurvedDirtRoad(
+                    x0, z0,
+                    x0 + dx0 * hA, z0 + dz0 * hA,
+                    midInX - mxDir * hA, midInZ - mzDir * hA,
+                    midInX, midInZ,
+                    widthStart = w0, widthEnd = (w0 + wGate) * 0.5f,
+                    fadeStart = false, fadeEnd = false,
+                    allowLockedCoreBridge = false,
+                    maxStepLen = 5.0f
+                )
+                val dB = hypot(inX - midInX, inZ - midInZ)
+                val hB = minOf(dB * 0.36f, 48f)
+                b.addCurvedDirtRoad(
+                    midInX, midInZ,
+                    midInX + mxDir * hB, midInZ + mzDir * hB,
+                    inX - ox * hB, inZ - oz * hB,
+                    inX, inZ,
+                    widthStart = (w0 + wGate) * 0.5f, widthEnd = wGate,
+                    fadeStart = false, fadeEnd = false,
+                    allowLockedCoreBridge = false,
+                    maxStepLen = 5.0f
+                )
+            } else {
+                val dIn = hypot(inX - x0, inZ - z0)
+                val hIn = minOf(dIn * 0.36f, 64f)
+                b.addCurvedDirtRoad(
+                    x0, z0,
+                    x0 + dx0 * hIn, z0 + dz0 * hIn,
+                    inX - ox * hIn, inZ - oz * hIn,
+                    inX, inZ,
+                    widthStart = w0, widthEnd = wGate,
+                    fadeStart = false, fadeEnd = false,
+                    allowLockedCoreBridge = false,
+                    maxStepLen = minOf(maxStep, 5.0f)
+                )
+            }
+
+            // 2. Straight centered passage right through the gatehouse archway & open double doors!
+            b.addCurvedDirtRoad(
+                inX, inZ,
+                gate.x - ox * (gateHalfClear * 0.33f), gate.z - oz * (gateHalfClear * 0.33f),
+                gate.x + ox * (gateHalfClear * 0.33f), gate.z + oz * (gateHalfClear * 0.33f),
+                outX, outZ,
+                widthStart = wGate, widthEnd = wGate,
+                fadeStart = false, fadeEnd = false,
+                allowLockedCoreBridge = false,
+                maxStepLen = 3.2f
+            )
+
+            // 3. Outer gate threshold -> External regional highway destination
+            val dOut = hypot(x3 - outX, z3 - outZ)
+            val hOut = dOut * 0.34f
+            b.addCurvedDirtRoad(
+                outX, outZ,
+                outX + ox * hOut, outZ + oz * hOut,
+                x3 + dx3 * hOut, z3 + dz3 * hOut,
+                x3, z3,
+                widthStart = wGate, widthEnd = w3,
+                fadeStart = false, fadeEnd = fadeEnd,
+                allowLockedCoreBridge = false,
+                maxStepLen = maxStep
+            )
+            b.flushDirtRoadChunk()
+        }
+
         // =========================================================================
         // 1. IMMEDIATE 1:1 SCALE ANNO 1800 SUBURBS HUGGING THE LOCKED VILLAGE SQUARE
         // Continuous unbroken cubic-Bezier highways directly bridge each of the 4 village
@@ -2174,6 +2276,24 @@ object WorldSettlementBuilder {
             widthStart = 2.9f, widthEnd = 2.8f,
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 4.0f
         )
+        // Royal Coachworks West Delivery Avenue: Carriage Workshop West Guild Gate -> East Trade Highway
+        b.addCurvedDirtRoad(
+            WorldGeography.CARRIAGE_WORKSHOP_X - 21.2f * ls, WorldGeography.CARRIAGE_WORKSHOP_Z,
+            234.0f, 26.0f,
+            225.0f, 25.0f,
+            214.5f, 24.0f,
+            widthStart = 2.8f, widthEnd = 2.7f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // Royal Coachworks South Logistics Link: Carriage Workshop South Gate -> Large Warehouse North Spur
+        b.addCurvedDirtRoad(
+            WorldGeography.CARRIAGE_WORKSHOP_X, WorldGeography.CARRIAGE_WORKSHOP_Z + 16.8f * ls,
+            258.0f, 52.0f,
+            242.0f, 52.0f,
+            222.0f, 46.0f,
+            widthStart = 2.5f, widthEnd = 2.6f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
         // Fruit Orchard Harvest Lane: Orchard East Gate -> South Avenue
         b.addCurvedDirtRoad(
             WorldGeography.ORCHARD_X + 22.0f * ls, WorldGeography.ORCHARD_Z,
@@ -2244,10 +2364,39 @@ object WorldSettlementBuilder {
         // Central alpine mountain (z = -375..-1560, x = -1350..1550) is kept 100% pure terrain
         // with zero towns or roads crossing its slopes.
         // =========================================================================
-        addHighway(-156.5f, 16f, -1f, 0f, -1097f, -280f, 1f, 0f, 2.8f, 9.4f, maxStep = 14f)
-        addHighway(164.2f, 8f, 1f, 0f, 756f, 340f, -1f, 0f, 2.9f, 9.8f, maxStep = 14f)
-        addHighway(32f, 142.5f, 0f, 1f, -618f, 560f, 1f, 0f, 2.8f, 9.2f, maxStep = 14f)
-        addHighway(36.5f, 138f, 1f, 0f, 780f, 362f, 0f, 1f, 2.8f, 9.8f, maxStep = 14f)
+        // Every road leaving the Citadel Fortress passes strictly dead-center & perpendicular through its Gatehouse!
+        addHighwayThroughGate(
+            "왕관 서부 성문",
+            -156.5f, 16f, -1f, 0f,
+            -1097f, -280f, 1f, 0f,
+            w0 = 2.8f, wGate = 3.3f, w3 = 9.4f, maxStep = 14f
+        )
+        addHighwayThroughGate(
+            "왕관 동부 성문",
+            164.2f, 8f, 1f, 0f,
+            756f, 340f, -1f, 0f,
+            w0 = 2.9f, wGate = 3.4f, w3 = 9.8f, maxStep = 14f,
+            midInX = 274f, midInZ = 66f
+        )
+        addHighwayThroughGate(
+            "왕관 남부 성문",
+            32f, 142.5f, 0f, 1f,
+            -618f, 560f, 1f, 0f,
+            w0 = 2.8f, wGate = 3.3f, w3 = 9.2f, maxStep = 14f
+        )
+        addHighwayThroughGate(
+            "왕관 남동 성문",
+            36.5f, 138f, 1f, 0f,
+            780f, 362f, 0f, 1f,
+            w0 = 2.8f, wGate = 3.3f, w3 = 9.8f, maxStep = 14f
+        )
+        // North Royal Gatehouse Road: North Suburb -> dead-center through North Gate -> northern meadow (clear of alpine mountain z=-375)
+        addHighwayThroughGate(
+            "왕관 북부 성문",
+            16f, -146.5f, 0f, -1f,
+            16f, -314f, 0f, 1f,
+            w0 = 2.7f, wGate = 3.2f, w3 = 3.4f, maxStep = 6.0f, fadeEnd = true
+        )
         addHighway(-1120f, -260f, 0f, 1f, -662f, 560f, -1f, 0f, 9.4f, 9.2f, maxStep = 18f)
 
         addAnnoSettlement(780f, 340f, scale = 3.8f, houseCount = 12, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, skipWestSpoke = true, skipNorthSpoke = true, skipSouthSpoke = true)
@@ -2335,6 +2484,85 @@ object WorldSettlementBuilder {
                 bPt[0] - nx * 36f, bPt[1] - nz * 36f, -nx, -nz,
                 w0, w1, maxStep = 28f
             )
+        }
+
+        if (WorldGeography.isSupercontinentMode) {
+            // =========================================================================
+            // SUPERCONTINENT PROVINCIAL TOWNS & GRAND IMPERIAL HIGHWAYS (Unified Anno Style)
+            // Distributed seamlessly across the 10x expanded supercontinent
+            // =========================================================================
+            val sc = SupercontinentSpec.FEATURE_SCALE
+            val n1 = findSafeDrySpot(-900f * sc, -6600f * sc)
+            val n2 = findSafeDrySpot(1400f * sc, -9400f * sc)
+            val n3 = findSafeDrySpot(-2200f * sc, -11800f * sc)
+            val s1 = findSafeDrySpot(-1100f * sc, 6600f * sc)
+            val s2 = findSafeDrySpot(1600f * sc, 9500f * sc)
+            val s3 = findSafeDrySpot(-1800f * sc, 11800f * sc)
+            val w1 = findSafeDrySpot(-7600f * sc, -1200f * sc)
+            val w2 = findSafeDrySpot(-11800f * sc, 1400f * sc)
+            val w3 = findSafeDrySpot(-16000f * sc, -600f * sc)
+            val e1 = findSafeDrySpot(7600f * sc, 1100f * sc)
+            val e2 = findSafeDrySpot(11900f * sc, -1300f * sc)
+            val e3 = findSafeDrySpot(16000f * sc, 700f * sc)
+            val nw1 = findSafeDrySpot(-8200f * sc, -6800f * sc)
+            val nw2 = findSafeDrySpot(-13000f * sc, -9200f * sc)
+            val ne1 = findSafeDrySpot(8400f * sc, -6800f * sc)
+            val ne2 = findSafeDrySpot(13000f * sc, -9100f * sc)
+            val sw1 = findSafeDrySpot(-8400f * sc, 6900f * sc)
+            val sw2 = findSafeDrySpot(-13000f * sc, 9200f * sc)
+            val se1 = findSafeDrySpot(8400f * sc, 6900f * sc)
+            val se2 = findSafeDrySpot(13000f * sc, 9200f * sc)
+
+            connectResolvedTowns(n1, n2, 14.0f, 13.5f)
+            connectResolvedTowns(n2, n3, 13.5f, 12.8f)
+            connectResolvedTowns(s1, s2, 14.0f, 13.5f)
+            connectResolvedTowns(s2, s3, 13.5f, 12.8f)
+            connectResolvedTowns(w1, w2, 14.2f, 13.6f)
+            connectResolvedTowns(w2, w3, 13.6f, 12.8f)
+            connectResolvedTowns(e1, e2, 14.2f, 13.6f)
+            connectResolvedTowns(e2, e3, 13.6f, 12.8f)
+            connectResolvedTowns(nw1, nw2, 13.4f, 12.6f)
+            connectResolvedTowns(ne1, ne2, 13.4f, 12.6f)
+            connectResolvedTowns(sw1, sw2, 13.4f, 12.6f)
+            connectResolvedTowns(se1, se2, 13.4f, 12.6f)
+            connectResolvedTowns(nw1, n1, 13.0f, 13.0f)
+            connectResolvedTowns(ne1, n1, 13.0f, 13.0f)
+            connectResolvedTowns(sw1, s1, 13.0f, 13.0f)
+            connectResolvedTowns(se1, s1, 13.0f, 13.0f)
+
+            val inlandTowns = listOf(n1, n2, s1, s2, w1, w2, e1, e2, nw1, ne1, sw1, se1)
+            val coastalTowns = listOf(n3, s3, w3, e3, nw2, ne2, sw2, se2)
+            for ((idx, pt) in inlandTowns.withIndex()) {
+                pt?.let {
+                    addAnnoSettlement(
+                        it[0], it[1],
+                        scale = if (idx % 2 == 0) 5.2f else 4.7f,
+                        houseCount = if (idx % 2 == 0) 13 else 10,
+                        style = RegionStyle.EUROPEAN,
+                        hasMarketHall = true,
+                        hasWarehouse = true,
+                        hasPasture = idx % 2 == 0,
+                        hasWheat = true,
+                        hasTower = idx % 3 == 0
+                    )
+                }
+            }
+            for ((idx, pt) in coastalTowns.withIndex()) {
+                pt?.let {
+                    addAnnoSettlement(
+                        it[0], it[1],
+                        scale = 4.8f,
+                        houseCount = 11,
+                        style = RegionStyle.COASTAL,
+                        hasMarketHall = true,
+                        hasWarehouse = true,
+                        hasPasture = idx % 2 == 1,
+                        hasWheat = idx % 2 == 0,
+                        hasTower = true
+                    )
+                }
+            }
+            return b.build()
         }
 
         // =========================================================================
