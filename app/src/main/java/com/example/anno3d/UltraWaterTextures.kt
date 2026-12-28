@@ -63,7 +63,7 @@ object UltraWaterTextures {
         }
         val rowsPerStrip = (totalRows + strips - 1) / strips
         val latch = CountDownLatch(strips - 1)
-        var workerErr: Throwable? = null
+        val workerErr = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
         for (i in 1 until strips) {
             val y0 = i * rowsPerStrip
             val y1 = min(totalRows, y0 + rowsPerStrip)
@@ -71,7 +71,7 @@ object UltraWaterTextures {
                 try {
                     if (y0 < y1) block(y0, y1)
                 } catch (t: Throwable) {
-                    workerErr = t
+                    workerErr.compareAndSet(null, t)
                 } finally {
                     latch.countDown()
                 }
@@ -79,7 +79,7 @@ object UltraWaterTextures {
         }
         block(0, min(totalRows, rowsPerStrip))
         latch.await()
-        workerErr?.let { throw it }
+        workerErr.get()?.let { throw it }
     }
 
     private fun hash2(ix: Int, iy: Int, seed: Int): Float {

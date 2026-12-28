@@ -131,7 +131,12 @@ class WorldExpansionRenderer {
         val cy: Float,
         val cz: Float,
         val radius: Float,
-        val customMat: CustomWorldMat
+        val customMat: CustomWorldMat,
+        val matKey: Int,
+        val isDirtRoad: Boolean,
+        val isGrassCrop: Boolean,
+        val windAmt: Float,
+        val groundMode: Float
     )
 
     private data class FlatVboChunk(
@@ -331,6 +336,12 @@ class WorldExpansionRenderer {
         CustomWorldMat.SMELTER_MOLTEN -> 1014
         CustomWorldMat.FORTRESS_ASHLAR -> 1015
         CustomWorldMat.FORTRESS_PLINTH -> 1016
+        CustomWorldMat.RALLY_PARADE_MOSAIC -> 1017
+        CustomWorldMat.RALLY_VELVET_DAMASK -> 1018
+        CustomWorldMat.RALLY_BRONZE_RELIEF -> 1019
+        CustomWorldMat.VINEYARD_TUSCAN_STONE -> 1020
+        CustomWorldMat.VINEYARD_TERRACOTTA_TILE -> 1021
+        CustomWorldMat.VINEYARD_GRAPE_FOLIAGE -> 1022
     }
 
     /**
@@ -559,6 +570,30 @@ class WorldExpansionRenderer {
             val chunk = state.settlementQueue[idx]
             state.settlementQueue[idx] = null
             if (chunk != null && chunk.indices.isNotEmpty()) {
+                val isNone = chunk.customMat == CustomWorldMat.NONE
+                val isDirtRoad = chunk.customMat == CustomWorldMat.DIRT_ROAD
+                val isWheatBlades = isNone && chunk.mat == MatId.WHEAT_BLADES
+                val isCropPlants = isNone && chunk.mat == MatId.CROP_PLANTS
+                val isPastureGrass = isNone && chunk.mat == MatId.PASTURE_GRASS
+                val isTreeLeaves = isNone && chunk.mat == MatId.TREE_LEAVES
+                val isFoliage = isNone && chunk.mat == MatId.FOLIAGE
+                val isSheepWool = isNone && chunk.mat == MatId.SHEEP_WOOL
+                val windAmt = when {
+                    isWheatBlades -> -0.135f
+                    isCropPlants -> -0.052f
+                    isPastureGrass -> -0.048f
+                    isTreeLeaves -> 0.068f
+                    isFoliage -> 0.048f
+                    isNone && chunk.mat == MatId.WHEAT_GOLD -> 0.028f
+                    else -> 0f
+                }
+                val groundMode = when {
+                    isDirtRoad -> -1f
+                    isWheatBlades || isCropPlants || isPastureGrass -> -3f
+                    isTreeLeaves -> -7f
+                    isSheepWool -> -8f
+                    else -> 0f
+                }
                 settlementVbos.add(
                     MatIndexedVbo(
                         mat = chunk.mat,
@@ -569,7 +604,12 @@ class WorldExpansionRenderer {
                         cy = chunk.cy,
                         cz = chunk.cz,
                         radius = chunk.radius,
-                        customMat = chunk.customMat
+                        customMat = chunk.customMat,
+                        matKey = settlementSortKey(chunk.mat, chunk.customMat),
+                        isDirtRoad = isDirtRoad,
+                        isGrassCrop = isWheatBlades || isCropPlants || isPastureGrass,
+                        windAmt = windAmt,
+                        groundMode = groundMode
                     )
                 )
             }
@@ -629,7 +669,7 @@ class WorldExpansionRenderer {
         }
 
         if (state.needsSettlementSort && settlementVbos.size > 1) {
-            settlementVbos.sortBy { settlementSortKey(it.mat, it.customMat) }
+            settlementVbos.sortBy { it.matKey }
         }
         pendingUpload = null
         uploadScratch = null
@@ -744,7 +784,12 @@ class WorldExpansionRenderer {
             for (i in propsVbos.indices) {
                 val chunk = propsVbos[i]
                 if (isSphereVisible(chunk.cx, chunk.cy, chunk.cz, chunk.radius)) {
-                    drawIndexedChunk(chunk, stride)
+                    if (chunk.vboId != boundVbo) {
+                        bindTerrainVboAttribs(chunk.vboId, stride)
+                        boundVbo = chunk.vboId
+                    }
+                    GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, chunk.iboId)
+                    GLES20.glDrawElements(GLES20.GL_TRIANGLES, chunk.indexCount, GLES20.GL_UNSIGNED_SHORT, 0)
                 }
             }
         }
@@ -774,7 +819,7 @@ class WorldExpansionRenderer {
             for (i in shadowVboChunks.indices) {
                 val sc = shadowVboChunks[i]
                 val dx = sc.cx - camX; val dy = sc.cy - camY; val dz = sc.cz - camZ
-                val maxD = 6600f + sc.radius
+                val maxD = (if (sc.radius < 180f) 2400f else 6600f) + sc.radius
                 if (dx * dx + dy * dy + dz * dz > maxD * maxD) continue
                 if (!isSphereVisible(sc.cx, sc.cy, sc.cz, sc.radius)) continue
                 GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, sc.vboId)
@@ -859,72 +904,49 @@ class WorldExpansionRenderer {
     ) {
         if (settlementVbos.isEmpty()) return
         val stride = WorldSettlementBuilder.VERTEX_FLOATS * 4
-        GLES20.glEnableVertexAttribArray(aPos)
-        GLES20.glEnableVertexAttribArray(aNorm)
-        GLES20.glEnableVertexAttribArray(aUv)
-        GLES20.glEnableVertexAttribArray(aCol)
+        val pbr = pbrGl
 
         var lastKey = Int.MIN_VALUE
         var blendActive = false
         for (i in settlementVbos.indices) {
             val chunk = settlementVbos[i]
             // Skip tiny sub-pixel grass/wheat/crop blade batches when viewing from high orbit
-            if (chunk.customMat == CustomWorldMat.NONE &&
-                (chunk.mat == MatId.WHEAT_BLADES || chunk.mat == MatId.CROP_PLANTS || chunk.mat == MatId.PASTURE_GRASS) &&
-                chunk.radius < 240f
-            ) {
+            if (chunk.isGrassCrop && chunk.radius < 240f) {
                 val dx = chunk.cx - camX; val dy = chunk.cy - camY; val dz = chunk.cz - camZ
                 val maxD = 1250f + chunk.radius
                 if (dx * dx + dy * dy + dz * dz > maxD * maxD) continue
             }
             if (!isSphereVisible(chunk.cx, chunk.cy, chunk.cz, chunk.radius)) continue
-            val key = when (chunk.customMat) {
-                CustomWorldMat.NONE -> chunk.mat.ordinal
-                CustomWorldMat.PLOWED_SOIL -> -1
-                CustomWorldMat.DIRT_ROAD -> -2
-                CustomWorldMat.PALACE_LIMESTONE -> -3
-                CustomWorldMat.PALACE_FACADE -> -4
-                CustomWorldMat.PALACE_GOLD -> -5
-                CustomWorldMat.PALACE_MANSARD -> -6
-                CustomWorldMat.PIG_MUD_GROUND -> -7
-                CustomWorldMat.PIG_SKIN -> -8
-                CustomWorldMat.COW_HIDE -> -9
-                CustomWorldMat.STABLE_SAND -> -10
-                CustomWorldMat.MARKET_COBBLESTONE -> -11
-                CustomWorldMat.MARKET_BRICK -> -12
-                CustomWorldMat.MARKET_AWNING -> -13
-                CustomWorldMat.SMELTER_BRICK -> -14
-                CustomWorldMat.SMELTER_IRON -> -15
-                CustomWorldMat.SMELTER_MOLTEN -> -16
-                CustomWorldMat.FORTRESS_ASHLAR -> -17
-                CustomWorldMat.FORTRESS_PLINTH -> -18
-            }
+            val key = chunk.matKey
             if (key != lastKey) {
-                val isDirtRoad = chunk.customMat == CustomWorldMat.DIRT_ROAD
-                val isWheatBlades = chunk.customMat == CustomWorldMat.NONE && chunk.mat == MatId.WHEAT_BLADES
-                val isCropPlants = chunk.customMat == CustomWorldMat.NONE && chunk.mat == MatId.CROP_PLANTS
                 val mat = when (chunk.customMat) {
-                    CustomWorldMat.PLOWED_SOIL -> pbrGl?.plowedSoilMat
-                    CustomWorldMat.DIRT_ROAD -> materials[MatId.DIRT_ROAD]
-                    CustomWorldMat.PALACE_LIMESTONE -> pbrGl?.palaceLimestoneMat
-                    CustomWorldMat.PALACE_FACADE -> pbrGl?.palaceFacadeMat
-                    CustomWorldMat.PALACE_GOLD -> pbrGl?.palaceGoldMat
-                    CustomWorldMat.PALACE_MANSARD -> pbrGl?.palaceMansardMat
-                    CustomWorldMat.PIG_MUD_GROUND -> pbrGl?.pigMudGroundMat
-                    CustomWorldMat.PIG_SKIN -> pbrGl?.pigSkinMat
-                    CustomWorldMat.COW_HIDE -> pbrGl?.cowHideMat
-                    CustomWorldMat.STABLE_SAND -> pbrGl?.stableSandMat
-                    CustomWorldMat.MARKET_COBBLESTONE -> pbrGl?.marketCobbleMat
-                    CustomWorldMat.MARKET_BRICK -> pbrGl?.marketBrickMat
-                    CustomWorldMat.MARKET_AWNING -> pbrGl?.marketAwningMat
-                    CustomWorldMat.SMELTER_BRICK -> pbrGl?.smelterBrickMat
-                    CustomWorldMat.SMELTER_IRON -> pbrGl?.smelterIronMat
-                    CustomWorldMat.SMELTER_MOLTEN -> pbrGl?.smelterMoltenMat
-                    CustomWorldMat.FORTRESS_ASHLAR -> pbrGl?.fortressAshlarMat
-                    CustomWorldMat.FORTRESS_PLINTH -> pbrGl?.fortressPlinthMat
                     CustomWorldMat.NONE -> materials[chunk.mat]
+                    CustomWorldMat.PLOWED_SOIL -> pbr?.plowedSoilMat
+                    CustomWorldMat.DIRT_ROAD -> materials[MatId.DIRT_ROAD]
+                    CustomWorldMat.PALACE_LIMESTONE -> pbr?.palaceLimestoneMat
+                    CustomWorldMat.PALACE_FACADE -> pbr?.palaceFacadeMat
+                    CustomWorldMat.PALACE_GOLD -> pbr?.palaceGoldMat
+                    CustomWorldMat.PALACE_MANSARD -> pbr?.palaceMansardMat
+                    CustomWorldMat.PIG_MUD_GROUND -> pbr?.pigMudGroundMat
+                    CustomWorldMat.PIG_SKIN -> pbr?.pigSkinMat
+                    CustomWorldMat.COW_HIDE -> pbr?.cowHideMat
+                    CustomWorldMat.STABLE_SAND -> pbr?.stableSandMat
+                    CustomWorldMat.MARKET_COBBLESTONE -> pbr?.marketCobbleMat
+                    CustomWorldMat.MARKET_BRICK -> pbr?.marketBrickMat
+                    CustomWorldMat.MARKET_AWNING -> pbr?.marketAwningMat
+                    CustomWorldMat.SMELTER_BRICK -> pbr?.smelterBrickMat
+                    CustomWorldMat.SMELTER_IRON -> pbr?.smelterIronMat
+                    CustomWorldMat.SMELTER_MOLTEN -> pbr?.smelterMoltenMat
+                    CustomWorldMat.FORTRESS_ASHLAR -> pbr?.fortressAshlarMat
+                    CustomWorldMat.FORTRESS_PLINTH -> pbr?.fortressPlinthMat
+                    CustomWorldMat.RALLY_PARADE_MOSAIC -> pbr?.rallyParadeMosaicMat
+                    CustomWorldMat.RALLY_VELVET_DAMASK -> pbr?.rallyVelvetDamaskMat
+                    CustomWorldMat.RALLY_BRONZE_RELIEF -> pbr?.rallyBronzeReliefMat
+                    CustomWorldMat.VINEYARD_TUSCAN_STONE -> pbr?.vineyardTuscanStoneMat
+                    CustomWorldMat.VINEYARD_TERRACOTTA_TILE -> pbr?.vineyardTerracottaTileMat
+                    CustomWorldMat.VINEYARD_GRAPE_FOLIAGE -> pbr?.vineyardGrapeFoliageMat
                 } ?: continue
-                if (isDirtRoad && !blendActive) {
+                if (chunk.isDirtRoad && !blendActive) {
                     GLES20.glEnable(GLES20.GL_BLEND)
                     GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
                     GLES20.glDepthMask(false)
@@ -932,34 +954,14 @@ class WorldExpansionRenderer {
                     GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
                     GLES20.glPolygonOffset(-2.0f, -4.0f)
                     blendActive = true
-                } else if (!isDirtRoad && blendActive) {
+                } else if (!chunk.isDirtRoad && blendActive) {
                     GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
                     GLES20.glDepthFunc(GLES20.GL_LESS)
                     GLES20.glDepthMask(true)
                     GLES20.glDisable(GLES20.GL_BLEND)
                     blendActive = false
                 }
-                val isTreeLeaves = chunk.customMat == CustomWorldMat.NONE && chunk.mat == MatId.TREE_LEAVES
-                val isFoliage = chunk.customMat == CustomWorldMat.NONE && chunk.mat == MatId.FOLIAGE
-                val isPastureGrass = chunk.customMat == CustomWorldMat.NONE && chunk.mat == MatId.PASTURE_GRASS
-                val isSheepWool = chunk.customMat == CustomWorldMat.NONE && chunk.mat == MatId.SHEEP_WOOL
-                val windAmt = when {
-                    isWheatBlades -> -0.135f
-                    isCropPlants -> -0.052f
-                    isPastureGrass -> -0.048f
-                    isTreeLeaves -> 0.068f
-                    isFoliage -> 0.048f
-                    chunk.customMat == CustomWorldMat.NONE && chunk.mat == MatId.WHEAT_GOLD -> 0.028f
-                    else -> 0f
-                }
-                val groundMode = when {
-                    isDirtRoad -> -1f
-                    isWheatBlades || isCropPlants || isPastureGrass -> -3f
-                    isTreeLeaves -> -7f
-                    isSheepWool -> -8f
-                    else -> 0f
-                }
-                bindMaterialAndWind(mat, windAmt, groundMode)
+                bindMaterialAndWind(mat, chunk.windAmt, chunk.groundMode)
                 lastKey = key
             }
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, chunk.vboId)
@@ -1542,11 +1544,55 @@ class WorldExpansionRenderer {
                         stitchOuterMultiple = 4
                     )
                 })
+                val isRealEarth = WorldGeography.isRealEarthMode
                 val isSuper = WorldGeography.isSupercontinentMode
                 val tier3LF: java.util.concurrent.Future<IndexedTerrainChunk>
                 val tier3RF: java.util.concurrent.Future<IndexedTerrainChunk>
                 val outerTileFutures: List<java.util.concurrent.Future<IndexedTerrainChunk>>
-                if (isSuper) {
+                if (isRealEarth) {
+                    // Seamless 200u inner ring covering [-36000..36000] x [-24000..24000] around Tier 2 (±6600 x ±5400),
+                    // stitching outer rim x6 (1,200u) to the 4x2 global Earth tiles covering the full 1,008,000 x 504,000 globe!
+                    tier3LF = pool.submit(Callable {
+                        buildIndexedGridMesh(
+                            tierIndex = 3,
+                            minX = -RealEarthSpec.INNER_RING_HALF_W, maxX = 0f,
+                            minZ = -RealEarthSpec.INNER_RING_HALF_D, maxZ = RealEarthSpec.INNER_RING_HALF_D,
+                            cols = RealEarthSpec.INNER_RING_HALF_COLS, rows = RealEarthSpec.INNER_RING_ROWS,
+                            cutoutHalfW = 6600f, cutoutHalfD = 5400f,
+                            stitchOuterMultiple = 6
+                        )
+                    })
+                    tier3RF = pool.submit(Callable {
+                        buildIndexedGridMesh(
+                            tierIndex = 12,
+                            minX = 0f, maxX = RealEarthSpec.INNER_RING_HALF_W,
+                            minZ = -RealEarthSpec.INNER_RING_HALF_D, maxZ = RealEarthSpec.INNER_RING_HALF_D,
+                            cols = RealEarthSpec.INNER_RING_HALF_COLS, rows = RealEarthSpec.INNER_RING_ROWS,
+                            cutoutHalfW = 6600f, cutoutHalfD = 5400f,
+                            stitchOuterMultiple = 6
+                        )
+                    })
+                    outerTileFutures = (0 until 8).map { tileIdx ->
+                        val rowIdx = tileIdx / 4
+                        val colIdx = tileIdx % 4
+                        val tMinX = -RealEarthSpec.HALF_W + colIdx * RealEarthSpec.OUTER_TILE_W
+                        val tMaxX = tMinX + RealEarthSpec.OUTER_TILE_W
+                        val tMinZ = if (rowIdx == 0) -RealEarthSpec.HALF_D else 0f
+                        val tMaxZ = tMinZ + RealEarthSpec.OUTER_TILE_D
+                        val touchesInnerRing = colIdx == 1 || colIdx == 2
+                        pool.submit(Callable {
+                            buildIndexedGridMesh(
+                                tierIndex = 4 + tileIdx,
+                                minX = tMinX, maxX = tMaxX,
+                                minZ = tMinZ, maxZ = tMaxZ,
+                                cols = RealEarthSpec.OUTER_COLS, rows = RealEarthSpec.OUTER_ROWS,
+                                cutoutHalfW = if (touchesInnerRing) RealEarthSpec.INNER_RING_HALF_W else 0f,
+                                cutoutHalfD = if (touchesInnerRing) RealEarthSpec.INNER_RING_HALF_D else 0f,
+                                stitchOuterMultiple = 1
+                            )
+                        })
+                    }
+                } else if (isSuper) {
                     val superCoreCutouts = arrayOf(
                         floatArrayOf(
                             -WorldGeography.SUPER_OUTER_MAX_X, WorldGeography.SUPER_OUTER_MAX_X,
@@ -1662,8 +1708,9 @@ class WorldExpansionRenderer {
                 }
 
                 // All 13 terrain height caches are now populated — build ocean while collecting parallel atlas/unit futures!
+                val oceanCellSize = if (WorldGeography.isRealEarthMode) 24000f else 4800f
                 val oceanF = pool.submit(Callable {
-                    bucketFlatPrimitives(buildOceanMesh(), primFloats = 15, cellSize = 4800f, pad = 64f)
+                    bucketFlatPrimitives(buildOceanMesh(), primFloats = 15, cellSize = oceanCellSize, pad = 64f)
                 })
                 val (atlasBmp, bathyBmp) = atlasBathyF.get()
                 val units = cachedUnits ?: SharedWorldUnitMeshes(
@@ -1709,17 +1756,24 @@ class WorldExpansionRenderer {
                 val propsF = pool.submit(Callable { buildWorldPropsAndShadows() })
                 val settlementsF = pool.submit(Callable { WorldSettlementBuilder.buildSettlements() })
 
-                val (propsChunks, forestChunks, propShadows) = propsF.get()
-                val settlementData = settlementsF.get()
+                var propsRes: Triple<List<IndexedTerrainChunk>, List<WorldMatChunk>, FloatArray>? = propsF.get()
+                var settlementData: WorldSettlementData? = settlementsF.get()
+                val propsChunks = propsRes!!.first
+                val shadowChunks = run {
+                    val pShad = propsRes!!.third
+                    val sShad = settlementData!!.shadowVerts
+                    val allShadows = FloatArray(pShad.size + sShad.size)
+                    System.arraycopy(pShad, 0, allShadows, 0, pShad.size)
+                    System.arraycopy(sShad, 0, allShadows, pShad.size, sShad.size)
+                    val shadowCell = if (WorldGeography.isRealEarthMode) 18000f else 4800f
+                    bucketFlatPrimitives(allShadows, primFloats = 30, cellSize = shadowCell, pad = 28f)
+                }
 
-                val allShadows = FloatArray(propShadows.size + settlementData.shadowVerts.size)
-                System.arraycopy(propShadows, 0, allShadows, 0, propShadows.size)
-                System.arraycopy(settlementData.shadowVerts, 0, allShadows, propShadows.size, settlementData.shadowVerts.size)
-                val shadowChunks = bucketFlatPrimitives(allShadows, primFloats = 30, cellSize = 4800f, pad = 28f)
-
-                val combined = ArrayList<WorldMatChunk?>(settlementData.matChunks.size + forestChunks.size)
-                combined.addAll(settlementData.matChunks)
-                combined.addAll(forestChunks)
+                val combined = ArrayList<WorldMatChunk?>(settlementData!!.matChunks.size + propsRes!!.second.size)
+                combined.addAll(settlementData!!.matChunks)
+                combined.addAll(propsRes!!.second)
+                propsRes = null
+                settlementData = null
                 val coalesced = coalesceMatChunks(combined)
 
                 WorldDetailBatch(
@@ -1745,11 +1799,13 @@ class WorldExpansionRenderer {
         fun buildOuterZonesBatch(): WorldDetailBatch = buildZonesBatchInternal(includeAurelia = false, includeOuter = true)
 
         private fun buildZonesBatchInternal(includeAurelia: Boolean, includeOuter: Boolean): WorldDetailBatch {
-            val zones = WorldTerrainZonesBuilder.buildZonePhase(includeAurelia, includeOuter)
-            val shadowChunks = bucketFlatPrimitives(zones.shadowVerts, primFloats = 30, cellSize = 4800f, pad = 28f)
-            val waterChunks = bucketFlatPrimitives(zones.inlandWaterVerts, primFloats = 15, cellSize = 4800f, pad = 64f)
-            val combined = ArrayList<WorldMatChunk?>(zones.matChunks.size)
-            combined.addAll(zones.matChunks)
+            var zones: WorldTerrainZonesData? = WorldTerrainZonesBuilder.buildZonePhase(includeAurelia, includeOuter)
+            val zoneCell = if (WorldGeography.isRealEarthMode) 18000f else 4800f
+            val shadowChunks = bucketFlatPrimitives(zones!!.shadowVerts, primFloats = 30, cellSize = zoneCell, pad = 28f)
+            val waterChunks = bucketFlatPrimitives(zones!!.inlandWaterVerts, primFloats = 15, cellSize = zoneCell, pad = 64f)
+            val combined = ArrayList<WorldMatChunk?>(zones!!.matChunks.size)
+            combined.addAll(zones!!.matChunks)
+            zones = null
             val coalesced = coalesceMatChunks(combined)
             return WorldDetailBatch(
                 propsChunks = emptyList(),
@@ -1806,11 +1862,53 @@ class WorldExpansionRenderer {
                         stitchOuterMultiple = 4
                     )
                 })
+                val isRealEarth = WorldGeography.isRealEarthMode
                 val isSuper = WorldGeography.isSupercontinentMode
                 val tier3LF: java.util.concurrent.Future<IndexedTerrainChunk>
                 val tier3RF: java.util.concurrent.Future<IndexedTerrainChunk>
                 val outerTileFutures: List<java.util.concurrent.Future<IndexedTerrainChunk>>
-                if (isSuper) {
+                if (isRealEarth) {
+                    tier3LF = pool.submit(Callable {
+                        buildIndexedGridMesh(
+                            tierIndex = 3,
+                            minX = -RealEarthSpec.INNER_RING_HALF_W, maxX = 0f,
+                            minZ = -RealEarthSpec.INNER_RING_HALF_D, maxZ = RealEarthSpec.INNER_RING_HALF_D,
+                            cols = RealEarthSpec.INNER_RING_HALF_COLS, rows = RealEarthSpec.INNER_RING_ROWS,
+                            cutoutHalfW = 6600f, cutoutHalfD = 5400f,
+                            stitchOuterMultiple = 6
+                        )
+                    })
+                    tier3RF = pool.submit(Callable {
+                        buildIndexedGridMesh(
+                            tierIndex = 12,
+                            minX = 0f, maxX = RealEarthSpec.INNER_RING_HALF_W,
+                            minZ = -RealEarthSpec.INNER_RING_HALF_D, maxZ = RealEarthSpec.INNER_RING_HALF_D,
+                            cols = RealEarthSpec.INNER_RING_HALF_COLS, rows = RealEarthSpec.INNER_RING_ROWS,
+                            cutoutHalfW = 6600f, cutoutHalfD = 5400f,
+                            stitchOuterMultiple = 6
+                        )
+                    })
+                    outerTileFutures = (0 until 8).map { tileIdx ->
+                        val rowIdx = tileIdx / 4
+                        val colIdx = tileIdx % 4
+                        val tMinX = -RealEarthSpec.HALF_W + colIdx * RealEarthSpec.OUTER_TILE_W
+                        val tMaxX = tMinX + RealEarthSpec.OUTER_TILE_W
+                        val tMinZ = if (rowIdx == 0) -RealEarthSpec.HALF_D else 0f
+                        val tMaxZ = tMinZ + RealEarthSpec.OUTER_TILE_D
+                        val touchesInnerRing = colIdx == 1 || colIdx == 2
+                        pool.submit(Callable {
+                            buildIndexedGridMesh(
+                                tierIndex = 4 + tileIdx,
+                                minX = tMinX, maxX = tMaxX,
+                                minZ = tMinZ, maxZ = tMaxZ,
+                                cols = RealEarthSpec.OUTER_COLS, rows = RealEarthSpec.OUTER_ROWS,
+                                cutoutHalfW = if (touchesInnerRing) RealEarthSpec.INNER_RING_HALF_W else 0f,
+                                cutoutHalfD = if (touchesInnerRing) RealEarthSpec.INNER_RING_HALF_D else 0f,
+                                stitchOuterMultiple = 1
+                            )
+                        })
+                    }
+                } else if (isSuper) {
                     val superCoreCutouts = arrayOf(
                         floatArrayOf(
                             -WorldGeography.SUPER_OUTER_MAX_X, WorldGeography.SUPER_OUTER_MAX_X,
@@ -1966,7 +2064,8 @@ class WorldExpansionRenderer {
                 System.arraycopy(propShadows, 0, allShadows, 0, propShadows.size)
                 System.arraycopy(settlementData.shadowVerts, 0, allShadows, propShadows.size, settlementData.shadowVerts.size)
                 System.arraycopy(terrainZonesData.shadowVerts, 0, allShadows, propShadows.size + settlementData.shadowVerts.size, terrainZonesData.shadowVerts.size)
-                val shadowChunks = bucketFlatPrimitives(allShadows, primFloats = 30, cellSize = 4800f, pad = 28f)
+                val flatCell = if (WorldGeography.isRealEarthMode) 24000f else 4800f
+                val shadowChunks = bucketFlatPrimitives(allShadows, primFloats = 30, cellSize = flatCell, pad = 28f)
 
                 val allSettlementAndForestChunks = ArrayList<WorldMatChunk?>(
                     settlementData.matChunks.size + forestChunks.size + terrainZonesData.matChunks.size
@@ -1979,7 +2078,7 @@ class WorldExpansionRenderer {
                 val combinedWaterVerts = FloatArray(baseOceanVerts.size + terrainZonesData.inlandWaterVerts.size)
                 System.arraycopy(baseOceanVerts, 0, combinedWaterVerts, 0, baseOceanVerts.size)
                 System.arraycopy(terrainZonesData.inlandWaterVerts, 0, combinedWaterVerts, baseOceanVerts.size, terrainZonesData.inlandWaterVerts.size)
-                val waterChunks = bucketFlatPrimitives(combinedWaterVerts, primFloats = 15, cellSize = 4800f, pad = 64f)
+                val waterChunks = bucketFlatPrimitives(combinedWaterVerts, primFloats = 15, cellSize = flatCell, pad = 64f)
 
                 // Stage 3: Generate PBR texture bitmaps AFTER all transient geometry builders have completed & coalesced,
                 // keeping peak Java/native heap low and preventing texture allocation failures.
@@ -2073,15 +2172,33 @@ class WorldExpansionRenderer {
             return out
         }
 
+        /** Interleaves lower 12 bits of (gx, gz) into a 2D Morton Z-order code for tight spatial VBO batching. */
+        private fun mortonCode2D(cx: Float, cz: Float): Int {
+            val hw = WorldGeography.activeHalfW
+            val hd = WorldGeography.activeHalfD
+            var x = (((cx + hw) / (2f * hw)) * 4095f).toInt().coerceIn(0, 4095)
+            var z = (((cz + hd) / (2f * hd)) * 4095f).toInt().coerceIn(0, 4095)
+            x = (x or (x shl 8)) and 0x00FF00FF
+            x = (x or (x shl 4)) and 0x0F0F0F0F
+            x = (x or (x shl 2)) and 0x33333333
+            x = (x or (x shl 1)) and 0x55555555
+            z = (z or (z shl 8)) and 0x00FF00FF
+            z = (z or (z shl 4)) and 0x0F0F0F0F
+            z = (z or (z shl 2)) and 0x33333333
+            z = (z or (z shl 1)) and 0x55555555
+            return x or (z shl 1)
+        }
+
         /**
          * Coalesces fragmented same-material settlement/zone/forest chunks within each spatial sector
-         * into packed 16-bit indexed VBOs (<= 28,000 verts each), slashing GL draw calls by ~65-75%.
+         * into packed 16-bit indexed VBOs (<= 28,000 verts each), sorting spatially along a 2D Morton
+         * curve before splitting so frustum bounding spheres stay ultra-tight while cutting GL draw calls by ~70%.
          */
-        private fun coalesceMatChunks(chunks: MutableList<WorldMatChunk?>): List<WorldMatChunk> {
+        internal fun coalesceMatChunks(chunks: MutableList<WorldMatChunk?>): List<WorldMatChunk> {
             val vFloats = WorldSettlementBuilder.VERTEX_FLOATS
             val maxVertsPerChunk = 28000
-            val cellSize = 2800f
-            val groups = LinkedHashMap<Long, MutableList<WorldMatChunk>>(128)
+            val cellSize = if (WorldGeography.isRealEarthMode) 18000f else 2800f
+            val groups = LinkedHashMap<Long, MutableList<WorldMatChunk?>>(128)
             for (idx in chunks.indices) {
                 val c = chunks[idx] ?: continue
                 chunks[idx] = null
@@ -2092,14 +2209,27 @@ class WorldExpansionRenderer {
                 val key = (matKey.toLong() shl 32) xor ((sx and 0xFFFF).toLong() shl 16) xor (sz and 0xFFFF).toLong()
                 groups.getOrPut(key) { ArrayList(4) }.add(c)
             }
+            chunks.clear()
             val result = ArrayList<WorldMatChunk>(groups.size)
             val iter = groups.values.iterator()
             while (iter.hasNext()) {
                 val list = iter.next()
                 iter.remove()
                 if (list.size == 1) {
-                    result.add(list[0])
+                    list[0]?.let { result.add(it) }
+                    list.clear()
                     continue
+                }
+                // Sort spatially by 2D Morton Z-order when a material group overflows a single VBO
+                // so neighboring landmarks share one VBO with minimal frustum bounding radius.
+                if (list.size > 2) {
+                    var totalVerts = 0
+                    for (k in list.indices) {
+                        totalVerts += (list[k]?.verts?.size ?: 0) / vFloats
+                    }
+                    if (totalVerts > maxVertsPerChunk) {
+                        list.sortBy { c -> if (c == null) Int.MAX_VALUE else mortonCode2D(c.cx, c.cz) }
+                    }
                 }
                 var batchStart = 0
                 while (batchStart < list.size) {
@@ -2107,18 +2237,22 @@ class WorldExpansionRenderer {
                     var sumIdx = 0
                     var batchEnd = batchStart
                     while (batchEnd < list.size) {
-                        val vc = list[batchEnd].verts.size / vFloats
+                        val item = list[batchEnd] ?: break
+                        val vc = item.verts.size / vFloats
                         if (batchEnd > batchStart && sumVerts + vc > maxVertsPerChunk) break
                         sumVerts += vc
-                        sumIdx += list[batchEnd].indices.size
+                        sumIdx += item.indices.size
                         batchEnd++
                     }
                     if (batchEnd - batchStart == 1) {
-                        result.add(list[batchStart])
+                        list[batchStart]?.let { result.add(it) }
+                        list[batchStart] = null
                         batchStart = batchEnd
                         continue
                     }
-                    val first = list[batchStart]
+                    val first = list[batchStart]!!
+                    val firstMat = first.mat
+                    val firstCustomMat = first.customMat
                     val mergedVerts = FloatArray(sumVerts * vFloats)
                     val mergedIdx = ShortArray(sumIdx)
                     var vOff = 0
@@ -2127,7 +2261,8 @@ class WorldExpansionRenderer {
                     var minY = Float.POSITIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY
                     var minZ = Float.POSITIVE_INFINITY; var maxZ = Float.NEGATIVE_INFINITY
                     for (k in batchStart until batchEnd) {
-                        val src = list[k]
+                        val src = list[k]!!
+                        list[k] = null
                         val srcVerts = src.verts
                         val srcIdx = src.indices
                         val baseV = vOff / vFloats
@@ -2136,12 +2271,16 @@ class WorldExpansionRenderer {
                         for (j in srcIdx.indices) {
                             mergedIdx[iOff++] = ((srcIdx[j].toInt() and 0xFFFF) + baseV).toShort()
                         }
-                        if (src.cx - src.radius < minX) minX = src.cx - src.radius
-                        if (src.cx + src.radius > maxX) maxX = src.cx + src.radius
-                        if (src.cy - src.radius < minY) minY = src.cy - src.radius
-                        if (src.cy + src.radius > maxY) maxY = src.cy + src.radius
-                        if (src.cz - src.radius < minZ) minZ = src.cz - src.radius
-                        if (src.cz + src.radius > maxZ) maxZ = src.cz + src.radius
+                        var vi = 0
+                        while (vi + 2 < srcVerts.size) {
+                            val vx = srcVerts[vi]
+                            val vy = srcVerts[vi + 1]
+                            val vz = srcVerts[vi + 2]
+                            if (vx < minX) minX = vx; if (vx > maxX) maxX = vx
+                            if (vy < minY) minY = vy; if (vy > maxY) maxY = vy
+                            if (vz < minZ) minZ = vz; if (vz > maxZ) maxZ = vz
+                            vi += vFloats
+                        }
                     }
                     val cx = (minX + maxX) * 0.5f
                     val cy = (minY + maxY) * 0.5f
@@ -2149,8 +2288,8 @@ class WorldExpansionRenderer {
                     val dx = (maxX - minX) * 0.5f
                     val dy = (maxY - minY) * 0.5f
                     val dz = (maxZ - minZ) * 0.5f
-                    val rad = sqrt(dx * dx + dy * dy + dz * dz)
-                    result.add(WorldMatChunk(first.mat, mergedVerts, mergedIdx, cx, cy, cz, rad, first.customMat))
+                    val rad = sqrt(dx * dx + dy * dy + dz * dz) + 2f
+                    result.add(WorldMatChunk(firstMat, mergedVerts, mergedIdx, cx, cy, cz, rad, firstCustomMat))
                     batchStart = batchEnd
                 }
                 list.clear()
@@ -2712,7 +2851,7 @@ class WorldExpansionRenderer {
                         }
                     }
                     WorldBiome.SANDY_BEACH -> {
-                        if (!WorldGeography.isSupercontinentMode) {
+                        if (!WorldGeography.isTemperateUnifiedStyle) {
                             val inNordheimBox = x in WorldGeography.TIER4_MIN_X..WorldGeography.TIER4_MAX_X &&
                                 z in WorldGeography.TIER4_MIN_Z..WorldGeography.TIER4_MAX_Z
                             if (!inNordheimBox && (abs(x) > 6600f || abs(z) > 5400f) && rng.nextFloat() < 0.28f) {
@@ -2726,12 +2865,14 @@ class WorldExpansionRenderer {
             }
 
             // Dedicated per-continent / per-province high-density passes
-            val outerBoxes = if (WorldGeography.isSupercontinentMode) {
-                SupercontinentSpec.outerZoneBoxes.map { b ->
+            val outerBoxes = when {
+                WorldGeography.isRealEarthMode -> RealEarthSpec.outerZoneBoxes.map { b ->
                     floatArrayOf(b.minX, b.maxX, b.minZ, b.maxZ)
                 }.toTypedArray()
-            } else {
-                arrayOf(
+                WorldGeography.isSupercontinentMode -> SupercontinentSpec.outerZoneBoxes.map { b ->
+                    floatArrayOf(b.minX, b.maxX, b.minZ, b.maxZ)
+                }.toTypedArray()
+                else -> arrayOf(
                     floatArrayOf(WorldGeography.TIER4_MIN_X + 350f, WorldGeography.TIER4_MAX_X - 350f, WorldGeography.TIER4_MIN_Z + 350f, WorldGeography.TIER4_MAX_Z - 350f),
                     floatArrayOf(WorldGeography.TIER5_MIN_X + 350f, WorldGeography.TIER5_MAX_X - 350f, WorldGeography.TIER5_MIN_Z + 350f, WorldGeography.TIER5_MAX_Z - 350f),
                     floatArrayOf(WorldGeography.TIER6_MIN_X + 350f, WorldGeography.TIER6_MAX_X - 350f, WorldGeography.TIER6_MIN_Z + 350f, WorldGeography.TIER6_MAX_Z - 350f),
@@ -2742,7 +2883,11 @@ class WorldExpansionRenderer {
                     floatArrayOf(WorldGeography.TIER11_MIN_X + 350f, WorldGeography.TIER11_MAX_X - 350f, WorldGeography.TIER11_MIN_Z + 350f, WorldGeography.TIER11_MAX_Z - 350f)
                 )
             }
-            val propsPerBox = if (WorldGeography.isSupercontinentMode) 560 else 420
+            val propsPerBox = when {
+                WorldGeography.isRealEarthMode -> 520
+                WorldGeography.isSupercontinentMode -> 560
+                else -> 420
+            }
             for (box in outerBoxes) {
                 val spanX = box[1] - box[0]
                 val spanZ = box[3] - box[2]
@@ -2853,8 +2998,12 @@ class WorldExpansionRenderer {
                 }
             }
 
-            // Mid-ocean islands, Pelagia Coral Atoll, Ignis Volcano, Archipelagos & Polar Caps (or wide Supercontinent hills)
-            val freeScatterCount = if (WorldGeography.isSupercontinentMode) 420 else 240
+            // Mid-ocean islands, Pelagia Coral Atoll, Ignis Volcano, Archipelagos & Polar Caps (or wide Supercontinent / Real Earth hills)
+            val freeScatterCount = when {
+                WorldGeography.isRealEarthMode -> 520
+                WorldGeography.isSupercontinentMode -> 420
+                else -> 240
+            }
             for (i in 0 until freeScatterCount) {
                 val x = (rng.nextFloat() - 0.5f) * (WorldGeography.activeWorldWidth - 1400f)
                 val z = (rng.nextFloat() - 0.5f) * (WorldGeography.activeWorldDepth - 1400f)
@@ -2879,7 +3028,11 @@ class WorldExpansionRenderer {
             val activeD = WorldGeography.activeWorldDepth
             val activeHW = WorldGeography.activeHalfW
             val activeHD = WorldGeography.activeHalfD
-            val margin = if (WorldGeography.isSupercontinentMode) 12000f else 3600f
+            val margin = when (WorldGeography.currentMapMode) {
+                WorldMapMode.REAL_EARTH -> 32000f
+                WorldMapMode.SUPERCONTINENT -> 12000f
+                WorldMapMode.NINE_CONTINENTS -> 3600f
+            }
             val minX = -activeHW - margin
             val maxX = activeHW + margin
             val minZ = -activeHD - margin

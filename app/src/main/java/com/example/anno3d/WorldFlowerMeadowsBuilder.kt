@@ -227,6 +227,18 @@ object WorldFlowerMeadowsBuilder {
         if (abs(wx - WorldGeography.CARRIAGE_WORKSHOP_X) < WorldGeography.CARRIAGE_WORKSHOP_HALF_W * s + 3f &&
             abs(wz - WorldGeography.CARRIAGE_WORKSHOP_Z) < WorldGeography.CARRIAGE_WORKSHOP_HALF_D * s + 3f
         ) return true
+        if (abs(wx - WorldGeography.ARMOR_WORKSHOP_X) < WorldGeography.ARMOR_WORKSHOP_HALF_W * s + 3f &&
+            abs(wz - WorldGeography.ARMOR_WORKSHOP_Z) < WorldGeography.ARMOR_WORKSHOP_HALF_D * s + 3f
+        ) return true
+        if (abs(wx - WorldGeography.ARROW_WORKSHOP_X) < WorldGeography.ARROW_WORKSHOP_HALF_W * s + 3f &&
+            abs(wz - WorldGeography.ARROW_WORKSHOP_Z) < WorldGeography.ARROW_WORKSHOP_HALF_D * s + 3f
+        ) return true
+        if (abs(wx - WorldGeography.PIKE_WORKSHOP_X) < WorldGeography.PIKE_WORKSHOP_HALF_W * s + 3f &&
+            abs(wz - WorldGeography.PIKE_WORKSHOP_Z) < WorldGeography.PIKE_WORKSHOP_HALF_D * s + 3f
+        ) return true
+        if (abs(wx - WorldGeography.CANNON_WORKSHOP_X) < WorldGeography.CANNON_WORKSHOP_HALF_W * s + 3f &&
+            abs(wz - WorldGeography.CANNON_WORKSHOP_Z) < WorldGeography.CANNON_WORKSHOP_HALF_D * s + 3f
+        ) return true
         return false
     }
 

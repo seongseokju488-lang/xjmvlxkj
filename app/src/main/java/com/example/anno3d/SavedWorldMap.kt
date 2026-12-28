@@ -40,10 +40,13 @@ data class MapLaunchRequest(
  * 1. "9개 대륙" — the full 9-continent world built so far (unchanged).
  * 2. "단일 초대륙" — a single unified supercontinent matching all 9 continents combined,
  *    with the locked central zone's sunlit temperate Anno-1800 graphics and all requested terrains.
+ * 3. "실제 지구 대륙" — real globe continent shapes at 1/1,000 of Earth's real land area (~148,940 km²),
+ *    rendered with the locked central zone's Anno-1800 graphics quality.
  */
 object SavedMapCatalog {
     const val NINE_CONTINENTS_ID = "nine_continents"
     const val SUPERCONTINENT_ID = "supercontinent"
+    const val REAL_EARTH_ID = "real_earth"
 
     private val cachedAtlasBitmaps = arrayOfNulls<Bitmap>(WorldMapMode.entries.size)
 
@@ -242,8 +245,105 @@ object SavedMapCatalog {
         )
     }
 
+    val realEarthMap: SavedWorldMap by lazy {
+        SavedWorldMap(
+            id = REAL_EARTH_ID,
+            mapMode = WorldMapMode.REAL_EARTH,
+            nameKo = "실제 지구 대륙",
+            subtitleEn = "REAL EARTH GLOBE · 1/1,000 SCALE",
+            badgeKo = "저장된 맵 · 실제 지구 1/1,000",
+            worldScaleKo = "실제 지구 육지 면적 1/1,000 (~148,940 km²) · 7대륙",
+            summaryKo = "실제 지구본의 대륙·반도·내해·주요 섬의 형태를 1/1,000 면적으로 정밀 구현한 지구 월드입니다. 고정 중앙 구역과 동일한 화사한 온대 PBR 그래픽으로 한반도·유럽·아메리카·아프리카·호주·남극과 세계 대하천·산맥·23개 도시가 펼쳐집니다.",
+            highlightsKo = listOf(
+                "실제 지구본 대륙 · 한반도·유럽·미주·호주",
+                "실제 육지 면적 1/1,000 (~148,940 km²)",
+                "고정 구역 동일 온대 PBR 그래픽",
+                "세계 12대 대하천 · 히말라야·알프스·안데스 · 23도시"
+            ),
+            continents = listOf(
+                ContinentMarker(
+                    id = "earth_aurelia",
+                    nameKo = "중앙 아우렐리아",
+                    climateKo = "중앙 아프리카 · 고정 영지",
+                    x = 0f,
+                    z = 0f,
+                    accentHex = 0xFFE5C17B,
+                    isCapital = true
+                ),
+                ContinentMarker(
+                    id = "earth_europe",
+                    nameKo = "유럽 대륙",
+                    climateKo = "알프스 · 다뉴브 · 런던·파리·로마",
+                    x = RealEarthSpec.lonToX(10f),
+                    z = RealEarthSpec.latToZ(49f),
+                    accentHex = 0xFF83C763
+                ),
+                ContinentMarker(
+                    id = "earth_east_asia",
+                    nameKo = "아시아·한반도",
+                    climateKo = "한강 · 양쯔강 · 서울·도쿄·베이징",
+                    x = RealEarthSpec.lonToX(127.5f),
+                    z = RealEarthSpec.latToZ(37.2f),
+                    accentHex = 0xFFE8A4B4
+                ),
+                ContinentMarker(
+                    id = "earth_north_america",
+                    nameKo = "북아메리카",
+                    climateKo = "로키 · 미시시피 · 뉴욕·시카고",
+                    x = RealEarthSpec.lonToX(-98f),
+                    z = RealEarthSpec.latToZ(42f),
+                    accentHex = 0xFF6AB86A
+                ),
+                ContinentMarker(
+                    id = "earth_south_america",
+                    nameKo = "남아메리카",
+                    climateKo = "안데스 · 아마존 · 리우·부에노스",
+                    x = RealEarthSpec.lonToX(-58f),
+                    z = RealEarthSpec.latToZ(-14f),
+                    accentHex = 0xFF4EC27B
+                ),
+                ContinentMarker(
+                    id = "earth_oceania",
+                    nameKo = "오세아니아",
+                    climateKo = "호주 대륙 · 대보초 · 시드니",
+                    x = RealEarthSpec.lonToX(135f),
+                    z = RealEarthSpec.latToZ(-25f),
+                    accentHex = 0xFFE08B55
+                ),
+                ContinentMarker(
+                    id = "earth_south_asia",
+                    nameKo = "인도·히말라야",
+                    climateKo = "히말라야 · 갠지스 · 델리",
+                    x = RealEarthSpec.lonToX(79f),
+                    z = RealEarthSpec.latToZ(24f),
+                    accentHex = 0xFFF0C66B
+                ),
+                ContinentMarker(
+                    id = "earth_greenland",
+                    nameKo = "그린란드",
+                    climateKo = "북극 빙하 · 대서양 북부",
+                    x = RealEarthSpec.lonToX(-42f),
+                    z = RealEarthSpec.latToZ(72f),
+                    accentHex = 0xFF9AD4EA
+                ),
+                ContinentMarker(
+                    id = "earth_antarctica",
+                    nameKo = "남극 대륙",
+                    climateKo = "남극 설원 · 종단 산맥",
+                    x = RealEarthSpec.lonToX(25f),
+                    z = RealEarthSpec.latToZ(-76f),
+                    accentHex = 0xFFBCE4F7
+                )
+            ),
+            spawnX = 2.5f,
+            spawnZ = 8.5f,
+            spawnDistance = 102f,
+            defaultWeather = WeatherType.CLEAR
+        )
+    }
+
     val savedMaps: List<SavedWorldMap> by lazy {
-        listOf(nineContinentsMap, supercontinentMap)
+        listOf(nineContinentsMap, supercontinentMap, realEarthMap)
     }
 
     fun findById(id: String): SavedWorldMap {

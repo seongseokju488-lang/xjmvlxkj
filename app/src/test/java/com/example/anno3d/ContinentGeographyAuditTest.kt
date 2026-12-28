@@ -781,4 +781,166 @@ class ContinentGeographyAuditTest {
         assertTrue("Citadel gates should preserve STAGECOACH traffic: $gateTypes", gateTypes.contains(CarriageType.STAGECOACH))
         assertTrue("Citadel gates should preserve COVERED_WAGON traffic: $gateTypes", gateTypes.contains(CarriageType.COVERED_WAGON))
     }
+
+    @Test
+    fun auditAllBuildingsRoadConnectivity() {
+        val prevMode = WorldGeography.currentMapMode
+        try {
+            WorldGeography.setMapMode(WorldMapMode.NINE_CONTINENTS)
+            val data = WorldSettlementBuilder.buildSettlements()
+            val roadChunks = data.matChunks.filter { it.customMat == CustomWorldMat.DIRT_ROAD }
+            assertTrue("Expected substantial dirt road chunks, got ${roadChunks.size}", roadChunks.size >= 12)
+
+            // Validate every dirt road vertex is finite and every index is in-bounds
+            for (rc in roadChunks) {
+                assertTrue("Road chunk verts stride must be 11", rc.verts.size % 11 == 0)
+                val vc = rc.verts.size / 11
+                for (f in rc.verts) assertTrue("Non-finite road vertex float", f.isFinite())
+                for (raw in rc.indices) {
+                    val idx = raw.toInt() and 0xFFFF
+                    assertTrue("Road index out of bounds $idx / $vc", idx in 0 until vc)
+                }
+            }
+
+            fun minDistToRenderedRoad(tx: Float, tz: Float): Float {
+                var bestSq = Float.POSITIVE_INFINITY
+                for (rc in roadChunks) {
+                    val dxC = rc.cx - tx
+                    val dzC = rc.cz - tz
+                    val boundR = rc.radius + 12f
+                    if (dxC * dxC + dzC * dzC > boundR * boundR && bestSq < Float.POSITIVE_INFINITY) continue
+                    val v = rc.verts
+                    var i = 0
+                    while (i < v.size) {
+                        val fade = v[i + 8]
+                        if (fade > 0.05f) {
+                            val dx = v[i] - tx
+                            val dz = v[i + 2] - tz
+                            val d2 = dx * dx + dz * dz
+                            if (d2 < bestSq) bestSq = d2
+                        }
+                        i += 11
+                    }
+                }
+                return kotlin.math.sqrt(bestSq)
+            }
+
+            val ls = WorldGeography.OUTER_LANDMARK_SCALE
+            val sp = WorldGeography.saltPanSite
+            val sc = WorldGeography.sugarcaneSite
+            val sq = WorldGeography.sandQuarrySite
+            val tp = WorldGeography.tradingPostSite
+            val hb = WorldGeography.harborSite
+            val sy = WorldGeography.shipyardSite
+
+            val requiredRoadTargets = listOf(
+                // All 8 Village Exits (4 original + 4 newly bridged farm/Town Hall exits)
+                "Village West Exit" to (-57.94f to 11.0f),
+                "Village East Exit" to (52.94f to 11.0f),
+                "Village North Exit" to (6.0f to -43.94f),
+                "Village South Exit" to (21.0f to 54.94f),
+                "Village NW Poultry Exit" to (-24.0f to -43.94f),
+                "Village NE Town Hall Exit" to (37.0f to -43.94f),
+                "Village SW Pig Farm Exit" to (-24.0f to 48.94f),
+                "Village SE Cattle Ranch Exit" to (52.94f to 41.0f),
+                // West & NW Cluster
+                "Spearman Barracks South Gate" to (WorldGeography.SPEAR_BARRACKS_X to WorldGeography.SPEAR_BARRACKS_Z + 16.4f * ls),
+                "Archery Barracks North Gate" to (WorldGeography.ARCHERY_BARRACKS_X to WorldGeography.ARCHERY_BARRACKS_Z - 16.4f * ls),
+                "Siege Workshop South Gate" to (WorldGeography.SIEGE_WORKSHOP_X to WorldGeography.SIEGE_WORKSHOP_Z + 17.6f * ls),
+                "Rally Point North Gate" to (WorldGeography.RALLY_POINT_X to WorldGeography.RALLY_POINT_Z - 19.2f * ls),
+                "Smelter South Gate" to (WorldGeography.SMELTER_X to WorldGeography.SMELTER_Z + 16.8f * ls),
+                "Smelter East Gate (actual lz=+1*ls)" to (WorldGeography.SMELTER_X + 20.4f * ls to WorldGeography.SMELTER_Z + 1.0f * ls),
+                "Sawmill East Gate" to (WorldGeography.SAWMILL_X + 20.4f * ls to WorldGeography.SAWMILL_Z),
+                "Sawmill South Gate" to (WorldGeography.SAWMILL_X to WorldGeography.SAWMILL_Z + 16.5f * ls),
+                "Mushroom Farm West Gate" to (WorldGeography.MUSHROOM_FARM_X - 20.0f * ls to WorldGeography.MUSHROOM_FARM_Z),
+                "Mushroom Farm South Gate" to (WorldGeography.MUSHROOM_FARM_X to WorldGeography.MUSHROOM_FARM_Z + 16.0f * ls),
+                // Previously Unconnected Farms & Town Hall
+                "Poultry Farm South Gate" to (WorldGeography.POULTRY_FARM_X - 4.8f * ls to WorldGeography.POULTRY_FARM_Z + 12.6f * ls),
+                "Pig Farm North Gate" to (WorldGeography.PIG_FARM_X to WorldGeography.PIG_FARM_Z - 13.5f * ls),
+                "Cattle Ranch West Gate" to (WorldGeography.CATTLE_RANCH_X - 18.0f * ls to WorldGeography.CATTLE_RANCH_Z - 1.6f * ls),
+                "Town Hall West Plaza Rim" to (19.0f to -85.0f),
+                "Town Hall South Grand Entry" to (WorldGeography.TOWN_HALL_X to -69.2f),
+                // East & NE Cluster
+                "Sword Barracks South Gate" to (WorldGeography.BARRACKS_X to WorldGeography.BARRACKS_Z + 16.4f * ls),
+                "Cavalry Barracks South Gate" to (WorldGeography.CAVALRY_BARRACKS_X to WorldGeography.CAVALRY_BARRACKS_Z + 17.6f * ls),
+                "Clinic South Gate" to (WorldGeography.CLINIC_X to WorldGeography.CLINIC_Z + 16.6f * ls),
+                "Clinic West Emergency Gate (actual lz=+4.1*ls)" to (WorldGeography.CLINIC_X - 18.8f * ls to WorldGeography.CLINIC_Z + 4.1f * ls),
+                "Pottery West Gate" to (WorldGeography.POTTERY_X - 20.0f * ls to WorldGeography.POTTERY_Z),
+                "Pottery South Gate" to (WorldGeography.POTTERY_X to WorldGeography.POTTERY_Z + 16.0f * ls),
+                "Pottery East Gate (newly opened)" to (WorldGeography.POTTERY_X + 20.0f * ls to WorldGeography.POTTERY_Z),
+                "Glassworks West Gate" to (WorldGeography.GLASSWORKS_X - 20.6f * ls to WorldGeography.GLASSWORKS_Z),
+                "Glassworks North Gate" to (WorldGeography.GLASSWORKS_X to WorldGeography.GLASSWORKS_Z - 16.6f * ls),
+                "Glassworks South Gate" to (WorldGeography.GLASSWORKS_X to WorldGeography.GLASSWORKS_Z + 16.6f * ls),
+                "Silkworm Farm West Gate" to (WorldGeography.SILKWORM_FARM_X - 20.6f * ls to WorldGeography.SILKWORM_FARM_Z),
+                "Silkworm Farm South Gate" to (WorldGeography.SILKWORM_FARM_X to WorldGeography.SILKWORM_FARM_Z + 16.6f * ls),
+                "Weaving Mill East Gate" to (WorldGeography.WEAVING_MILL_X + 20.6f * ls to WorldGeography.WEAVING_MILL_Z),
+                "Weaving Mill West Gate" to (WorldGeography.WEAVING_MILL_X - 20.6f * ls to WorldGeography.WEAVING_MILL_Z),
+                "Weaving Mill South Gate" to (WorldGeography.WEAVING_MILL_X to WorldGeography.WEAVING_MILL_Z + 16.8f * ls),
+                "Garment Workshop East Gate" to (WorldGeography.GARMENT_WORKSHOP_X + 20.2f * ls to WorldGeography.GARMENT_WORKSHOP_Z),
+                "Garment Workshop West Gate" to (WorldGeography.GARMENT_WORKSHOP_X - 20.2f * ls to WorldGeography.GARMENT_WORKSHOP_Z),
+                "Garment Workshop South Gate" to (WorldGeography.GARMENT_WORKSHOP_X to WorldGeography.GARMENT_WORKSHOP_Z + 16.0f * ls),
+                // South, SE Logistics & SW Agricultural Cluster
+                "Horse Stable West Arch" to (WorldGeography.HORSE_STABLE_X - 18.0f * ls to WorldGeography.HORSE_STABLE_Z + 0.7f * ls),
+                "Marketplace North Gate" to (WorldGeography.MARKETPLACE_X to WorldGeography.MARKETPLACE_Z - 17.0f * ls),
+                "Marketplace West Gate" to (WorldGeography.MARKETPLACE_X - 20.6f * ls to WorldGeography.MARKETPLACE_Z),
+                "Marketplace East Gate (newly opened)" to (WorldGeography.MARKETPLACE_X + 20.6f * ls to WorldGeography.MARKETPLACE_Z),
+                "Marketplace South Promenade" to (WorldGeography.MARKETPLACE_X to WorldGeography.MARKETPLACE_Z + 16.4f * ls),
+                "Small Warehouse West Gate" to (WorldGeography.SMALL_WAREHOUSE_X - 13.4f * ls to WorldGeography.SMALL_WAREHOUSE_Z),
+                "Small Warehouse South Gate" to (WorldGeography.SMALL_WAREHOUSE_X to WorldGeography.SMALL_WAREHOUSE_Z + 11.4f * ls),
+                "Medium Warehouse North Gate" to (WorldGeography.MEDIUM_WAREHOUSE_X to WorldGeography.MEDIUM_WAREHOUSE_Z - 14.8f * ls),
+                "Medium Warehouse West Gate (actual lz=+4.5*ls)" to (WorldGeography.MEDIUM_WAREHOUSE_X - 16.4f * ls to WorldGeography.MEDIUM_WAREHOUSE_Z + 4.5f * ls),
+                "Large Warehouse West Gate" to (WorldGeography.LARGE_WAREHOUSE_X - 23.6f * ls to WorldGeography.LARGE_WAREHOUSE_Z),
+                "Large Warehouse North Gate" to (WorldGeography.LARGE_WAREHOUSE_X to WorldGeography.LARGE_WAREHOUSE_Z - 19.6f * ls),
+                "Carriage Workshop West Gate" to (WorldGeography.CARRIAGE_WORKSHOP_X - 20.6f * ls to WorldGeography.CARRIAGE_WORKSHOP_Z),
+                "Carriage Workshop South Gate" to (WorldGeography.CARRIAGE_WORKSHOP_X to WorldGeography.CARRIAGE_WORKSHOP_Z + 16.6f * ls),
+                "Orchard East Gate" to (WorldGeography.ORCHARD_X + 21.5f * ls to WorldGeography.ORCHARD_Z),
+                "Orchard West Gate" to (WorldGeography.ORCHARD_X - 21.0f * ls to WorldGeography.ORCHARD_Z),
+                "Vineyard North Gate" to (WorldGeography.VINEYARD_X to WorldGeography.VINEYARD_Z - 16.8f * ls),
+                "Vineyard South Gate" to (WorldGeography.VINEYARD_X to WorldGeography.VINEYARD_Z + 16.8f * ls),
+                "Winery North Gate" to (WorldGeography.WINERY_X to WorldGeography.WINERY_Z - 16.8f * ls),
+                "Winery East Gate" to (WorldGeography.WINERY_X + 20.5f * ls to WorldGeography.WINERY_Z),
+                // Suburb & Regional Town Plaza Edges + Waterfront & Coastal Estates
+                "North Suburb East Plaza Edge" to (19.6f to -142.0f),
+                "West Suburb North Plaza Edge" to (-152.0f to 12.6f),
+                "West Suburb South Plaza Edge" to (-152.0f to 19.5f),
+                "East Suburb North Plaza Edge" to (158.0f to 3.8f),
+                "East Regional Town West Plaza" to (762.5f to 340.0f),
+                "East Regional Town East Plaza" to (797.5f to 340.0f),
+                "East Regional Town South Plaza" to (780.0f to 355.5f),
+                "West Regional Town East Plaza" to (-1103.5f to -280.0f),
+                "South Regional Town East Plaza" to (-624.0f to 560.0f),
+                "Trading Post Land Gate" to (tp.landGateX to tp.landGateZ),
+                "Harbor Land Gate" to (hb.landGateX to hb.landGateZ),
+                "Shipyard Land Gate" to (sy.landGateX to sy.landGateZ),
+                "Sugarcane Inland Gate" to (sc.centerX - sc.toSeaX * 22f to sc.centerZ - sc.toSeaZ * 22f),
+                "Salt Pan Inland Gate" to (sp.centerX - sp.toSeaX * 22f to sp.centerZ - sp.toSeaZ * 22f),
+                "Sand Quarry Inland Gate" to (sq.centerX - sq.toSeaX * 22f to sq.centerZ - sq.toSeaZ * 22f)
+            )
+
+            for ((label, pt) in requiredRoadTargets) {
+                val dist = minDistToRenderedRoad(pt.first, pt.second)
+                assertTrue(
+                    "Disconnected building/town gate '$label' at (${pt.first}, ${pt.second}): nearest rendered road is ${"%.2f".format(dist)}m away!",
+                    dist <= 2.5f
+                )
+            }
+
+            // Also verify all 5 Royal Citadel Fortress Gateways have centered road geometry running through them
+            for (gate in WorldGeography.citadelWallPlan.allNodes.filter { it.isGate }) {
+                val dist = minDistToRenderedRoad(gate.x, gate.z)
+                assertTrue(
+                    "Citadel Gatehouse '${gate.gateNameKo}' missing centered road passage (dist=${"%.2f".format(dist)}m)",
+                    dist <= 2.5f
+                )
+            }
+
+            // Also verify Supercontinent mode builds cleanly with finite connected road geometry
+            WorldGeography.setMapMode(WorldMapMode.SUPERCONTINENT)
+            val scData = WorldSettlementBuilder.buildSettlements()
+            val scRoadChunks = scData.matChunks.filter { it.customMat == CustomWorldMat.DIRT_ROAD }
+            assertTrue("Supercontinent should have rich connected road network, got ${scRoadChunks.size}", scRoadChunks.size >= 16)
+        } finally {
+            WorldGeography.setMapMode(prevMode)
+        }
+    }
 }

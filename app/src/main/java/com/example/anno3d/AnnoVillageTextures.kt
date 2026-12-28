@@ -152,11 +152,11 @@ object AnnoLayout {
     // Orthogonal unpaved dirt roads (#a69574 / #8a795b) with wheel ruts & feathered grass shoulders
     val roads = listOf(
         RoadSeg(-24.0f, -44.0f, -24.0f, 49.0f, 2.5f),
-        RoadSeg(-9.0f, -44.0f, -9.0f, 11.0f, 2.5f),
+        RoadSeg(-9.0f, -41.0f, -9.0f, 11.0f, 2.5f),
         RoadSeg(6.0f, -44.0f, 6.0f, 11.0f, 2.5f),
-        RoadSeg(21.0f, -44.0f, 21.0f, 55.0f, 2.6f),
+        RoadSeg(21.0f, -41.0f, 21.0f, 55.0f, 2.6f),
         RoadSeg(37.0f, -44.0f, 37.0f, 55.0f, 2.5f),
-        RoadSeg(53.0f, -44.0f, 53.0f, 55.0f, 2.4f),
+        RoadSeg(53.0f, -41.0f, 53.0f, 55.0f, 2.4f),
         RoadSeg(-24.0f, -41.0f, 53.0f, -41.0f, 2.5f),
         RoadSeg(-24.0f, -28.0f, 53.0f, -28.0f, 2.5f),
         RoadSeg(-24.0f, -15.0f, 53.0f, -15.0f, 2.5f),
@@ -164,7 +164,8 @@ object AnnoLayout {
         RoadSeg(-58.0f, 11.0f, 53.0f, 11.0f, 2.7f),
         RoadSeg(21.0f, 26.0f, 53.0f, 26.0f, 2.4f),
         RoadSeg(21.0f, 41.0f, 53.0f, 41.0f, 2.4f),
-        RoadSeg(-24.0f, 44.0f, 21.0f, 44.0f, 2.4f)
+        RoadSeg(-24.0f, 44.0f, 21.0f, 44.0f, 2.4f),
+        RoadSeg(21.0f, 55.0f, 53.0f, 55.0f, 2.4f)
     )
 }
 

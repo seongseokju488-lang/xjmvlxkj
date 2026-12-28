@@ -467,6 +467,13 @@ internal class RallyMeshBuilder(
             // Front (-Z) & Back (+Z) arch faces
             addQuad(MatId.STONE_LIGHT, xIn0, yIn0, cz - zOff, xOut0, yOut0, cz - zOff, xOut1, yOut1, cz - zOff, xIn1, yIn1, cz - zOff, 0f, 0f, 0.7f, 0.7f, tint, tint * 0.98f, tint * 0.93f, mat)
             addQuad(MatId.STONE_LIGHT, xOut0, yOut0, cz + zOff, xIn0, yIn0, cz + zOff, xIn1, yIn1, cz + zOff, xOut1, yOut1, cz + zOff, 0f, 0f, 0.7f, 0.7f, tint * 0.92f, tint * 0.90f, tint * 0.86f, mat)
+            // Embossed chased-bronze relief medallion inset on front & back keystone faces
+            if (isKeystone && i == segments / 2) {
+                val kx = cx + cos((a0 + a1) * 0.5f) * ((rIn + rOut) * 0.5f)
+                val ky = springY + sin((a0 + a1) * 0.5f) * ((rIn + rOut) * 0.5f)
+                addSphere(MatId.CANVAS_COLOR, kx, ky, cz - zOff - 0.04f, 0.16f, 0.22f, 0.06f, 4, 7, 1.02f, 0.88f, 0.36f, CustomWorldMat.RALLY_BRONZE_RELIEF)
+                addSphere(MatId.CANVAS_COLOR, kx, ky, cz + zOff + 0.04f, 0.16f, 0.22f, 0.06f, 4, 7, 1.00f, 0.86f, 0.34f, CustomWorldMat.RALLY_BRONZE_RELIEF)
+            }
             // Inner coffered barrel-vault soffit (dark recessed underside!)
             addQuad(MatId.STONE_LIGHT, xIn0, yIn0, cz + zOff, xIn0, yIn0, cz - zOff, xIn1, yIn1, cz - zOff, xIn1, yIn1, cz + zOff, 0f, 0f, 0.9f, 0.5f, 0.66f, 0.65f, 0.62f, CustomWorldMat.FORTRESS_ASHLAR)
             // Outer extrados crown
@@ -550,27 +557,27 @@ internal class RallyMeshBuilder(
             addCylinder(MatId.STONE_LIGHT, lx, y0, lz, 1.42f, 1.32f, 0.42f, 8, 0.86f, 0.84f, 0.80f, CustomWorldMat.FORTRESS_PLINTH)
             addCylinder(MatId.STONE_LIGHT, lx, y0 + 0.42f, lz, 1.12f, 0.96f, 0.64f, 8, 0.93f, 0.91f, 0.86f, CustomWorldMat.FORTRESS_ASHLAR)
             addCylinder(MatId.STONE_LIGHT, lx, y0 + 1.06f, lz, 1.04f, 0.82f, 0.20f, 8, 0.96f, 0.94f, 0.89f, CustomWorldMat.PALACE_LIMESTONE)
-            addCylinder(MatId.CANVAS_COLOR, lx, y0 + 1.26f, lz, 0.42f, 0.26f, 0.34f, 10, 0.98f, 0.82f, 0.28f, CustomWorldMat.PALACE_GOLD)
+            addCylinder(MatId.CANVAS_COLOR, lx, y0 + 1.26f, lz, 0.42f, 0.26f, 0.34f, 10, 1.02f, 0.88f, 0.36f, CustomWorldMat.RALLY_BRONZE_RELIEF)
             1.55f
         } else {
             addCylinder(MatId.STONE_LIGHT, lx, y0, lz, 0.44f, 0.36f, 0.28f, 8, 0.86f, 0.84f, 0.80f, CustomWorldMat.FORTRESS_PLINTH)
             addCylinder(MatId.STONE_LIGHT, lx, y0 + 0.28f, lz, 0.32f, 0.24f, 0.22f, 8, 0.94f, 0.92f, 0.87f, CustomWorldMat.PALACE_LIMESTONE)
-            addCylinder(MatId.CANVAS_COLOR, lx, y0 + 0.50f, lz, 0.16f, 0.13f, 0.12f, 8, 0.96f, 0.80f, 0.26f, CustomWorldMat.PALACE_GOLD)
+            addCylinder(MatId.CANVAS_COLOR, lx, y0 + 0.50f, lz, 0.16f, 0.13f, 0.12f, 8, 1.00f, 0.86f, 0.34f, CustomWorldMat.RALLY_BRONZE_RELIEF)
             0.58f
         }
         val poleTop = y0 + baseH + height
         addCylinder(MatId.TIMBER_DARK, lx, y0 + baseH, lz, 0.105f, 0.052f, height, 10, 0.86f, 0.78f, 0.66f)
-        // Brass mounting rings along mast + taut halyard line
+        // Chased bronze mounting rings along mast
         for (f in floatArrayOf(0.32f, 0.68f, 0.96f)) {
             val ry = y0 + baseH + height * f
             val rr = 0.108f - 0.048f * f
-            addCylinder(MatId.CANVAS_COLOR, lx, ry, lz, rr, rr, 0.08f, 10, 0.96f, 0.80f, 0.28f, CustomWorldMat.PALACE_GOLD)
+            addCylinder(MatId.CANVAS_COLOR, lx, ry, lz, rr, rr, 0.08f, 10, 1.02f, 0.88f, 0.36f, CustomWorldMat.RALLY_BRONZE_RELIEF)
         }
-        // Gilded orb, crescent collar & spearhead finial
-        addSphere(MatId.CANVAS_COLOR, lx, poleTop + 0.16f, lz, 0.17f, 0.17f, 0.17f, 5, 10, 1.00f, 0.84f, 0.30f, CustomWorldMat.PALACE_GOLD)
-        addCylinder(MatId.CANVAS_COLOR, lx, poleTop + 0.28f, lz, 0.075f, 0.008f, 0.48f, 8, 1.00f, 0.86f, 0.32f, CustomWorldMat.PALACE_GOLD)
+        // Gilded bronze orb, crescent collar & spearhead finial
+        addSphere(MatId.CANVAS_COLOR, lx, poleTop + 0.16f, lz, 0.17f, 0.17f, 0.17f, 5, 10, 1.04f, 0.90f, 0.38f, CustomWorldMat.RALLY_BRONZE_RELIEF)
+        addCylinder(MatId.CANVAS_COLOR, lx, poleTop + 0.28f, lz, 0.075f, 0.008f, 0.48f, 8, 1.04f, 0.90f, 0.38f, CustomWorldMat.RALLY_BRONZE_RELIEF)
 
-        // 7-segment gracefully undulating woven silk standard (MARKET_AWNING PBR) with gilded border & center stripe
+        // 7-segment gracefully undulating woven silk-velvet damask standard (RALLY_VELVET_DAMASK PBR) with chased bronze trim
         val normLen = sqrt(dirX * dirX + dirZ * dirZ).coerceAtLeast(1e-4f)
         val ux = dirX / normLen; val uz = dirZ / normLen
         val px = -uz; val pz = ux
@@ -592,12 +599,12 @@ internal class RallyMeshBuilder(
             val m1a = topEdge1 - h1 * 0.38f; val m1b = topEdge1 - h1 * 0.62f
             val gB0 = topEdge0 - h0 * 0.92f; val gB1 = topEdge1 - h1 * 0.92f
             val bot0 = topEdge0 - h0; val bot1 = topEdge1 - h1
-            // Gold top & bottom brocade trim
-            addDoubleSidedQuad(MatId.CANVAS_COLOR, x0, gT0, z0, x1, gT1, z1, x1, topEdge1, z1, x0, topEdge0, z0, stripeR * waveShade, stripeG * waveShade, stripeB * waveShade, CustomWorldMat.PALACE_GOLD)
-            addDoubleSidedQuad(MatId.CANVAS_COLOR, x0, m0a, z0, x1, m1a, z1, x1, gT1, z1, x0, gT0, z0, r * waveShade, g * waveShade, b * waveShade, CustomWorldMat.MARKET_AWNING)
-            addDoubleSidedQuad(MatId.CANVAS_COLOR, x0, m0b, z0, x1, m1b, z1, x1, m1a, z1, x0, m0a, z0, stripeR * waveShade, stripeG * waveShade, stripeB * waveShade, CustomWorldMat.PALACE_GOLD)
-            addDoubleSidedQuad(MatId.CANVAS_COLOR, x0, gB0, z0, x1, gB1, z1, x1, m1b, z1, x0, m0b, z0, r * waveShade, g * waveShade, b * waveShade, CustomWorldMat.MARKET_AWNING)
-            addDoubleSidedQuad(MatId.CANVAS_COLOR, x0, bot0, z0, x1, bot1, z1, x1, gB1, z1, x0, gB0, z0, stripeR * waveShade, stripeG * waveShade, stripeB * waveShade, CustomWorldMat.PALACE_GOLD)
+            // Chased bronze-gold top, center & bottom brocade trim + damask velvet fields
+            addDoubleSidedQuad(MatId.CANVAS_COLOR, x0, gT0, z0, x1, gT1, z1, x1, topEdge1, z1, x0, topEdge0, z0, stripeR * waveShade, stripeG * waveShade, stripeB * waveShade, CustomWorldMat.RALLY_BRONZE_RELIEF)
+            addDoubleSidedQuad(MatId.CANVAS_COLOR, x0, m0a, z0, x1, m1a, z1, x1, gT1, z1, x0, gT0, z0, r * waveShade, g * waveShade, b * waveShade, CustomWorldMat.RALLY_VELVET_DAMASK)
+            addDoubleSidedQuad(MatId.CANVAS_COLOR, x0, m0b, z0, x1, m1b, z1, x1, m1a, z1, x0, m0a, z0, stripeR * waveShade, stripeG * waveShade, stripeB * waveShade, CustomWorldMat.RALLY_BRONZE_RELIEF)
+            addDoubleSidedQuad(MatId.CANVAS_COLOR, x0, gB0, z0, x1, gB1, z1, x1, m1b, z1, x0, m0b, z0, r * waveShade, g * waveShade, b * waveShade, CustomWorldMat.RALLY_VELVET_DAMASK)
+            addDoubleSidedQuad(MatId.CANVAS_COLOR, x0, bot0, z0, x1, bot1, z1, x1, gB1, z1, x0, gB0, z0, stripeR * waveShade, stripeG * waveShade, stripeB * waveShade, CustomWorldMat.RALLY_BRONZE_RELIEF)
         }
         addShadowBlob(lx + 0.5f, lz + 0.4f, if (hasPlinth) 2.0f else 0.95f, if (hasPlinth) 1.8f else 0.85f)
     }
@@ -637,28 +644,28 @@ internal class RallyMeshBuilder(
             // Left (-X) & Right (+X) walls
             val l0 = pt(-fw - fold0, 0.08f, z0b); val l1 = pt(-fw - fold1, 0.08f, z1b)
             val l2 = pt(-hw, eaveH, z1t); val l3 = pt(-hw, eaveH, z0t)
-            addDoubleSidedQuad(MatId.CANVAS_COLOR, l0[0], l0[1], l0[2], l1[0], l1[1], l1[2], l2[0], l2[1], l2[2], l3[0], l3[1], l3[2], crR * 0.94f, crG * 0.94f, crB * 0.94f, CustomWorldMat.MARKET_AWNING, aoBot = 0.82f)
+            addDoubleSidedQuad(MatId.CANVAS_COLOR, l0[0], l0[1], l0[2], l1[0], l1[1], l1[2], l2[0], l2[1], l2[2], l3[0], l3[1], l3[2], crR * 0.94f, crG * 0.94f, crB * 0.94f, CustomWorldMat.RALLY_VELVET_DAMASK, aoBot = 0.82f)
             val r0 = pt(fw + fold1, 0.08f, z1b); val r1 = pt(fw + fold0, 0.08f, z0b)
             val r2 = pt(hw, eaveH, z0t); val r3 = pt(hw, eaveH, z1t)
-            addDoubleSidedQuad(MatId.CANVAS_COLOR, r0[0], r0[1], r0[2], r1[0], r1[1], r1[2], r2[0], r2[1], r2[2], r3[0], r3[1], r3[2], crR * 0.96f, crG * 0.96f, crB * 0.96f, CustomWorldMat.MARKET_AWNING, aoBot = 0.82f)
+            addDoubleSidedQuad(MatId.CANVAS_COLOR, r0[0], r0[1], r0[2], r1[0], r1[1], r1[2], r2[0], r2[1], r2[2], r3[0], r3[1], r3[2], crR * 0.96f, crG * 0.96f, crB * 0.96f, CustomWorldMat.RALLY_VELVET_DAMASK, aoBot = 0.82f)
         }
         // Back (-Z) wall
         val bl0 = pt(-fw, 0.08f, -fd); val br0 = pt(fw, 0.08f, -fd); val br1 = pt(hw, eaveH, -hd); val bl1 = pt(-hw, eaveH, -hd)
-        addDoubleSidedQuad(MatId.CANVAS_COLOR, br0[0], br0[1], br0[2], bl0[0], bl0[1], bl0[2], bl1[0], bl1[1], bl1[2], br1[0], br1[1], br1[2], crR * 0.90f, crG * 0.90f, crB * 0.90f, CustomWorldMat.MARKET_AWNING, aoBot = 0.80f)
+        addDoubleSidedQuad(MatId.CANVAS_COLOR, br0[0], br0[1], br0[2], bl0[0], bl0[1], bl0[2], bl1[0], bl1[1], bl1[2], br1[0], br1[1], br1[2], crR * 0.90f, crG * 0.90f, crB * 0.90f, CustomWorldMat.RALLY_VELVET_DAMASK, aoBot = 0.80f)
         // Front (+Z) gracefully tied-back entrance curtains!
         val fl0 = pt(-fw, 0.08f, fd); val fl1 = pt(-hw, eaveH, hd)
         val fr0 = pt(fw, 0.08f, fd); val fr1 = pt(hw, eaveH, hd)
         val fTieL = pt(-hw * 0.58f, eaveH * 0.45f, fd + 0.04f); val fTopL = pt(-hw * 0.14f, eaveH, hd)
         val fTieR = pt(hw * 0.58f, eaveH * 0.45f, fd + 0.04f); val fTopR = pt(hw * 0.14f, eaveH, hd)
         val fBotL = pt(-hw * 0.42f, 0.08f, fd); val fBotR = pt(hw * 0.42f, 0.08f, fd)
-        addDoubleSidedQuad(MatId.CANVAS_COLOR, fl0[0], fl0[1], fl0[2], fBotL[0], fBotL[1], fBotL[2], fTieL[0], fTieL[1], fTieL[2], fl1[0], fl1[1], fl1[2], crR, crG, crB, CustomWorldMat.MARKET_AWNING, aoBot = 0.82f)
-        addTri(MatId.CANVAS_COLOR, fl1[0], fl1[1], fl1[2], fTieL[0], fTieL[1], fTieL[2], fTopL[0], fTopL[1], fTopL[2], 0f, 1f, 0.5f, 0f, 1f, 1f, accentR, accentG, accentB, CustomWorldMat.MARKET_AWNING)
-        addTri(MatId.CANVAS_COLOR, fTopL[0], fTopL[1], fTopL[2], fTieL[0], fTieL[1], fTieL[2], fl1[0], fl1[1], fl1[2], 1f, 1f, 0.5f, 0f, 0f, 1f, accentR * 0.88f, accentG * 0.88f, accentB * 0.88f, CustomWorldMat.MARKET_AWNING)
-        addDoubleSidedQuad(MatId.CANVAS_COLOR, fBotR[0], fBotR[1], fBotR[2], fr0[0], fr0[1], fr0[2], fr1[0], fr1[1], fr1[2], fTieR[0], fTieR[1], fTieR[2], crR, crG, crB, CustomWorldMat.MARKET_AWNING, aoBot = 0.82f)
-        addTri(MatId.CANVAS_COLOR, fTopR[0], fTopR[1], fTopR[2], fTieR[0], fTieR[1], fTieR[2], fr1[0], fr1[1], fr1[2], 0f, 1f, 0.5f, 0f, 1f, 1f, accentR, accentG, accentB, CustomWorldMat.MARKET_AWNING)
-        addTri(MatId.CANVAS_COLOR, fr1[0], fr1[1], fr1[2], fTieR[0], fTieR[1], fTieR[2], fTopR[0], fTopR[1], fTopR[2], 1f, 1f, 0.5f, 0f, 0f, 1f, accentR * 0.88f, accentG * 0.88f, accentB * 0.88f, CustomWorldMat.MARKET_AWNING)
+        addDoubleSidedQuad(MatId.CANVAS_COLOR, fl0[0], fl0[1], fl0[2], fBotL[0], fBotL[1], fBotL[2], fTieL[0], fTieL[1], fTieL[2], fl1[0], fl1[1], fl1[2], crR, crG, crB, CustomWorldMat.RALLY_VELVET_DAMASK, aoBot = 0.82f)
+        addTri(MatId.CANVAS_COLOR, fl1[0], fl1[1], fl1[2], fTieL[0], fTieL[1], fTieL[2], fTopL[0], fTopL[1], fTopL[2], 0f, 1f, 0.5f, 0f, 1f, 1f, accentR, accentG, accentB, CustomWorldMat.RALLY_VELVET_DAMASK)
+        addTri(MatId.CANVAS_COLOR, fTopL[0], fTopL[1], fTopL[2], fTieL[0], fTieL[1], fTieL[2], fl1[0], fl1[1], fl1[2], 1f, 1f, 0.5f, 0f, 0f, 1f, accentR * 0.88f, accentG * 0.88f, accentB * 0.88f, CustomWorldMat.RALLY_VELVET_DAMASK)
+        addDoubleSidedQuad(MatId.CANVAS_COLOR, fBotR[0], fBotR[1], fBotR[2], fr0[0], fr0[1], fr0[2], fr1[0], fr1[1], fr1[2], fTieR[0], fTieR[1], fTieR[2], crR, crG, crB, CustomWorldMat.RALLY_VELVET_DAMASK, aoBot = 0.82f)
+        addTri(MatId.CANVAS_COLOR, fTopR[0], fTopR[1], fTopR[2], fTieR[0], fTieR[1], fTieR[2], fr1[0], fr1[1], fr1[2], 0f, 1f, 0.5f, 0f, 1f, 1f, accentR, accentG, accentB, CustomWorldMat.RALLY_VELVET_DAMASK)
+        addTri(MatId.CANVAS_COLOR, fr1[0], fr1[1], fr1[2], fTieR[0], fTieR[1], fTieR[2], fTopR[0], fTopR[1], fTopR[2], 1f, 1f, 0.5f, 0f, 0f, 1f, accentR * 0.88f, accentG * 0.88f, accentB * 0.88f, CustomWorldMat.RALLY_VELVET_DAMASK)
 
-        // Catenary-curved striped gabled canvas roof (6 crisp stripes x 3 slope subdivisions for authentic cloth sag!)
+        // Catenary-curved striped gabled brocade canvas roof (6 crisp stripes x 3 slope subdivisions!)
         val stripes = 6
         val slopeSegs = 3
         val roofW = hw + 0.24f
@@ -671,35 +678,38 @@ internal class RallyMeshBuilder(
             val sb = if (useAccent) accentB else crB
             for (k in 0 until slopeSegs) {
                 val u0 = k.toFloat() / slopeSegs; val u1 = (k + 1).toFloat() / slopeSegs
-                // Natural fabric catenary droop (deepest in middle of roof slope)
                 val sag0 = sin(u0 * PI.toFloat()) * 0.16f
                 val sag1 = sin(u1 * PI.toFloat()) * 0.16f
                 val xA = roofW * (1f - u0); val yA = (eaveH - 0.08f) + (topH - eaveH + 0.08f) * u0 - sag0
                 val xB = roofW * (1f - u1); val yB = (eaveH - 0.08f) + (topH - eaveH + 0.08f) * u1 - sag1
-                // Left slope
                 val la = pt(-xA, yA, z0); val lb = pt(-xA, yA, z1); val lc = pt(-xB, yB, z1); val ld = pt(-xB, yB, z0)
-                addDoubleSidedQuad(MatId.CANVAS_COLOR, la[0], la[1], la[2], lb[0], lb[1], lb[2], lc[0], lc[1], lc[2], ld[0], ld[1], ld[2], sr * 0.94f, sg * 0.94f, sb * 0.94f, CustomWorldMat.MARKET_AWNING)
-                // Right slope
+                addDoubleSidedQuad(MatId.CANVAS_COLOR, la[0], la[1], la[2], lb[0], lb[1], lb[2], lc[0], lc[1], lc[2], ld[0], ld[1], ld[2], sr * 0.94f, sg * 0.94f, sb * 0.94f, CustomWorldMat.RALLY_VELVET_DAMASK)
                 val ra = pt(xA, yA, z1); val rb = pt(xA, yA, z0); val rc = pt(xB, yB, z0); val rd = pt(xB, yB, z1)
-                addDoubleSidedQuad(MatId.CANVAS_COLOR, ra[0], ra[1], ra[2], rb[0], rb[1], rb[2], rc[0], rc[1], rc[2], rd[0], rd[1], rd[2], sr, sg, sb, CustomWorldMat.MARKET_AWNING)
+                addDoubleSidedQuad(MatId.CANVAS_COLOR, ra[0], ra[1], ra[2], rb[0], rb[1], rb[2], rc[0], rc[1], rc[2], rd[0], rd[1], rd[2], sr, sg, sb, CustomWorldMat.RALLY_VELVET_DAMASK)
             }
-            // Scalloped eaves valance with subtle gold fringe
+            // Scalloped eaves valance with chased bronze gold fringe
             val vL = pt(-roofW + 0.03f, eaveH - 0.30f, (z0 + z1) * 0.5f)
             val vR = pt(roofW - 0.03f, eaveH - 0.30f, (z0 + z1) * 0.5f)
-            addBox(MatId.CANVAS_COLOR, vL[0], vL[1], vL[2], 0.08f, 0.24f, (z1 - z0) * 0.94f, sr, sg, sb, 0.6f, CustomWorldMat.MARKET_AWNING, rotY)
-            addBox(MatId.CANVAS_COLOR, vR[0], vR[1], vR[2], 0.08f, 0.24f, (z1 - z0) * 0.94f, sr, sg, sb, 0.6f, CustomWorldMat.MARKET_AWNING, rotY)
+            addBox(MatId.CANVAS_COLOR, vL[0], vL[1], vL[2], 0.08f, 0.24f, (z1 - z0) * 0.94f, sr, sg, sb, 0.6f, CustomWorldMat.RALLY_VELVET_DAMASK, rotY)
+            addBox(MatId.CANVAS_COLOR, vR[0], vR[1], vR[2], 0.08f, 0.24f, (z1 - z0) * 0.94f, sr, sg, sb, 0.6f, CustomWorldMat.RALLY_VELVET_DAMASK, rotY)
+            addBox(MatId.CANVAS_COLOR, vL[0], vL[1] - 0.05f, vL[2], 0.10f, 0.06f, (z1 - z0) * 0.94f, 1.02f, 0.88f, 0.36f, 0.6f, CustomWorldMat.RALLY_BRONZE_RELIEF, rotY)
+            addBox(MatId.CANVAS_COLOR, vR[0], vR[1] - 0.05f, vR[2], 0.10f, 0.06f, (z1 - z0) * 0.94f, 1.02f, 0.88f, 0.36f, 0.6f, CustomWorldMat.RALLY_BRONZE_RELIEF, rotY)
         }
-        // Front & back gable triangles + gilded border
+        // Front & back gable triangles
         val rF0 = pt(0f, topH, hd); val rB0 = pt(0f, topH, -hd)
-        addTri(MatId.CANVAS_COLOR, fl1[0], fl1[1], fl1[2], fr1[0], fr1[1], fr1[2], rF0[0], rF0[1], rF0[2], 0f, 0f, 1f, 0f, 0.5f, 1f, accentR, accentG, accentB, CustomWorldMat.MARKET_AWNING)
-        addTri(MatId.CANVAS_COLOR, br1[0], br1[1], br1[2], bl1[0], bl1[1], bl1[2], rB0[0], rB0[1], rB0[2], 0f, 0f, 1f, 0f, 0.5f, 1f, accentR * 0.88f, accentG * 0.88f, accentB * 0.88f, CustomWorldMat.MARKET_AWNING)
-        // Timber ridge pole, twin upright masts, gilded brass finials & fluttering miniature roof pennants
+        addTri(MatId.CANVAS_COLOR, fl1[0], fl1[1], fl1[2], fr1[0], fr1[1], fr1[2], rF0[0], rF0[1], rF0[2], 0f, 0f, 1f, 0f, 0.5f, 1f, accentR, accentG, accentB, CustomWorldMat.RALLY_VELVET_DAMASK)
+        addTri(MatId.CANVAS_COLOR, br1[0], br1[1], br1[2], bl1[0], bl1[1], bl1[2], rB0[0], rB0[1], rB0[2], 0f, 0f, 1f, 0f, 0.5f, 1f, accentR * 0.88f, accentG * 0.88f, accentB * 0.88f, CustomWorldMat.RALLY_VELVET_DAMASK)
+        // Timber ridge pole, twin upright masts, chased bronze finials & miniature fluttering roof pennants!
         val rBack = pt(0f, topH, -hd - 0.22f); val rFront = pt(0f, topH, hd + 0.28f)
         addBeam(MatId.TIMBER_DARK, rBack[0], rBack[1], rBack[2], rFront[0], rFront[1], rFront[2], 0.068f, 0.068f, 8)
         for (ez in floatArrayOf(-hd, hd)) {
-            val pB = pt(0f, 0.08f, ez); val pT = pt(0f, topH + 0.52f, ez)
-            addBeam(MatId.TIMBER_DARK, pB[0], pB[1], pB[2], pT[0], pT[1], pT[2], 0.062f, 0.048f, 8)
-            addSphere(MatId.CANVAS_COLOR, pT[0], pT[1] + 0.08f, pT[2], 0.12f, 0.12f, 0.12f, 5, 8, 0.98f, 0.82f, 0.28f, CustomWorldMat.PALACE_GOLD)
+            val pB = pt(0f, 0.08f, ez); val pT = pt(0f, topH + 0.66f, ez)
+            addBeam(MatId.TIMBER_DARK, pB[0], pB[1], pB[2], pT[0], pT[1], pT[2], 0.062f, 0.044f, 8)
+            addSphere(MatId.CANVAS_COLOR, pT[0], pT[1] + 0.08f, pT[2], 0.12f, 0.12f, 0.12f, 5, 8, 1.02f, 0.88f, 0.36f, CustomWorldMat.RALLY_BRONZE_RELIEF)
+            val pnA = pt(0f, topH + 0.38f, ez); val pnB = pt(0f, topH + 0.60f, ez)
+            val pnTip = pt(0.62f, topH + 0.46f, ez + 0.12f)
+            addTri(MatId.CANVAS_COLOR, pnA[0], pnA[1], pnA[2], pnTip[0], pnTip[1], pnTip[2], pnB[0], pnB[1], pnB[2], 0f, 0f, 1f, 0.5f, 0f, 1f, accentR, accentG, accentB, CustomWorldMat.RALLY_VELVET_DAMASK)
+            addTri(MatId.CANVAS_COLOR, pnB[0], pnB[1], pnB[2], pnTip[0], pnTip[1], pnTip[2], pnA[0], pnA[1], pnA[2], 0f, 1f, 1f, 0.5f, 0f, 0f, accentR * 0.88f, accentG * 0.88f, accentB * 0.88f, CustomWorldMat.RALLY_VELVET_DAMASK)
         }
         // Hanging wrought-iron & warm-glowing camp lantern suspended from front ridge overhang!
         val lTop = pt(0f, topH - 0.02f, hd + 0.22f)

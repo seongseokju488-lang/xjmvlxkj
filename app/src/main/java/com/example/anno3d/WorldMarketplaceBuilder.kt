@@ -764,8 +764,9 @@ object WorldMarketplaceBuilder {
         // South balustrades with wide central promenade entry
         balustradeSegment(-20.4f, 16.18f, -2.8f, 16.58f, true)
         balustradeSegment(2.8f, 16.18f, 20.4f, 16.58f, true)
-        // East balustrade
-        balustradeSegment(20.18f, -16.0f, 20.58f, 16.0f, false)
+        // East balustrade (cleanly open for East Market Gate at z: -2.85..+2.85)
+        balustradeSegment(20.18f, -16.0f, 20.58f, -3.2f, false)
+        balustradeSegment(20.18f, 3.2f, 20.58f, 16.0f, false)
         // West balustrade (cleanly open for West Market Gate at z: -2.85..+2.85)
         balustradeSegment(-20.58f, -16.0f, -20.18f, -3.2f, false)
         balustradeSegment(-20.58f, 3.2f, -20.18f, 16.0f, false)

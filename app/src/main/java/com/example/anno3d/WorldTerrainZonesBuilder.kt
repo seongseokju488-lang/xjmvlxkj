@@ -1335,6 +1335,26 @@ object WorldTerrainZonesBuilder {
             val cx = WorldGeography.CARRIAGE_WORKSHOP_X; val cz = WorldGeography.CARRIAGE_WORKSHOP_Z
             WorldCarriageWorkshopData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
+        val armorWorkshopF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldArmorWorkshopBuilder.buildArmorWorkshop()
+            val cx = WorldGeography.ARMOR_WORKSHOP_X; val cz = WorldGeography.ARMOR_WORKSHOP_Z
+            WorldArsenalMeshData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        val arrowWorkshopF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldArrowWorkshopBuilder.buildArrowWorkshop()
+            val cx = WorldGeography.ARROW_WORKSHOP_X; val cz = WorldGeography.ARROW_WORKSHOP_Z
+            WorldArsenalMeshData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        val pikeWorkshopF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldPikeWorkshopBuilder.buildPikeWorkshop()
+            val cx = WorldGeography.PIKE_WORKSHOP_X; val cz = WorldGeography.PIKE_WORKSHOP_Z
+            WorldArsenalMeshData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        val cannonWorkshopF = if (includeAurelia) pool.submit(Callable {
+            val d = WorldCannonWorkshopBuilder.buildCannonWorkshop()
+            val cx = WorldGeography.CANNON_WORKSHOP_X; val cz = WorldGeography.CANNON_WORKSHOP_Z
+            WorldArsenalMeshData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
         val flowerMeadowsF = pool.submit(Callable {
             WorldFlowerMeadowsBuilder.buildFlowerMeadows(includeAurelia, includeOuter)
         })
@@ -1391,6 +1411,10 @@ object WorldTerrainZonesBuilder {
             val sandQuarry = sandQuarryF?.get()
             val glassworks = glassworksF?.get()
             val carriageWorkshop = carriageWorkshopF?.get()
+            val armorWorkshop = armorWorkshopF?.get()
+            val arrowWorkshop = arrowWorkshopF?.get()
+            val pikeWorkshop = pikeWorkshopF?.get()
+            val cannonWorkshop = cannonWorkshopF?.get()
             val flowerMeadows = flowerMeadowsF.get()
             val coralReefs = coralReefsF.get()
             val mudflats = mudflatsF.get()
@@ -1434,6 +1458,10 @@ object WorldTerrainZonesBuilder {
             sandQuarry?.let { allChunks.addAll(it.matChunks) }
             glassworks?.let { allChunks.addAll(it.matChunks) }
             carriageWorkshop?.let { allChunks.addAll(it.matChunks) }
+            armorWorkshop?.let { allChunks.addAll(it.matChunks) }
+            arrowWorkshop?.let { allChunks.addAll(it.matChunks) }
+            pikeWorkshop?.let { allChunks.addAll(it.matChunks) }
+            cannonWorkshop?.let { allChunks.addAll(it.matChunks) }
             allChunks.addAll(flowerMeadows.matChunks)
             allChunks.addAll(coralReefs.matChunks)
             allChunks.addAll(mudflats.matChunks)
@@ -1475,6 +1503,10 @@ object WorldTerrainZonesBuilder {
                     (sandQuarry?.shadowVerts?.size ?: 0) +
                     (glassworks?.shadowVerts?.size ?: 0) +
                     (carriageWorkshop?.shadowVerts?.size ?: 0) +
+                    (armorWorkshop?.shadowVerts?.size ?: 0) +
+                    (arrowWorkshop?.shadowVerts?.size ?: 0) +
+                    (pikeWorkshop?.shadowVerts?.size ?: 0) +
+                    (cannonWorkshop?.shadowVerts?.size ?: 0) +
                     flowerMeadows.shadowVerts.size +
                     mudflats.shadowVerts.size +
                     (citadelWall?.shadowVerts?.size ?: 0)
@@ -1521,6 +1553,10 @@ object WorldTerrainZonesBuilder {
             sandQuarry?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
             glassworks?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
             carriageWorkshop?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            armorWorkshop?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            arrowWorkshop?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            pikeWorkshop?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            cannonWorkshop?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
             if (flowerMeadows.shadowVerts.isNotEmpty()) {
                 System.arraycopy(flowerMeadows.shadowVerts, 0, combinedShadows, sOff, flowerMeadows.shadowVerts.size)
                 sOff += flowerMeadows.shadowVerts.size
@@ -1564,6 +1600,10 @@ object WorldTerrainZonesBuilder {
                     (sandQuarry?.waterVerts?.size ?: 0) +
                     (glassworks?.waterVerts?.size ?: 0) +
                     (carriageWorkshop?.waterVerts?.size ?: 0) +
+                    (armorWorkshop?.waterVerts?.size ?: 0) +
+                    (arrowWorkshop?.waterVerts?.size ?: 0) +
+                    (pikeWorkshop?.waterVerts?.size ?: 0) +
+                    (cannonWorkshop?.waterVerts?.size ?: 0) +
                     mudflats.waterVerts.size
             )
             var wOff = 0
@@ -1594,6 +1634,10 @@ object WorldTerrainZonesBuilder {
             sandQuarry?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
             glassworks?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
             carriageWorkshop?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            armorWorkshop?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            arrowWorkshop?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            pikeWorkshop?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            cannonWorkshop?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
             if (mudflats.waterVerts.isNotEmpty()) {
                 System.arraycopy(mudflats.waterVerts, 0, combinedWater, wOff, mudflats.waterVerts.size)
                 wOff += mudflats.waterVerts.size
@@ -1604,7 +1648,7 @@ object WorldTerrainZonesBuilder {
     }
 
     fun buildZonePhase(includeAurelia: Boolean, includeOuter: Boolean): WorldTerrainZonesData {
-        val workers = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 8)
+        val workers = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 6)
         val pool = Executors.newFixedThreadPool(workers) { r ->
             Thread(r, "TerrainZoneWorker").apply {
                 isDaemon = true
@@ -1626,6 +1670,7 @@ object WorldTerrainZonesBuilder {
     }
 
     private fun forestBiomeStyleFor(x: Float, z: Float): ForestBiomeStyle {
+        if (WorldGeography.isTemperateUnifiedStyle) return ForestBiomeStyle.TEMPERATE
         return when {
             x in WorldGeography.TIER4_MIN_X..WorldGeography.TIER4_MAX_X &&
                 z in WorldGeography.TIER4_MIN_Z..WorldGeography.TIER4_MAX_Z -> ForestBiomeStyle.NORDIC
@@ -3664,9 +3709,10 @@ object WorldTerrainZonesBuilder {
             val isOuterLake = !isAureliaCoord(lake.x, lake.z)
             if (!isOuterLake && !includeAurelia) continue
             if (isOuterLake && !includeOuter) continue
-            val lakeStep = if (isOuterLake) 13f else 9f
+            val maxR = max(lake.rx, lake.rz)
+            val lakeStep = max(if (isOuterLake) 13f else 9f, maxR / 28f)
             val wy = lake.waterY
-            val pad = max(lake.rx, lake.rz) * 1.32f
+            val pad = maxR * 1.32f
             val lMinX = lake.x - pad
             val lMaxX = lake.x + pad
             val lMinZ = lake.z - pad

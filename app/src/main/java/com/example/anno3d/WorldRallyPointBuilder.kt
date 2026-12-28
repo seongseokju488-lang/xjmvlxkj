@@ -62,6 +62,14 @@ object WorldRallyPointBuilder {
                 m.addBox(MatId.CANVAS_COLOR, gx, gy, gz, 0.42f, 0.03f, 0.62f, 0.32f, 0.34f, 0.38f, 0.8f, CustomWorldMat.SMELTER_IRON)
             }
         }
+        // 8 Ornate Wrought-Iron & Chased Bronze Avenue Lamp Standards lining the main cobblestone avenues!
+        for (lz in floatArrayOf(-15.2f, -9.2f, 3.8f)) {
+            WorldRallyPointDetails.addAvenueLanternPost(m, -4.15f, lz, armDirX =  1f)
+            WorldRallyPointDetails.addAvenueLanternPost(m,  4.15f, lz, armDirX = -1f)
+        }
+        for (lx in floatArrayOf(-15.8f, 15.8f)) {
+            WorldRallyPointDetails.addAvenueLanternPost(m, lx, -5.58f, armDirZ = 1f)
+        }
 
         // =========================================================================
         // 2. GRAND CENTRAL 16-POINT IMPERIAL COMPASS ROSE MOSAIC PLAZA
@@ -112,6 +120,12 @@ object WorldRallyPointBuilder {
         buildCoveredSupplyWagon(m, 19.6f, 6.6f)
         buildStoneWateringTroughAndHay(m, 19.2f, 13.6f)
 
+        // Formal trimmed European boxwood hedges framing the outer north & south perimeter wall bases
+        WorldRallyPointDetails.addTrimmedBoxwoodHedge(m, -21.8f, -19.85f, -7.8f, -19.85f, 9)
+        WorldRallyPointDetails.addTrimmedBoxwoodHedge(m,   7.8f, -19.85f, 21.8f, -19.85f, 9)
+        WorldRallyPointDetails.addTrimmedBoxwoodHedge(m, -21.8f,  19.85f, -15.4f, 19.85f, 5)
+        WorldRallyPointDetails.addTrimmedBoxwoodHedge(m,  15.4f,  19.85f,  21.8f, 19.85f, 5)
+
         // Stately multi-branch Aurelia Oaks framing the rally ground perimeter
         m.addPerimeterOak(-24.8f, -15.5f, 1.08f)
         m.addPerimeterOak( 24.8f, -15.5f, 1.04f)
@@ -126,24 +140,30 @@ object WorldRallyPointBuilder {
     private fun buildCompassRosePlaza(m: RallyMeshBuilder) {
         val cX = 0f; val cZ = -2.2f
         val cY = m.gy(cX, cZ) + 0.072f
-        // Multi-ring stepped circular mosaic plaza (28 smooth segments!)
-        m.addCylinder(MatId.STONE_LIGHT, cX, cY, cZ, 5.25f, 5.15f, 0.08f, 28, 0.88f, 0.86f, 0.81f, CustomWorldMat.FORTRESS_ASHLAR)
-        m.addCylinder(MatId.STONE_LIGHT, cX, cY + 0.08f, cZ, 4.88f, 4.82f, 0.045f, 28, 0.95f, 0.93f, 0.88f, CustomWorldMat.PALACE_LIMESTONE)
-        m.addCylinder(MatId.CANVAS_COLOR, cX, cY + 0.125f, cZ, 4.52f, 4.50f, 0.022f, 28, 0.95f, 0.79f, 0.28f, CustomWorldMat.PALACE_GOLD)
-        m.addCylinder(MatId.ROOF_SLATE, cX, cY + 0.145f, cZ, 4.38f, 4.35f, 0.028f, 28, 0.50f, 0.53f, 0.60f, CustomWorldMat.PALACE_MANSARD)
-        m.addCylinder(MatId.STONE_LIGHT, cX, cY + 0.172f, cZ, 3.88f, 3.85f, 0.025f, 28, 0.95f, 0.92f, 0.86f, CustomWorldMat.PALACE_LIMESTONE)
+        // Multi-ring stepped circular inlaid travertine & basalt mosaic plaza (32 smooth segments, RALLY_PARADE_MOSAIC PBR!)
+        m.addCylinder(MatId.STONE_LIGHT, cX, cY, cZ, 5.45f, 5.32f, 0.08f, 32, 0.90f, 0.88f, 0.83f, CustomWorldMat.FORTRESS_ASHLAR)
+        m.addCylinder(MatId.STONE_LIGHT, cX, cY + 0.08f, cZ, 5.04f, 4.98f, 0.048f, 32, 0.98f, 0.96f, 0.92f, CustomWorldMat.RALLY_PARADE_MOSAIC, uvRepeats = 5f)
+        m.addCylinder(MatId.CANVAS_COLOR, cX, cY + 0.128f, cZ, 4.60f, 4.58f, 0.026f, 32, 1.02f, 0.88f, 0.36f, CustomWorldMat.RALLY_BRONZE_RELIEF)
+        m.addCylinder(MatId.ROOF_SLATE, cX, cY + 0.152f, cZ, 4.44f, 4.40f, 0.028f, 32, 0.54f, 0.57f, 0.64f, CustomWorldMat.PALACE_MANSARD)
+        m.addCylinder(MatId.STONE_LIGHT, cX, cY + 0.178f, cZ, 3.94f, 3.90f, 0.026f, 32, 0.98f, 0.96f, 0.91f, CustomWorldMat.RALLY_PARADE_MOSAIC, uvRepeats = 4f)
 
-        // 16-Point 3D Beveled Heraldic Compass Star (8 major + 8 minor faceted rays!)
-        val starY = cY + 0.198f
-        val ridgeY = starY + 0.065f
+        // 16 Raised Chased-Bronze Degree-Tick Plaques set around the dark basalt compass azimuth ring!
+        val starY = cY + 0.204f
+        val ridgeY = starY + 0.072f
         for (p in 0 until 16) {
             val ang = p.toFloat() * (PI.toFloat() / 8f)
             val isCardinal = (p % 4 == 0)
             val isIntercardinal = (p % 2 == 0) && !isCardinal
+            val pxTick = cX + cos(ang) * 4.18f
+            val pzTick = cZ + sin(ang) * 4.18f
+            val tickW = if (isCardinal) 0.22f else 0.11f
+            val tickL = if (isCardinal) 0.42f else 0.26f
+            m.addBox(MatId.CANVAS_COLOR, pxTick, cY + 0.182f, pzTick, tickL, 0.032f, tickW, 1.04f, 0.90f, 0.38f, 0.6f, CustomWorldMat.RALLY_BRONZE_RELIEF, rotY = -ang)
+
             val tipR = when {
-                isCardinal -> 3.82f
-                isIntercardinal -> 2.95f
-                else -> 2.05f
+                isCardinal -> 3.86f
+                isIntercardinal -> 2.98f
+                else -> 2.08f
             }
             val sideAng = if (isCardinal) PI.toFloat() * 0.072f else if (isIntercardinal) PI.toFloat() * 0.058f else PI.toFloat() * 0.042f
             val baseR = 0.96f
@@ -153,34 +173,44 @@ object WorldRallyPointBuilder {
             val midR = baseR * 0.92f
             val mx = cX + cos(ang) * midR; val mz = cZ + sin(ang) * midR
             if (isCardinal) {
-                m.addTri(MatId.CANVAS_COLOR, mx, ridgeY, mz, lx, starY, lz, tx, starY, tz, 0f, 0f, 1f, 0f, 0.5f, 1f, 0.78f, 0.16f, 0.15f, CustomWorldMat.MARKET_AWNING)
-                m.addTri(MatId.CANVAS_COLOR, mx, ridgeY, mz, tx, starY, tz, rx, starY, rz, 0f, 0f, 0.5f, 1f, 1f, 0f, 0.98f, 0.82f, 0.28f, CustomWorldMat.PALACE_GOLD)
+                m.addTri(MatId.CANVAS_COLOR, mx, ridgeY, mz, lx, starY, lz, tx, starY, tz, 0f, 0f, 1f, 0f, 0.5f, 1f, 0.80f, 0.15f, 0.15f, CustomWorldMat.RALLY_VELVET_DAMASK)
+                m.addTri(MatId.CANVAS_COLOR, mx, ridgeY, mz, tx, starY, tz, rx, starY, rz, 0f, 0f, 0.5f, 1f, 1f, 0f, 1.04f, 0.90f, 0.38f, CustomWorldMat.RALLY_BRONZE_RELIEF)
             } else if (isIntercardinal) {
-                m.addTri(MatId.ROOF_SLATE, mx, ridgeY - 0.015f, mz, lx, starY, lz, tx, starY, tz, 0f, 0f, 1f, 0f, 0.5f, 1f, 0.42f, 0.46f, 0.54f, CustomWorldMat.PALACE_MANSARD)
-                m.addTri(MatId.CANVAS_COLOR, mx, ridgeY - 0.015f, mz, tx, starY, tz, rx, starY, rz, 0f, 0f, 0.5f, 1f, 1f, 0f, 0.92f, 0.76f, 0.26f, CustomWorldMat.PALACE_GOLD)
+                m.addTri(MatId.ROOF_SLATE, mx, ridgeY - 0.015f, mz, lx, starY, lz, tx, starY, tz, 0f, 0f, 1f, 0f, 0.5f, 1f, 0.44f, 0.48f, 0.56f, CustomWorldMat.PALACE_MANSARD)
+                m.addTri(MatId.CANVAS_COLOR, mx, ridgeY - 0.015f, mz, tx, starY, tz, rx, starY, rz, 0f, 0f, 0.5f, 1f, 1f, 0f, 0.98f, 0.84f, 0.34f, CustomWorldMat.RALLY_BRONZE_RELIEF)
             } else {
-                m.addTri(MatId.STONE_LIGHT, mx, starY + 0.025f, mz, lx, starY, lz, tx, starY, tz, 0f, 0f, 1f, 0f, 0.5f, 1f, 0.78f, 0.76f, 0.72f, CustomWorldMat.FORTRESS_ASHLAR)
-                m.addTri(MatId.STONE_LIGHT, mx, starY + 0.025f, mz, tx, starY, tz, rx, starY, rz, 0f, 0f, 0.5f, 1f, 1f, 0f, 0.90f, 0.87f, 0.81f, CustomWorldMat.PALACE_LIMESTONE)
+                m.addTri(MatId.STONE_LIGHT, mx, starY + 0.028f, mz, lx, starY, lz, tx, starY, tz, 0f, 0f, 1f, 0f, 0.5f, 1f, 0.80f, 0.78f, 0.74f, CustomWorldMat.FORTRESS_ASHLAR)
+                m.addTri(MatId.STONE_LIGHT, mx, starY + 0.028f, mz, tx, starY, tz, rx, starY, rz, 0f, 0f, 0.5f, 1f, 1f, 0f, 0.94f, 0.91f, 0.86f, CustomWorldMat.PALACE_LIMESTONE)
             }
         }
-        // Embossed Central Gilded-Bronze Imperial Sunburst Medallion
-        m.addCylinder(MatId.CANVAS_COLOR, cX, starY, cZ, 1.18f, 1.06f, 0.08f, 20, 0.96f, 0.80f, 0.28f, CustomWorldMat.PALACE_GOLD)
-        m.addCylinder(MatId.CANVAS_COLOR, cX, starY + 0.08f, cZ, 0.82f, 0.76f, 0.045f, 20, 0.74f, 0.15f, 0.15f, CustomWorldMat.MARKET_AWNING)
-        m.addSphere(MatId.CANVAS_COLOR, cX, starY + 0.12f, cZ, 0.36f, 0.11f, 0.36f, 5, 12, 1.00f, 0.85f, 0.32f, CustomWorldMat.PALACE_GOLD)
+        // Richly Layered Chased-Bronze Sunburst & Crown Medallion Centerpiece
+        m.addCylinder(MatId.CANVAS_COLOR, cX, starY, cZ, 1.24f, 1.10f, 0.09f, 24, 1.02f, 0.88f, 0.36f, CustomWorldMat.RALLY_BRONZE_RELIEF)
+        m.addCylinder(MatId.CANVAS_COLOR, cX, starY + 0.09f, cZ, 0.86f, 0.80f, 0.05f, 24, 0.78f, 0.14f, 0.15f, CustomWorldMat.RALLY_VELVET_DAMASK)
+        m.addCylinder(MatId.CANVAS_COLOR, cX, starY + 0.14f, cZ, 0.52f, 0.44f, 0.04f, 16, 1.04f, 0.90f, 0.38f, CustomWorldMat.RALLY_BRONZE_RELIEF)
+        m.addSphere(MatId.CANVAS_COLOR, cX, starY + 0.18f, cZ, 0.30f, 0.13f, 0.30f, 5, 12, 1.06f, 0.92f, 0.40f, CustomWorldMat.RALLY_BRONZE_RELIEF)
 
-        // 4 Low Carved Limestone & Forged-Iron Inspection Benches on the outer diagonal rim (clear of avenues!)
+        // 4 Sculpted Limestone Inspection Benches with Curved Armrests + 4 Flanking Bronze Obelisk Lamp Standards!
         for (k in 0 until 4) {
             val ba = (PI.toFloat() * 0.25f) + k * (PI.toFloat() * 0.5f)
-            val bx = cX + cos(ba) * 5.75f
-            val bz = cZ + sin(ba) * 5.75f
+            val bx = cX + cos(ba) * 5.82f
+            val bz = cZ + sin(ba) * 5.82f
             val by = m.gy(bx, bz) - 0.02f
             val rot = -ba + PI.toFloat() * 0.5f
-            m.addBox(MatId.STONE_LIGHT, bx, by + 0.38f, bz, 1.72f, 0.14f, 0.56f, 0.94f, 0.92f, 0.87f, 0.55f, CustomWorldMat.PALACE_LIMESTONE, rot)
+            m.addBox(MatId.STONE_LIGHT, bx, by + 0.38f, bz, 1.82f, 0.15f, 0.60f, 0.96f, 0.94f, 0.89f, 0.55f, CustomWorldMat.PALACE_LIMESTONE, rot)
             val cs = cos(rot); val sn = sin(rot)
-            for (lx in floatArrayOf(-0.62f, 0.62f)) {
+            for (lx in floatArrayOf(-0.68f, 0.68f)) {
                 val px = bx + lx * cs; val pz = bz + lx * sn
-                m.addBox(MatId.CANVAS_COLOR, px, by, pz, 0.16f, 0.38f, 0.48f, 0.34f, 0.36f, 0.40f, 0.6f, CustomWorldMat.SMELTER_IRON, rot)
+                m.addBox(MatId.CANVAS_COLOR, px, by, pz, 0.18f, 0.38f, 0.50f, 0.34f, 0.36f, 0.40f, 0.6f, CustomWorldMat.SMELTER_IRON, rot)
+                // Sculpted stone & bronze scroll armrests at bench ends
+                val ax = bx + (lx * 1.18f) * cs; val az = bz + (lx * 1.18f) * sn
+                m.addBox(MatId.STONE_LIGHT, ax, by + 0.53f, az, 0.14f, 0.22f, 0.54f, 0.95f, 0.93f, 0.88f, 0.55f, CustomWorldMat.PALACE_LIMESTONE, rot)
+                m.addSphere(MatId.CANVAS_COLOR, ax, by + 0.77f, az, 0.08f, 0.08f, 0.08f, 4, 6, 1.02f, 0.88f, 0.36f, CustomWorldMat.RALLY_BRONZE_RELIEF)
             }
+            // Classical Bronze-Inlaid Obelisk Parade Lamp flanking each diagonal quadrant outside the bench!
+            val obAng = ba + 0.30f
+            val ox = cX + cos(obAng) * 6.35f
+            val oz = cZ + sin(obAng) * 6.35f
+            WorldRallyPointDetails.addParadeObeliskLamp(m, ox, oz)
         }
     }
 
@@ -194,38 +224,38 @@ object WorldRallyPointBuilder {
         )
         for (sec in sectors) {
             val hw = sec.w * 0.5f; val hd = sec.d * 0.5f
-            // Dressed limestone outer curb framing a finely paved staging pad
-            m.addTerrainPatch(MatId.STONE_LIGHT, CustomWorldMat.FORTRESS_ASHLAR, sec.cx - hw - 0.32f, sec.cz - hd - 0.32f, sec.cx + hw + 0.32f, sec.cz + hd + 0.32f, 4, 3, 0.056f, 0.34f, 0.88f, 0.86f, 0.81f)
-            m.addTerrainPatch(MatId.STONE_LIGHT, CustomWorldMat.PALACE_LIMESTONE, sec.cx - hw, sec.cz - hd, sec.cx + hw, sec.cz + hd, 4, 3, 0.066f, 0.30f, 0.93f, 0.91f, 0.86f)
-            // Recessed branch-colored heraldic border strips (woven mosaic tint)
-            val bw = 0.38f
-            m.addTerrainPatch(MatId.CANVAS_COLOR, CustomWorldMat.MARKET_AWNING, sec.cx - hw, sec.cz - hd, sec.cx + hw, sec.cz - hd + bw, 4, 1, 0.076f, 0.5f, sec.r, sec.g, sec.b)
-            m.addTerrainPatch(MatId.CANVAS_COLOR, CustomWorldMat.MARKET_AWNING, sec.cx - hw, sec.cz + hd - bw, sec.cx + hw, sec.cz + hd, 4, 1, 0.076f, 0.5f, sec.r, sec.g, sec.b)
-            m.addTerrainPatch(MatId.CANVAS_COLOR, CustomWorldMat.MARKET_AWNING, sec.cx - hw, sec.cz - hd, sec.cx - hw + bw, sec.cz + hd, 1, 3, 0.076f, 0.5f, sec.r, sec.g, sec.b)
-            m.addTerrainPatch(MatId.CANVAS_COLOR, CustomWorldMat.MARKET_AWNING, sec.cx + hw - bw, sec.cz - hd, sec.cx + hw, sec.cz + hd, 1, 3, 0.076f, 0.5f, sec.r, sec.g, sec.b)
-            // Crisp travertine squad-alignment rank lines + gilded commander marker square at center front
+            // Dressed limestone outer curb framing a bespoke inlaid RALLY_PARADE_MOSAIC staging pad!
+            m.addTerrainPatch(MatId.STONE_LIGHT, CustomWorldMat.FORTRESS_ASHLAR, sec.cx - hw - 0.34f, sec.cz - hd - 0.34f, sec.cx + hw + 0.34f, sec.cz + hd + 0.34f, 4, 3, 0.056f, 0.34f, 0.88f, 0.86f, 0.81f)
+            m.addTerrainPatch(MatId.STONE_LIGHT, CustomWorldMat.RALLY_PARADE_MOSAIC, sec.cx - hw, sec.cz - hd, sec.cx + hw, sec.cz + hd, 4, 3, 0.068f, 0.28f, 0.96f, 0.94f, 0.90f)
+            // Recessed branch-colored woven damask heraldic border strips (RALLY_VELVET_DAMASK!)
+            val bw = 0.40f
+            m.addTerrainPatch(MatId.CANVAS_COLOR, CustomWorldMat.RALLY_VELVET_DAMASK, sec.cx - hw, sec.cz - hd, sec.cx + hw, sec.cz - hd + bw, 4, 1, 0.078f, 0.5f, sec.r, sec.g, sec.b)
+            m.addTerrainPatch(MatId.CANVAS_COLOR, CustomWorldMat.RALLY_VELVET_DAMASK, sec.cx - hw, sec.cz + hd - bw, sec.cx + hw, sec.cz + hd, 4, 1, 0.078f, 0.5f, sec.r, sec.g, sec.b)
+            m.addTerrainPatch(MatId.CANVAS_COLOR, CustomWorldMat.RALLY_VELVET_DAMASK, sec.cx - hw, sec.cz - hd, sec.cx - hw + bw, sec.cz + hd, 1, 3, 0.078f, 0.5f, sec.r, sec.g, sec.b)
+            m.addTerrainPatch(MatId.CANVAS_COLOR, CustomWorldMat.RALLY_VELVET_DAMASK, sec.cx + hw - bw, sec.cz - hd, sec.cx + hw, sec.cz + hd, 1, 3, 0.078f, 0.5f, sec.r, sec.g, sec.b)
+            // Crisp inlaid bronze-edged squad-alignment rank lines + chased bronze commander podium plaque
             for (row in -1..1) {
                 val rz = sec.cz + row * (sec.d * 0.24f)
-                m.addTerrainPatch(MatId.STONE_LIGHT, CustomWorldMat.PALACE_LIMESTONE, sec.cx - hw + 0.95f, rz - 0.08f, sec.cx + hw - 0.95f, rz + 0.08f, 3, 1, 0.078f, 0.5f, 0.99f, 0.97f, 0.91f)
+                m.addTerrainPatch(MatId.STONE_LIGHT, CustomWorldMat.PALACE_LIMESTONE, sec.cx - hw + 0.95f, rz - 0.08f, sec.cx + hw - 0.95f, rz + 0.08f, 3, 1, 0.080f, 0.5f, 0.99f, 0.97f, 0.91f)
             }
             val cmdZ = sec.cz - hd + 1.05f
-            val cmdY = m.gy(sec.cx, cmdZ) + 0.076f
-            m.addBox(MatId.CANVAS_COLOR, sec.cx, cmdY, cmdZ, 0.92f, 0.03f, 0.92f, 0.96f, 0.80f, 0.28f, 0.6f, CustomWorldMat.PALACE_GOLD)
-            m.addBox(MatId.STONE_LIGHT, sec.cx, cmdY + 0.025f, cmdZ, 0.68f, 0.025f, 0.68f, 0.95f, 0.93f, 0.88f, 0.6f, CustomWorldMat.PALACE_LIMESTONE)
+            val cmdY = m.gy(sec.cx, cmdZ) + 0.078f
+            m.addBox(MatId.CANVAS_COLOR, sec.cx, cmdY, cmdZ, 1.02f, 0.036f, 1.02f, 1.02f, 0.88f, 0.36f, 0.6f, CustomWorldMat.RALLY_BRONZE_RELIEF)
+            m.addBox(MatId.STONE_LIGHT, sec.cx, cmdY + 0.032f, cmdZ, 0.72f, 0.026f, 0.72f, 0.96f, 0.94f, 0.89f, 0.6f, CustomWorldMat.PALACE_LIMESTONE)
 
-            // 4 Sculpted Octagonal Limestone Corner Bollards with Branch Collars & Brass Acorn Finials
+            // 4 Sculpted Octagonal Limestone Corner Bollards with Damask Collars & Chased Bronze Acorn Finials
             for (sx in floatArrayOf(-hw, hw)) {
                 for (sz in floatArrayOf(-hd, hd)) {
                     val bx = sec.cx + sx; val bz = sec.cz + sz
                     val by = m.gy(bx, bz) - 0.05f
-                    m.addCylinder(MatId.STONE_LIGHT, bx, by, bz, 0.34f, 0.28f, 0.22f, 8, 0.85f, 0.83f, 0.78f, CustomWorldMat.FORTRESS_PLINTH)
-                    m.addCylinder(MatId.STONE_LIGHT, bx, by + 0.22f, bz, 0.24f, 0.21f, 0.64f, 8, 0.93f, 0.91f, 0.86f, CustomWorldMat.PALACE_LIMESTONE)
-                    m.addCylinder(MatId.CANVAS_COLOR, bx, by + 0.86f, bz, 0.26f, 0.26f, 0.14f, 8, sec.r, sec.g, sec.b, CustomWorldMat.MARKET_AWNING)
-                    m.addCylinder(MatId.STONE_LIGHT, bx, by + 1.00f, bz, 0.28f, 0.20f, 0.10f, 8, 0.96f, 0.94f, 0.89f, CustomWorldMat.PALACE_LIMESTONE)
-                    m.addSphere(MatId.CANVAS_COLOR, bx, by + 1.22f, bz, 0.13f, 0.16f, 0.13f, 5, 8, 0.98f, 0.82f, 0.28f, CustomWorldMat.PALACE_GOLD)
+                    m.addCylinder(MatId.STONE_LIGHT, bx, by, bz, 0.36f, 0.29f, 0.22f, 8, 0.85f, 0.83f, 0.78f, CustomWorldMat.FORTRESS_PLINTH)
+                    m.addCylinder(MatId.STONE_LIGHT, bx, by + 0.22f, bz, 0.25f, 0.21f, 0.64f, 8, 0.93f, 0.91f, 0.86f, CustomWorldMat.PALACE_LIMESTONE)
+                    m.addCylinder(MatId.CANVAS_COLOR, bx, by + 0.86f, bz, 0.27f, 0.27f, 0.14f, 8, sec.r, sec.g, sec.b, CustomWorldMat.RALLY_VELVET_DAMASK)
+                    m.addCylinder(MatId.STONE_LIGHT, bx, by + 1.00f, bz, 0.29f, 0.20f, 0.10f, 8, 0.96f, 0.94f, 0.89f, CustomWorldMat.PALACE_LIMESTONE)
+                    m.addSphere(MatId.CANVAS_COLOR, bx, by + 1.24f, bz, 0.14f, 0.17f, 0.14f, 5, 8, 1.02f, 0.88f, 0.36f, CustomWorldMat.RALLY_BRONZE_RELIEF)
                 }
             }
-            // Drooping forged-iron swag chain linking the two outer corner bollards!
+            // Drooping forged-iron & gilded-tassel swag chain linking the two outer corner bollards!
             val outerX = if (sec.cx < 0) sec.cx - hw else sec.cx + hw
             val chainSegs = 6
             for (k in 0 until chainSegs) {
@@ -236,18 +266,33 @@ object WorldRallyPointBuilder {
                     MatId.CANVAS_COLOR,
                     outerX, m.gy(outerX, z0) + 0.80f - sag0, z0,
                     outerX, m.gy(outerX, z1) + 0.80f - sag1, z1,
-                    0.026f, 0.026f, 5, 0.34f, 0.36f, 0.40f, CustomWorldMat.SMELTER_IRON
+                    0.028f, 0.028f, 5, 0.34f, 0.36f, 0.40f, CustomWorldMat.SMELTER_IRON
                 )
             }
+            // Central gilded bronze swag medallion hanging at chain midpoint
+            m.addSphere(MatId.CANVAS_COLOR, outerX, m.gy(outerX, sec.cz) + 0.44f, sec.cz, 0.08f, 0.11f, 0.08f, 4, 6, 1.02f, 0.88f, 0.36f, CustomWorldMat.RALLY_BRONZE_RELIEF)
 
-            // Ultra-detailed branch-specific stationary armory & staging equipment along outer flank
+            // Ultra-detailed branch-specific stationary armory & centerpiece equipment along outer flank
             val px = if (sec.cx < 0) sec.cx - hw - 1.15f else sec.cx + hw + 1.15f
             val py = m.gy(px, sec.cz) - 0.04f
             when (sec.kind) {
-                0 -> buildInfantryArmoryRack(m, px, py, sec.cz)
-                1 -> buildSpearmanPikeRack(m, px, py, sec.cz)
-                2 -> buildArcherBowyerRack(m, px, py, sec.cz)
-                3 -> buildCavalrySiegeRack(m, px, py, sec.cz)
+                0 -> {
+                    buildInfantryArmoryRack(m, px, py, sec.cz)
+                    WorldRallyPointDetails.addArmorCuirassMannequin(m, px, py, sec.cz - 2.65f, rotY = (PI * 0.5).toFloat(), plumeR = 0.82f, plumeG = 0.16f, plumeB = 0.16f)
+                }
+                1 -> {
+                    buildSpearmanPikeRack(m, px, py, sec.cz)
+                    WorldRallyPointDetails.addRegimentalDrumAndBugleStand(m, px, py, sec.cz - 2.55f)
+                }
+                2 -> {
+                    buildArcherBowyerRack(m, px, py, sec.cz)
+                    WorldRallyPointDetails.addArcherLongbowStand(m, px, py, sec.cz - 2.45f)
+                }
+                3 -> {
+                    buildCavalrySiegeRack(m, px, py, sec.cz)
+                    // Centerpiece Polished Bronze Renaissance Field Cannon angled heroically toward the central avenue!
+                    WorldRallyPointDetails.addBronzeFieldCannon(m, sec.cx + 1.85f, sec.cz + hd - 1.95f, rotY = -2.35f)
+                }
             }
             // Branch Guidon Marker Standard at inner front corner
             val fx = if (sec.cx < 0) sec.cx + hw + 0.58f else sec.cx - hw - 0.58f
@@ -428,57 +473,68 @@ object WorldRallyPointBuilder {
         // Twin Monumental Roman-Baroque Triumphal Gate Piers (lx = ±5.2)
         for (sx in floatArrayOf(-5.2f, 5.2f)) {
             // Battered granite plinth + dressed ashlar shaft + carved molding belt + recessed arched sentry niche
-            m.addTaperedBox(MatId.STONE_LIGHT, sx, gY, gz, 2.75f, 2.75f, 2.32f, 2.32f, 0.88f, 0.84f, 0.82f, 0.78f, 0.48f, CustomWorldMat.FORTRESS_PLINTH)
-            m.addBox(MatId.STONE_LIGHT, sx, gY + 0.88f, gz, 2.18f, 4.45f, 2.18f, 0.92f, 0.90f, 0.85f, 0.46f, CustomWorldMat.FORTRESS_ASHLAR)
-            // 4 Carved Limestone Corner Pilasters framing each gate pier
-            for (px in floatArrayOf(-0.98f, 0.98f)) {
-                for (pz in floatArrayOf(-0.98f, 0.98f)) {
-                    m.addBox(MatId.STONE_LIGHT, sx + px, gY + 0.88f, gz + pz, 0.36f, 4.45f, 0.36f, 0.96f, 0.94f, 0.89f, 0.52f, CustomWorldMat.PALACE_LIMESTONE)
-                    m.addBox(MatId.STONE_LIGHT, sx + px, gY + 5.10f, gz + pz, 0.46f, 0.26f, 0.46f, 0.98f, 0.96f, 0.91f, 0.55f, CustomWorldMat.PALACE_LIMESTONE)
+            m.addTaperedBox(MatId.STONE_LIGHT, sx, gY, gz, 2.84f, 2.84f, 2.38f, 2.38f, 0.88f, 0.84f, 0.82f, 0.78f, 0.48f, CustomWorldMat.FORTRESS_PLINTH)
+            m.addBox(MatId.STONE_LIGHT, sx, gY + 0.88f, gz, 2.22f, 4.45f, 2.22f, 0.92f, 0.90f, 0.85f, 0.46f, CustomWorldMat.FORTRESS_ASHLAR)
+            // 4 True Fluted Corinthian Columns framing each gate pier with chased bronze capitals!
+            for (px in floatArrayOf(-1.02f, 1.02f)) {
+                for (pz in floatArrayOf(-1.02f, 1.02f)) {
+                    WorldRallyPointDetails.addFlutedCorinthianColumn(m, sx + px, gY + 0.88f, gz + pz, radius = 0.20f, totalH = 4.45f, isTimberShaft = false)
                 }
             }
-            // Recessed arched guard lantern niche on front (-Z) face with glowing iron lantern!
-            m.addBox(MatId.STONE_LIGHT, sx, gY + 1.55f, gz - 1.07f, 0.84f, 1.85f, 0.12f, 0.58f, 0.56f, 0.53f, 0.55f, CustomWorldMat.FORTRESS_PLINTH)
-            m.addBox(MatId.STONE_LIGHT, sx, gY + 1.44f, gz - 1.15f, 1.06f, 0.14f, 0.24f, 0.96f, 0.94f, 0.89f, 0.55f, CustomWorldMat.PALACE_LIMESTONE)
-            m.addCylinder(MatId.CANVAS_COLOR, sx, gY + 2.42f, gz - 1.18f, 0.12f, 0.14f, 0.24f, 6, 1.18f, 0.84f, 0.32f, CustomWorldMat.SMELTER_MOLTEN)
-            m.addCylinder(MatId.CANVAS_COLOR, sx, gY + 2.66f, gz - 1.18f, 0.18f, 0.04f, 0.12f, 6, 0.34f, 0.36f, 0.40f, CustomWorldMat.SMELTER_IRON)
+            // Recessed arched guard lantern niche on front (-Z) face with scrolled iron bracket & chased bronze plaque!
+            m.addBox(MatId.STONE_LIGHT, sx, gY + 1.55f, gz - 1.09f, 0.86f, 1.88f, 0.12f, 0.58f, 0.56f, 0.53f, 0.55f, CustomWorldMat.FORTRESS_PLINTH)
+            m.addBox(MatId.STONE_LIGHT, sx, gY + 1.44f, gz - 1.18f, 1.08f, 0.14f, 0.26f, 0.96f, 0.94f, 0.89f, 0.55f, CustomWorldMat.PALACE_LIMESTONE)
+            m.addBox(MatId.CANVAS_COLOR, sx, gY + 3.68f, gz - 1.13f, 1.18f, 0.56f, 0.08f, 1.02f, 0.88f, 0.36f, 0.6f, CustomWorldMat.RALLY_BRONZE_RELIEF)
+            m.addBeam(MatId.CANVAS_COLOR, sx, gY + 2.78f, gz - 1.10f, sx, gY + 2.78f, gz - 1.38f, 0.028f, 0.024f, 5, 0.32f, 0.34f, 0.38f, CustomWorldMat.SMELTER_IRON)
+            m.addCylinder(MatId.CANVAS_COLOR, sx, gY + 2.40f, gz - 1.32f, 0.13f, 0.15f, 0.26f, 6, 1.20f, 0.86f, 0.34f, CustomWorldMat.SMELTER_MOLTEN)
+            m.addCylinder(MatId.CANVAS_COLOR, sx, gY + 2.66f, gz - 1.32f, 0.20f, 0.04f, 0.12f, 6, 1.00f, 0.86f, 0.36f, CustomWorldMat.RALLY_BRONZE_RELIEF)
 
-            // Stepped Entablature Cornice & Tapered Slate Mansard Spire Turret (PALACE_MANSARD)
-            m.addTaperedBox(MatId.STONE_LIGHT, sx, gY + 5.33f, gz, 2.26f, 2.26f, 2.64f, 2.64f, 0.42f, 0.96f, 0.94f, 0.89f, 0.50f, CustomWorldMat.PALACE_LIMESTONE)
-            m.addTaperedBox(MatId.ROOF_SLATE, sx, gY + 5.75f, gz, 2.38f, 2.38f, 0.96f, 0.96f, 1.45f, 0.78f, 0.81f, 0.88f, 0.52f, CustomWorldMat.PALACE_MANSARD)
-            m.addBox(MatId.CANVAS_COLOR, sx, gY + 7.18f, gz, 1.08f, 0.14f, 1.08f, 0.98f, 0.82f, 0.28f, 0.6f, CustomWorldMat.PALACE_GOLD)
+            // Stepped Entablature Cornice, Chased Bronze Frieze Band & Tapered Slate Mansard Spire Turret
+            m.addTaperedBox(MatId.STONE_LIGHT, sx, gY + 5.33f, gz, 2.30f, 2.30f, 2.72f, 2.72f, 0.44f, 0.96f, 0.94f, 0.89f, 0.50f, CustomWorldMat.PALACE_LIMESTONE)
+            m.addBox(MatId.CANVAS_COLOR, sx, gY + 5.66f, gz, 2.76f, 0.11f, 2.76f, 1.02f, 0.88f, 0.36f, 0.6f, CustomWorldMat.RALLY_BRONZE_RELIEF)
+            m.addTaperedBox(MatId.ROOF_SLATE, sx, gY + 5.77f, gz, 2.40f, 2.40f, 0.98f, 0.98f, 1.48f, 0.78f, 0.81f, 0.88f, 0.52f, CustomWorldMat.PALACE_MANSARD)
+            m.addBox(MatId.CANVAS_COLOR, sx, gY + 7.22f, gz, 1.12f, 0.15f, 1.12f, 1.02f, 0.88f, 0.36f, 0.6f, CustomWorldMat.RALLY_BRONZE_RELIEF)
 
             // Scrolled Stone Corbel & Blazing Wrought-Iron Gate Signal Cauldron
-            val bx = sx + (if (sx < 0) -1.25f else 1.25f)
-            m.addTaperedBox(MatId.STONE_LIGHT, bx, gY + 2.55f, gz - 1.18f, 0.42f, 0.46f, 0.76f, 0.78f, 0.52f, 0.93f, 0.91f, 0.86f, 0.52f, CustomWorldMat.PALACE_LIMESTONE)
-            m.addForgedBrazier(bx, gY + 3.07f, gz - 1.18f, 0.98f)
-            // Tall crimson-and-gold standards crowning both gate turrets
-            m.addHeraldicFlagpole(sx, gz, 4.1f, 2.15f, 0.98f, 0.78f, 0.15f, 0.16f, 0.98f, 0.82f, 0.28f, dirX = if (sx < 0) -1f else 1f, dirZ = 0.25f)
+            val bx = sx + (if (sx < 0) -1.32f else 1.32f)
+            m.addTaperedBox(MatId.STONE_LIGHT, bx, gY + 2.55f, gz - 1.22f, 0.44f, 0.48f, 0.78f, 0.80f, 0.52f, 0.93f, 0.91f, 0.86f, 0.52f, CustomWorldMat.PALACE_LIMESTONE)
+            m.addForgedBrazier(bx, gY + 3.07f, gz - 1.22f, 1.02f)
+            // Tall damask crimson-and-gold standards crowning both gate turrets
+            m.addHeraldicFlagpole(sx, gz, 4.2f, 2.25f, 1.02f, 0.78f, 0.15f, 0.16f, 0.98f, 0.84f, 0.32f, dirX = if (sx < 0) -1f else 1f, dirZ = 0.25f)
+            // Twin Sculpted Recumbent Stone Sentinel Lions guarding the northern Triumphal Gate approach!
+            WorldRallyPointDetails.addSculptedHeraldicLion(m, sx, m.gy(sx, gz - 2.65f) - 0.06f, gz - 2.65f, facingRotY = PI.toFloat(), scale = 0.92f)
         }
 
         // TRUE 14-SEGMENT SEMICIRCULAR STONE VOUSSOIR ARCH + EXACT CURVED ASHLAR SPANDRELS!
         val archSpringY = gY + 1.85f
         m.addStoneVoussoirArch(0f, archSpringY, gz, innerR = 3.85f, outerR = 4.55f, depth = 1.65f, segments = 14, spandrelTopY = gY + 6.38f)
-        m.addBox(MatId.STONE_LIGHT, 0f, gY + 6.22f, gz, 10.6f, 0.58f, 1.86f, 0.95f, 0.93f, 0.88f, 0.50f, CustomWorldMat.PALACE_LIMESTONE)
-        // Pitched Terracotta & Gold-Crested Gate Canopy Roof spanning between the two turrets!
-        m.addTaperedBox(MatId.ROOF_TERRACOTTA, 0f, gY + 6.80f, gz, 11.4f, 2.15f, 9.8f, 0.24f, 1.05f, 0.92f, 0.80f, 0.72f, 0.55f)
-        m.addBox(MatId.CANVAS_COLOR, 0f, gY + 7.82f, gz, 9.9f, 0.14f, 0.22f, 0.98f, 0.82f, 0.28f, 0.6f, CustomWorldMat.PALACE_GOLD)
+        // Classical Entablature Architrave, Chased Bronze Relief Frieze & Dentil Cornice Blocks!
+        m.addBox(MatId.STONE_LIGHT, 0f, gY + 6.18f, gz, 10.6f, 0.62f, 1.92f, 0.95f, 0.93f, 0.88f, 0.50f, CustomWorldMat.PALACE_LIMESTONE)
+        m.addBox(MatId.CANVAS_COLOR, 0f, gY + 6.32f, gz, 8.6f, 0.24f, 1.98f, 1.02f, 0.88f, 0.36f, 0.6f, CustomWorldMat.RALLY_BRONZE_RELIEF)
+        for (di in -9..9) {
+            val dx = di * 0.44f
+            m.addBox(MatId.STONE_LIGHT, dx, gY + 6.66f, gz - 0.98f, 0.20f, 0.16f, 0.18f, 0.98f, 0.96f, 0.91f, 0.55f, CustomWorldMat.PALACE_LIMESTONE)
+            m.addBox(MatId.STONE_LIGHT, dx, gY + 6.66f, gz + 0.98f, 0.20f, 0.16f, 0.18f, 0.95f, 0.93f, 0.88f, 0.55f, CustomWorldMat.PALACE_LIMESTONE)
+        }
+        // Pitched Terracotta & Chased-Bronze Crested Gate Canopy Roof + 3D SCULPTED GILDED IMPERIAL EAGLE!
+        m.addTaperedBox(MatId.ROOF_TERRACOTTA, 0f, gY + 6.80f, gz, 11.4f, 2.20f, 9.8f, 0.24f, 1.08f, 0.92f, 0.80f, 0.72f, 0.55f)
+        m.addBox(MatId.CANVAS_COLOR, 0f, gY + 7.84f, gz, 9.9f, 0.16f, 0.24f, 1.02f, 0.88f, 0.36f, 0.6f, CustomWorldMat.RALLY_BRONZE_RELIEF)
+        WorldRallyPointDetails.addImperialEagleCrest(m, 0f, gY + 7.98f, gz, scale = 1.05f)
 
         // Sculpted 3D Imperial Coat-of-Arms & Crossed Forged-Steel Broadswords on both Front & Back Facades!
-        for (sz in floatArrayOf(gz - 0.96f, gz + 0.96f)) {
+        for (sz in floatArrayOf(gz - 0.98f, gz + 0.98f)) {
             val outSign = if (sz < gz) -1f else 1f
-            // Full-detail crossed broadswords (steel blades + brass crossguards + leather grips + gold pommels)
             for (dir in floatArrayOf(-1f, 1f)) {
-                m.addBeam(MatId.CANVAS_COLOR, -1.42f * dir, gY + 5.25f, sz, 1.42f * dir, gY + 7.15f, sz, 0.08f, 0.032f, 6, 0.80f, 0.84f, 0.90f, CustomWorldMat.SMELTER_IRON, capEnds = true)
-                m.addBeam(MatId.CANVAS_COLOR, -1.05f * dir - 0.25f, gY + 5.65f + 0.22f, sz, -1.05f * dir + 0.25f, gY + 5.65f - 0.22f, sz, 0.055f, 0.055f, 6, 0.98f, 0.82f, 0.28f, CustomWorldMat.PALACE_GOLD)
-                m.addSphere(MatId.CANVAS_COLOR, -1.48f * dir, gY + 5.20f, sz, 0.11f, 0.11f, 0.11f, 4, 7, 0.98f, 0.82f, 0.28f, CustomWorldMat.PALACE_GOLD)
+                m.addBeam(MatId.CANVAS_COLOR, -1.46f * dir, gY + 5.22f, sz, 1.46f * dir, gY + 7.18f, sz, 0.08f, 0.032f, 6, 0.80f, 0.84f, 0.90f, CustomWorldMat.SMELTER_IRON, capEnds = true)
+                m.addBeam(MatId.CANVAS_COLOR, -1.08f * dir - 0.26f, gY + 5.64f + 0.22f, sz, -1.08f * dir + 0.26f, gY + 5.64f - 0.22f, sz, 0.056f, 0.056f, 6, 1.02f, 0.88f, 0.36f, CustomWorldMat.RALLY_BRONZE_RELIEF)
+                m.addSphere(MatId.CANVAS_COLOR, -1.52f * dir, gY + 5.18f, sz, 0.115f, 0.115f, 0.115f, 4, 7, 1.02f, 0.88f, 0.36f, CustomWorldMat.RALLY_BRONZE_RELIEF)
             }
-            // Layered beveled Heraldic Shield (Gold frame -> Deep Crimson field -> Embossed Imperial Gold Crest)
-            m.addTaperedBox(MatId.CANVAS_COLOR, 0f, gY + 5.42f, sz + outSign * 0.08f, 0.86f, 0.18f, 1.48f, 0.20f, 1.56f, 0.98f, 0.82f, 0.28f, 0.6f, CustomWorldMat.PALACE_GOLD)
-            m.addTaperedBox(MatId.CANVAS_COLOR, 0f, gY + 5.54f, sz + outSign * 0.14f, 0.68f, 0.14f, 1.24f, 0.16f, 1.32f, 0.78f, 0.15f, 0.15f, 0.6f, CustomWorldMat.MARKET_AWNING)
-            m.addSphere(MatId.CANVAS_COLOR, 0f, gY + 6.24f, sz + outSign * 0.22f, 0.34f, 0.42f, 0.12f, 5, 8, 1.00f, 0.85f, 0.30f, CustomWorldMat.PALACE_GOLD)
+            // Layered beveled Heraldic Shield (Chased Bronze frame -> Damask Crimson field -> Embossed Bronze Crest)
+            m.addTaperedBox(MatId.CANVAS_COLOR, 0f, gY + 5.42f, sz + outSign * 0.08f, 0.88f, 0.18f, 1.52f, 0.20f, 1.58f, 1.02f, 0.88f, 0.36f, 0.6f, CustomWorldMat.RALLY_BRONZE_RELIEF)
+            m.addTaperedBox(MatId.CANVAS_COLOR, 0f, gY + 5.54f, sz + outSign * 0.14f, 0.70f, 0.14f, 1.28f, 0.16f, 1.34f, 0.80f, 0.14f, 0.15f, 0.6f, CustomWorldMat.RALLY_VELVET_DAMASK)
+            m.addSphere(MatId.CANVAS_COLOR, 0f, gY + 6.24f, sz + outSign * 0.22f, 0.36f, 0.44f, 0.13f, 5, 8, 1.04f, 0.90f, 0.38f, CustomWorldMat.RALLY_BRONZE_RELIEF)
         }
-        m.addShadowBlob(0f, -18.2f, 7.2f, 2.8f)
+        m.addShadowBlob(0f, -18.2f, 7.6f, 3.2f)
     }
 
     private fun buildMarshalsCommandDais(m: RallyMeshBuilder) {
@@ -486,27 +542,31 @@ object WorldRallyPointBuilder {
         val dY = m.gy(dX, dZ) - 0.14f
         val dW = 12.8f; val dD = 7.0f
 
-        // 3-Tier Cut-Stone Ceremonial Terrace (FORTRESS_PLINTH -> FORTRESS_ASHLAR -> PALACE_LIMESTONE bullnose deck)
-        m.addBox(MatId.STONE_LIGHT, dX, dY, dZ, dW + 1.45f, 0.32f, dD + 1.45f, 0.84f, 0.82f, 0.78f, 0.48f, CustomWorldMat.FORTRESS_PLINTH)
-        m.addBox(MatId.STONE_LIGHT, dX, dY + 0.32f, dZ, dW + 0.72f, 0.32f, dD + 0.72f, 0.90f, 0.88f, 0.83f, 0.48f, CustomWorldMat.FORTRESS_ASHLAR)
-        m.addBox(MatId.STONE_LIGHT, dX, dY + 0.64f, dZ, dW, 0.30f, dD, 0.95f, 0.93f, 0.88f, 0.48f, CustomWorldMat.PALACE_LIMESTONE)
+        // 3-Tier Cut-Stone Ceremonial Terrace crowned by bespoke inlaid RALLY_PARADE_MOSAIC deck!
+        m.addBox(MatId.STONE_LIGHT, dX, dY, dZ, dW + 1.55f, 0.32f, dD + 1.55f, 0.84f, 0.82f, 0.78f, 0.48f, CustomWorldMat.FORTRESS_PLINTH)
+        m.addBox(MatId.STONE_LIGHT, dX, dY + 0.32f, dZ, dW + 0.78f, 0.32f, dD + 0.78f, 0.90f, 0.88f, 0.83f, 0.48f, CustomWorldMat.FORTRESS_ASHLAR)
+        m.addBox(MatId.STONE_LIGHT, dX, dY + 0.64f, dZ, dW, 0.30f, dD, 0.98f, 0.96f, 0.92f, 0.36f, CustomWorldMat.RALLY_PARADE_MOSAIC)
         val deckY = dY + 0.94f
 
-        // Plush Woven Crimson Royal Carpet Runner with Gilded Brocade Borders & Brass Stair-Rods!
+        // Plush Woven Crimson Damask Royal Carpet Runner with Chased Bronze Brocade Borders & Brass Stair-Rods!
         val carpetSteps = arrayOf(
-            floatArrayOf(dY + 0.32f, dZ - dD * 0.5f - 0.36f, 0.78f),
-            floatArrayOf(dY + 0.64f, dZ - dD * 0.5f - 0.16f, 0.52f),
-            floatArrayOf(deckY + 0.01f, dZ, dD - 0.32f)
+            floatArrayOf(dY + 0.32f, dZ - dD * 0.5f - 0.38f, 0.82f),
+            floatArrayOf(dY + 0.64f, dZ - dD * 0.5f - 0.18f, 0.54f),
+            floatArrayOf(deckY + 0.01f, dZ, dD - 0.30f)
         )
         for (st in carpetSteps) {
-            m.addBox(MatId.CANVAS_COLOR, dX, st[0], st[1], 3.36f, 0.036f, st[2], 0.96f, 0.80f, 0.28f, 0.6f, CustomWorldMat.PALACE_GOLD)
-            m.addBox(MatId.CANVAS_COLOR, dX, st[0] + 0.014f, st[1], 2.94f, 0.036f, st[2] - 0.04f, 0.78f, 0.14f, 0.16f, 0.7f, CustomWorldMat.MARKET_AWNING)
+            m.addBox(MatId.CANVAS_COLOR, dX, st[0], st[1], 3.44f, 0.036f, st[2], 1.02f, 0.88f, 0.36f, 0.6f, CustomWorldMat.RALLY_BRONZE_RELIEF)
+            m.addBox(MatId.CANVAS_COLOR, dX, st[0] + 0.014f, st[1], 2.98f, 0.036f, st[2] - 0.04f, 0.80f, 0.14f, 0.16f, 0.7f, CustomWorldMat.RALLY_VELVET_DAMASK)
         }
-        for (sr in arrayOf(dY + 0.35f to dZ - dD * 0.5f - 0.36f, dY + 0.67f to dZ - dD * 0.5f - 0.02f)) {
-            m.addBeam(MatId.CANVAS_COLOR, -1.68f, sr.first, sr.second, 1.68f, sr.first, sr.second, 0.028f, 0.028f, 6, 0.98f, 0.84f, 0.30f, CustomWorldMat.PALACE_GOLD)
+        for (sr in arrayOf(dY + 0.35f to dZ - dD * 0.5f - 0.38f, dY + 0.67f to dZ - dD * 0.5f - 0.02f)) {
+            m.addBeam(MatId.CANVAS_COLOR, -1.72f, sr.first, sr.second, 1.72f, sr.first, sr.second, 0.030f, 0.030f, 6, 1.04f, 0.90f, 0.38f, CustomWorldMat.RALLY_BRONZE_RELIEF)
         }
 
-        // Carved Stone Front Balustrade Wings & Ceremonial Pedestals with Forged Fire Cauldrons & Gilded Orbs
+        // Twin Sculpted Recumbent Stone Guardian Lions flanking the Royal Carpet Stairs!
+        WorldRallyPointDetails.addSculptedHeraldicLion(m, -2.55f, dY + 0.06f, dZ - dD * 0.5f - 1.52f, facingRotY = PI.toFloat(), scale = 0.86f)
+        WorldRallyPointDetails.addSculptedHeraldicLion(m,  2.55f, dY + 0.06f, dZ - dD * 0.5f - 1.52f, facingRotY = PI.toFloat(), scale = 0.86f)
+
+        // Carved Stone Front Balustrade Wings & Ceremonial Pedestals with Forged Fire Cauldrons & Chased Bronze Orbs
         val frontZ = dZ - dD * 0.5f + 0.38f
         for (side in floatArrayOf(-1f, 1f)) {
             val xStart = side * 3.15f; val xEnd = side * 6.05f
@@ -515,38 +575,36 @@ object WorldRallyPointBuilder {
             m.addBox(MatId.STONE_LIGHT, xMid, deckY + 0.84f, frontZ, 2.95f, 0.14f, 0.46f, 0.96f, 0.94f, 0.89f, 0.55f, CustomWorldMat.PALACE_LIMESTONE)
             for (b in 0..4) {
                 val bx = xStart + (xEnd - xStart) * (b + 0.5f) / 5f
-                m.addCylinder(MatId.STONE_LIGHT, bx, deckY + 0.16f, frontZ, 0.085f, 0.072f, 0.68f, 8, 0.94f, 0.92f, 0.87f, CustomWorldMat.PALACE_LIMESTONE)
+                m.addCylinder(MatId.STONE_LIGHT, bx, deckY + 0.16f, frontZ, 0.088f, 0.072f, 0.68f, 8, 0.94f, 0.92f, 0.87f, CustomWorldMat.PALACE_LIMESTONE)
             }
         }
         for (sx in floatArrayOf(-2.85f, 2.85f, -6.15f, 6.15f)) {
-            m.addBox(MatId.STONE_LIGHT, sx, deckY, frontZ, 0.86f, 1.08f, 0.86f, 0.93f, 0.91f, 0.86f, 0.50f, CustomWorldMat.FORTRESS_ASHLAR)
-            m.addBox(MatId.STONE_LIGHT, sx, deckY + 1.08f, frontZ, 0.98f, 0.14f, 0.98f, 0.96f, 0.94f, 0.89f, 0.52f, CustomWorldMat.PALACE_LIMESTONE)
+            m.addBox(MatId.STONE_LIGHT, sx, deckY, frontZ, 0.88f, 1.08f, 0.88f, 0.93f, 0.91f, 0.86f, 0.50f, CustomWorldMat.FORTRESS_ASHLAR)
+            m.addBox(MatId.STONE_LIGHT, sx, deckY + 1.08f, frontZ, 1.00f, 0.14f, 1.00f, 0.96f, 0.94f, 0.89f, 0.52f, CustomWorldMat.PALACE_LIMESTONE)
             if (abs(sx) > 4.5f) {
-                m.addForgedBrazier(sx, deckY + 1.22f, frontZ, 1.05f)
+                m.addForgedBrazier(sx, deckY + 1.22f, frontZ, 1.08f)
             } else {
-                m.addCylinder(MatId.CANVAS_COLOR, sx, deckY + 1.22f, frontZ, 0.20f, 0.12f, 0.16f, 8, 0.96f, 0.80f, 0.28f, CustomWorldMat.PALACE_GOLD)
-                m.addSphere(MatId.CANVAS_COLOR, sx, deckY + 1.54f, frontZ, 0.26f, 0.26f, 0.26f, 6, 10, 1.00f, 0.85f, 0.30f, CustomWorldMat.PALACE_GOLD)
+                m.addCylinder(MatId.CANVAS_COLOR, sx, deckY + 1.22f, frontZ, 0.22f, 0.13f, 0.18f, 8, 1.02f, 0.88f, 0.36f, CustomWorldMat.RALLY_BRONZE_RELIEF)
+                m.addSphere(MatId.CANVAS_COLOR, sx, deckY + 1.56f, frontZ, 0.27f, 0.27f, 0.27f, 6, 10, 1.04f, 0.90f, 0.38f, CustomWorldMat.RALLY_BRONZE_RELIEF)
             }
         }
 
-        // Cathedral-Grade Open-Front Imperial Pavilion (8 Fluted Oak Columns, Gilded Capitals, Knee-Braces & Catenary Roof!)
-        val pW = 10.8f; val pD = 5.5f; val pH = 3.65f; val pRidgeH = 2.65f
+        // Cathedral-Grade Open-Front Imperial Pavilion (8 True Fluted Corinthian Columns & Catenary Damask Roof!)
+        val pW = 10.8f; val pD = 5.5f; val pH = 3.72f; val pRidgeH = 2.70f
         val pHW = pW * 0.5f; val pHD = pD * 0.5f
         for (px in floatArrayOf(-pHW, -pHW * 0.36f, pHW * 0.36f, pHW)) {
             for (pz in floatArrayOf(dZ - pHD, dZ + pHD)) {
-                m.addCylinder(MatId.STONE_LIGHT, px, deckY, pz, 0.24f, 0.19f, 0.26f, 10, 0.94f, 0.92f, 0.87f, CustomWorldMat.PALACE_LIMESTONE)
-                m.addCylinder(MatId.TIMBER_DARK, px, deckY + 0.26f, pz, 0.135f, 0.115f, pH - 0.26f, 10, 0.86f, 0.76f, 0.62f)
-                m.addCylinder(MatId.CANVAS_COLOR, px, deckY + pH - 0.30f, pz, 0.18f, 0.21f, 0.28f, 10, 0.98f, 0.82f, 0.28f, CustomWorldMat.PALACE_GOLD)
+                WorldRallyPointDetails.addFlutedCorinthianColumn(m, px, deckY, pz, radius = 0.15f, totalH = pH, isTimberShaft = true)
             }
         }
-        // Timber eaves ring beams & decorative corner knee-braces
-        m.addBox(MatId.TIMBER_DARK, 0f, deckY + pH - 0.14f, dZ - pHD, pW + 0.24f, 0.18f, 0.22f, 0.82f, 0.72f, 0.58f)
-        m.addBox(MatId.TIMBER_DARK, 0f, deckY + pH - 0.14f, dZ + pHD, pW + 0.24f, 0.18f, 0.22f, 0.82f, 0.72f, 0.58f)
+        // Molded timber eaves architrave beams, bronze trim & decorative corner knee-braces
+        m.addBox(MatId.TIMBER_DARK, 0f, deckY + pH - 0.14f, dZ - pHD, pW + 0.30f, 0.18f, 0.24f, 0.82f, 0.72f, 0.58f)
+        m.addBox(MatId.TIMBER_DARK, 0f, deckY + pH - 0.14f, dZ + pHD, pW + 0.30f, 0.18f, 0.24f, 0.82f, 0.72f, 0.58f)
         for (px in floatArrayOf(-pHW, pHW)) {
-            m.addBeam(MatId.TIMBER_DARK, px, deckY + pH - 0.82f, dZ - pHD, px + (if (px < 0) 0.72f else -0.72f), deckY + pH - 0.12f, dZ - pHD, 0.06f)
+            m.addBeam(MatId.TIMBER_DARK, px, deckY + pH - 0.84f, dZ - pHD, px + (if (px < 0) 0.74f else -0.74f), deckY + pH - 0.12f, dZ - pHD, 0.06f)
         }
 
-        // Corrugated/Pleated Royal Crimson Velvet Backdrop & Side Curtains with Gold Silk Tiebacks!
+        // Pleated Royal Crimson Silk-Velvet Damask Backdrop & Tied-Back Side Curtains!
         val backPleats = 16
         for (i in 0 until backPleats) {
             val t0 = i.toFloat() / backPleats; val t1 = (i + 1).toFloat() / backPleats
@@ -554,28 +612,27 @@ object WorldRallyPointBuilder {
             val wave0 = if (i % 2 == 0) 0.09f else -0.09f
             val wave1 = if ((i + 1) % 2 == 0) 0.09f else -0.09f
             val sh = 0.92f + 0.08f * (i % 2)
-            m.addDoubleSidedQuad(MatId.CANVAS_COLOR, x0, deckY, dZ + pHD + wave0, x1, deckY, dZ + pHD + wave1, x1, deckY + pH, dZ + pHD + wave1, x0, deckY + pH, dZ + pHD + wave0, 0.70f * sh, 0.14f * sh, 0.16f * sh, CustomWorldMat.MARKET_AWNING, aoBot = 0.78f)
+            m.addDoubleSidedQuad(MatId.CANVAS_COLOR, x0, deckY, dZ + pHD + wave0, x1, deckY, dZ + pHD + wave1, x1, deckY + pH, dZ + pHD + wave1, x0, deckY + pH, dZ + pHD + wave0, 0.72f * sh, 0.14f * sh, 0.16f * sh, CustomWorldMat.RALLY_VELVET_DAMASK, aoBot = 0.78f)
         }
-        // Parted & pleated side curtains tied back with gilded cords
         for (side in floatArrayOf(-1f, 1f)) {
             val sx = side * pHW
-            m.addDoubleSidedQuad(MatId.CANVAS_COLOR, sx, deckY, dZ + pHD, sx, deckY, dZ + pHD - 2.65f, sx, deckY + pH, dZ + pHD - 2.65f, sx, deckY + pH, dZ + pHD, 0.74f, 0.15f, 0.17f, CustomWorldMat.MARKET_AWNING, aoBot = 0.80f)
-            m.addCylinder(MatId.CANVAS_COLOR, sx, deckY + 1.38f, dZ + pHD - 2.58f, 0.16f, 0.16f, 0.12f, 8, 0.98f, 0.82f, 0.28f, CustomWorldMat.PALACE_GOLD)
+            m.addDoubleSidedQuad(MatId.CANVAS_COLOR, sx, deckY, dZ + pHD, sx, deckY, dZ + pHD - 2.65f, sx, deckY + pH, dZ + pHD - 2.65f, sx, deckY + pH, dZ + pHD, 0.76f, 0.14f, 0.16f, CustomWorldMat.RALLY_VELVET_DAMASK, aoBot = 0.80f)
+            m.addCylinder(MatId.CANVAS_COLOR, sx, deckY + 1.38f, dZ + pHD - 2.58f, 0.17f, 0.17f, 0.13f, 8, 1.02f, 0.88f, 0.36f, CustomWorldMat.RALLY_BRONZE_RELIEF)
         }
 
-        // CATENARY-CURVED 8-STRIPE CRIMSON & IVORY ROYAL PAVILION ROOF (4 subdivisions per slope!)
+        // CATENARY-CURVED 8-STRIPE CRIMSON & IVORY ROYAL DAMASK PAVILION ROOF (4 subdivisions per slope!)
         val eaveY = deckY + pH; val topY = eaveY + pRidgeH
         val rHalf = 2.75f
         val roofStripes = 8
         val catSegs = 4
         for (i in 0 until roofStripes) {
             val t0 = i.toFloat() / roofStripes; val t1 = (i + 1).toFloat() / roofStripes
-            val x0e = -pHW - 0.52f + (pW + 1.04f) * t0; val x1e = -pHW - 0.52f + (pW + 1.04f) * t1
+            val x0e = -pHW - 0.54f + (pW + 1.08f) * t0; val x1e = -pHW - 0.54f + (pW + 1.08f) * t1
             val rx0 = -rHalf + rHalf * 2f * t0; val rx1 = -rHalf + rHalf * 2f * t1
             val isRed = (i % 2 == 0)
-            val rr = if (isRed) 0.78f else 0.96f
-            val rg = if (isRed) 0.15f else 0.93f
-            val rb = if (isRed) 0.16f else 0.85f
+            val rr = if (isRed) 0.80f else 0.97f
+            val rg = if (isRed) 0.14f else 0.94f
+            val rb = if (isRed) 0.16f else 0.86f
             for (k in 0 until catSegs) {
                 val u0 = k.toFloat() / catSegs; val u1 = (k + 1).toFloat() / catSegs
                 val sag0 = sin(u0 * PI.toFloat()) * 0.28f
@@ -584,17 +641,19 @@ object WorldRallyPointBuilder {
                 val xa1 = x0e + (rx0 - x0e) * u1; val xb1 = x1e + (rx1 - x1e) * u1
                 val yA = (eaveY - 0.14f) + (topY - eaveY + 0.14f) * u0 - sag0
                 val yB = (eaveY - 0.14f) + (topY - eaveY + 0.14f) * u1 - sag1
-                val zFrontA = (dZ - pHD - 0.52f) + (pHD + 0.52f) * u0
-                val zFrontB = (dZ - pHD - 0.52f) + (pHD + 0.52f) * u1
-                val zBackA = (dZ + pHD + 0.52f) - (pHD + 0.52f) * u0
-                val zBackB = (dZ + pHD + 0.52f) - (pHD + 0.52f) * u1
-                m.addDoubleSidedQuad(MatId.CANVAS_COLOR, xb0, yA, zFrontA, xa0, yA, zFrontA, xa1, yB, zFrontB, xb1, yB, zFrontB, rr, rg, rb, CustomWorldMat.MARKET_AWNING)
-                m.addDoubleSidedQuad(MatId.CANVAS_COLOR, xa0, yA, zBackA, xb0, yA, zBackA, xb1, yB, zBackB, xa1, yB, zBackB, rr * 0.88f, rg * 0.88f, rb * 0.88f, CustomWorldMat.MARKET_AWNING)
+                val zFrontA = (dZ - pHD - 0.54f) + (pHD + 0.54f) * u0
+                val zFrontB = (dZ - pHD - 0.54f) + (pHD + 0.54f) * u1
+                val zBackA = (dZ + pHD + 0.54f) - (pHD + 0.54f) * u0
+                val zBackB = (dZ + pHD + 0.54f) - (pHD + 0.54f) * u1
+                m.addDoubleSidedQuad(MatId.CANVAS_COLOR, xb0, yA, zFrontA, xa0, yA, zFrontA, xa1, yB, zFrontB, xb1, yB, zFrontB, rr, rg, rb, CustomWorldMat.RALLY_VELVET_DAMASK)
+                m.addDoubleSidedQuad(MatId.CANVAS_COLOR, xa0, yA, zBackA, xb0, yA, zBackA, xb1, yB, zBackB, xa1, yB, zBackB, rr * 0.88f, rg * 0.88f, rb * 0.88f, CustomWorldMat.RALLY_VELVET_DAMASK)
             }
-            // Scalloped gold-fringed valance skirt across the front & back eaves!
-            for (vz in floatArrayOf(dZ - pHD - 0.44f, dZ + pHD + 0.44f)) {
-                m.addBox(MatId.CANVAS_COLOR, (x0e + x1e) * 0.5f, eaveY - 0.52f, vz, (x1e - x0e) * 0.95f, 0.40f, 0.09f, rr, rg, rb, 0.6f, CustomWorldMat.MARKET_AWNING)
-                m.addBox(MatId.CANVAS_COLOR, (x0e + x1e) * 0.5f, eaveY - 0.59f, vz, (x1e - x0e) * 0.95f, 0.09f, 0.11f, 0.98f, 0.82f, 0.28f, 0.6f, CustomWorldMat.PALACE_GOLD)
+            // Scalloped damask valance pelmets with chased gold fringe & hanging corner gold tassels!
+            for (vz in floatArrayOf(dZ - pHD - 0.46f, dZ + pHD + 0.46f)) {
+                val vxMid = (x0e + x1e) * 0.5f
+                m.addBox(MatId.CANVAS_COLOR, vxMid, eaveY - 0.52f, vz, (x1e - x0e) * 0.95f, 0.42f, 0.09f, rr, rg, rb, 0.6f, CustomWorldMat.RALLY_VELVET_DAMASK)
+                m.addBox(MatId.CANVAS_COLOR, vxMid, eaveY - 0.60f, vz, (x1e - x0e) * 0.96f, 0.09f, 0.11f, 1.02f, 0.88f, 0.36f, 0.6f, CustomWorldMat.RALLY_BRONZE_RELIEF)
+                m.addSphere(MatId.CANVAS_COLOR, x0e, eaveY - 0.70f, vz, 0.065f, 0.11f, 0.065f, 4, 6, 1.04f, 0.90f, 0.38f, CustomWorldMat.RALLY_BRONZE_RELIEF)
             }
         }
         // Catenary-curved Left & Right hipped roof slopes
@@ -603,63 +662,26 @@ object WorldRallyPointBuilder {
             val sag0 = sin(u0 * PI.toFloat()) * 0.26f; val sag1 = sin(u1 * PI.toFloat()) * 0.26f
             val yA = (eaveY - 0.14f) + (topY - eaveY + 0.14f) * u0 - sag0
             val yB = (eaveY - 0.14f) + (topY - eaveY + 0.14f) * u1 - sag1
-            val xLA = (-pHW - 0.52f) + (-rHalf - (-pHW - 0.52f)) * u0; val xLB = (-pHW - 0.52f) + (-rHalf - (-pHW - 0.52f)) * u1
-            val xRA = ( pHW + 0.52f) + ( rHalf - ( pHW + 0.52f)) * u0; val xRB = ( pHW + 0.52f) + ( rHalf - ( pHW + 0.52f)) * u1
-            val zFA = (dZ - pHD - 0.52f) + (pHD + 0.52f) * u0; val zFB = (dZ - pHD - 0.52f) + (pHD + 0.52f) * u1
-            val zBA = (dZ + pHD + 0.52f) - (pHD + 0.52f) * u0; val zBB = (dZ + pHD + 0.52f) - (pHD + 0.52f) * u1
-            m.addDoubleSidedQuad(MatId.CANVAS_COLOR, xLA, yA, zFA, xLA, yA, zBA, xLB, yB, zBB, xLB, yB, zFB, 0.76f, 0.15f, 0.16f, CustomWorldMat.MARKET_AWNING)
-            m.addDoubleSidedQuad(MatId.CANVAS_COLOR, xRA, yA, zBA, xRA, yA, zFA, xRB, yB, zFB, xRB, yB, zBB, 0.76f, 0.15f, 0.16f, CustomWorldMat.MARKET_AWNING)
+            val xLA = (-pHW - 0.54f) + (-rHalf - (-pHW - 0.54f)) * u0; val xLB = (-pHW - 0.54f) + (-rHalf - (-pHW - 0.54f)) * u1
+            val xRA = ( pHW + 0.54f) + ( rHalf - ( pHW + 0.54f)) * u0; val xRB = ( pHW + 0.54f) + ( rHalf - ( pHW + 0.54f)) * u1
+            val zFA = (dZ - pHD - 0.54f) + (pHD + 0.54f) * u0; val zFB = (dZ - pHD - 0.54f) + (pHD + 0.54f) * u1
+            val zBA = (dZ + pHD + 0.54f) - (pHD + 0.54f) * u0; val zBB = (dZ + pHD + 0.54f) - (pHD + 0.54f) * u1
+            m.addDoubleSidedQuad(MatId.CANVAS_COLOR, xLA, yA, zFA, xLA, yA, zBA, xLB, yB, zBB, xLB, yB, zFB, 0.78f, 0.14f, 0.16f, CustomWorldMat.RALLY_VELVET_DAMASK)
+            m.addDoubleSidedQuad(MatId.CANVAS_COLOR, xRA, yA, zBA, xRA, yA, zFA, xRB, yB, zFB, xRB, yB, zBB, 0.78f, 0.14f, 0.16f, CustomWorldMat.RALLY_VELVET_DAMASK)
         }
-        // Gilded Ridge Beam, Twin Finial Spires & Miniature Pavilion Pennants!
-        m.addBox(MatId.CANVAS_COLOR, 0f, topY - 0.06f, dZ, rHalf * 2.08f, 0.20f, 0.20f, 0.98f, 0.82f, 0.28f, 0.6f, CustomWorldMat.PALACE_GOLD)
+        // Chased Bronze Ridge Cresting, Twin Finial Spires, Central Pavilion Imperial Crown & Pennants!
+        m.addBox(MatId.CANVAS_COLOR, 0f, topY - 0.06f, dZ, rHalf * 2.10f, 0.22f, 0.22f, 1.02f, 0.88f, 0.36f, 0.6f, CustomWorldMat.RALLY_BRONZE_RELIEF)
+        m.addCylinder(MatId.CANVAS_COLOR, 0f, topY + 0.14f, dZ, 0.34f, 0.44f, 0.36f, 10, 1.04f, 0.90f, 0.38f, CustomWorldMat.RALLY_BRONZE_RELIEF)
+        m.addSphere(MatId.CANVAS_COLOR, 0f, topY + 0.56f, dZ, 0.18f, 0.18f, 0.18f, 5, 8, 1.06f, 0.92f, 0.40f, CustomWorldMat.RALLY_BRONZE_RELIEF)
         for (fx in floatArrayOf(-rHalf, rHalf)) {
-            m.addCylinder(MatId.CANVAS_COLOR, fx, topY, dZ, 0.08f, 0.018f, 1.35f, 8, 0.98f, 0.84f, 0.30f, CustomWorldMat.PALACE_GOLD)
-            m.addSphere(MatId.CANVAS_COLOR, fx, topY + 0.30f, dZ, 0.24f, 0.24f, 0.24f, 6, 10, 1.00f, 0.86f, 0.32f, CustomWorldMat.PALACE_GOLD)
-            m.addDoubleSidedQuad(MatId.CANVAS_COLOR, fx, topY + 0.85f, dZ, fx + 0.95f, topY + 0.98f, dZ + 0.18f, fx + 0.95f, topY + 1.18f, dZ + 0.18f, fx, topY + 1.24f, dZ, 0.82f, 0.16f, 0.16f, CustomWorldMat.MARKET_AWNING)
+            m.addCylinder(MatId.CANVAS_COLOR, fx, topY, dZ, 0.085f, 0.018f, 1.42f, 8, 1.04f, 0.90f, 0.38f, CustomWorldMat.RALLY_BRONZE_RELIEF)
+            m.addSphere(MatId.CANVAS_COLOR, fx, topY + 0.32f, dZ, 0.25f, 0.25f, 0.25f, 6, 10, 1.04f, 0.90f, 0.38f, CustomWorldMat.RALLY_BRONZE_RELIEF)
+            m.addDoubleSidedQuad(MatId.CANVAS_COLOR, fx, topY + 0.88f, dZ, fx + 1.02f, topY + 1.02f, dZ + 0.18f, fx + 1.02f, topY + 1.24f, dZ + 0.18f, fx, topY + 1.30f, dZ, 0.82f, 0.15f, 0.16f, CustomWorldMat.RALLY_VELVET_DAMASK)
         }
 
-        // MUSEUM-GRADE INTERIOR COMMAND FURNITURE (War-Map Table, Marshal Throne & Twin Signal Kettledrums!)
-        val tZ = dZ - 0.35f
-        for (lx in floatArrayOf(-1.32f, 1.32f)) {
-            for (lz in floatArrayOf(-0.68f, 0.68f)) {
-                m.addCylinder(MatId.TIMBER_DARK, lx, deckY, tZ + lz, 0.12f, 0.09f, 0.88f, 8, 0.76f, 0.62f, 0.46f)
-            }
-            m.addBox(MatId.TIMBER_DARK, lx, deckY + 0.22f, tZ, 0.14f, 0.12f, 1.48f, 0.74f, 0.60f, 0.44f)
-        }
-        m.addBox(MatId.TIMBER_DARK, 0f, deckY + 0.22f, tZ, 2.75f, 0.12f, 0.14f, 0.74f, 0.60f, 0.44f)
-        m.addBox(MatId.TIMBER_BARN, 0f, deckY + 0.88f, tZ, 3.52f, 0.13f, 2.10f, 0.88f, 0.74f, 0.54f)
-        // Unrolled Parchment Campaign Map with Brass Corner Paperweights & Miniature Colored Regiment Blocks!
-        m.addBox(MatId.CANVAS_COLOR, 0f, deckY + 1.01f, tZ, 2.82f, 0.036f, 1.52f, 0.96f, 0.91f, 0.77f, 0.6f, CustomWorldMat.MARKET_AWNING)
-        for (wx in floatArrayOf(-1.32f, 1.32f)) {
-            for (wz in floatArrayOf(-0.68f, 0.68f)) {
-                m.addCylinder(MatId.CANVAS_COLOR, wx, deckY + 1.04f, tZ + wz, 0.06f, 0.05f, 0.07f, 6, 0.98f, 0.82f, 0.28f, CustomWorldMat.PALACE_GOLD)
-            }
-        }
-        m.addBox(MatId.CANVAS_COLOR, -0.68f, deckY + 1.045f, tZ - 0.24f, 0.36f, 0.14f, 0.22f, 0.82f, 0.17f, 0.16f)
-        m.addBox(MatId.CANVAS_COLOR,  0.12f, deckY + 1.045f, tZ - 0.28f, 0.38f, 0.14f, 0.20f, 0.18f, 0.42f, 0.82f)
-        m.addBox(MatId.CANVAS_COLOR,  0.74f, deckY + 1.045f, tZ + 0.20f, 0.34f, 0.14f, 0.24f, 0.18f, 0.60f, 0.28f)
-        m.addBox(MatId.CANVAS_COLOR, -0.32f, deckY + 1.045f, tZ + 0.28f, 0.36f, 0.14f, 0.22f, 0.96f, 0.80f, 0.26f, 0.6f, CustomWorldMat.PALACE_GOLD)
-        // Carved Marshal's Velvet Throne-Chair behind table
-        m.addBox(MatId.TIMBER_DARK, 0f, deckY, dZ + 1.52f, 0.98f, 0.56f, 0.86f, 0.78f, 0.64f, 0.48f)
-        m.addBox(MatId.CANVAS_COLOR, 0f, deckY + 0.56f, dZ + 1.52f, 0.86f, 0.11f, 0.76f, 0.78f, 0.14f, 0.16f, 0.6f, CustomWorldMat.MARKET_AWNING)
-        m.addBox(MatId.TIMBER_DARK, 0f, deckY + 0.56f, dZ + 1.88f, 0.98f, 1.42f, 0.15f, 0.78f, 0.64f, 0.48f)
-        m.addBox(MatId.CANVAS_COLOR, 0f, deckY + 0.72f, dZ + 1.81f, 0.74f, 1.08f, 0.08f, 0.76f, 0.14f, 0.16f, 0.6f, CustomWorldMat.MARKET_AWNING)
-        for (cx in floatArrayOf(-0.46f, 0.46f)) {
-            m.addSphere(MatId.CANVAS_COLOR, cx, deckY + 2.04f, dZ + 1.88f, 0.09f, 0.09f, 0.09f, 4, 7, 0.98f, 0.82f, 0.28f, CustomWorldMat.PALACE_GOLD)
-        }
-        // Twin Ceremonial Hammered-Copper Signal Kettledrums (left & right of dais!)
-        for (drX in floatArrayOf(-4.25f, 4.25f)) {
-            val drZ = dZ - 1.12f
-            m.addBeam(MatId.TIMBER_DARK, drX - 0.44f, deckY, drZ - 0.36f, drX + 0.44f, deckY + 1.02f, drZ + 0.36f, 0.044f)
-            m.addBeam(MatId.TIMBER_DARK, drX + 0.44f, deckY, drZ - 0.36f, drX - 0.44f, deckY + 1.02f, drZ + 0.36f, 0.044f)
-            m.addCylinder(MatId.CANVAS_COLOR, drX, deckY + 0.56f, drZ, 0.32f, 0.48f, 0.56f, 14, 0.90f, 0.62f, 0.26f, CustomWorldMat.PALACE_GOLD)
-            m.addCylinder(MatId.CANVAS_COLOR, drX, deckY + 1.04f, drZ, 0.50f, 0.50f, 0.10f, 14, 0.78f, 0.16f, 0.16f, CustomWorldMat.MARKET_AWNING)
-            m.addCylinder(MatId.CANVAS_COLOR, drX, deckY + 1.14f, drZ, 0.48f, 0.48f, 0.045f, 14, 0.97f, 0.92f, 0.80f)
-            // Crossed oak drumsticks resting atop the taut calfskin drumhead
-            m.addBeam(MatId.TIMBER_BARN, drX - 0.28f, deckY + 1.21f, drZ - 0.20f, drX + 0.26f, deckY + 1.21f, drZ + 0.22f, 0.022f, 0.018f, 5)
-            m.addBeam(MatId.TIMBER_BARN, drX + 0.28f, deckY + 1.21f, drZ - 0.20f, drX - 0.26f, deckY + 1.21f, drZ + 0.22f, 0.022f, 0.018f, 5)
-        }
-        m.addShadowBlob(dX + 0.6f, dZ + 0.5f, 7.9f, 5.1f)
+        // MUSEUM-GRADE INTERIOR COMMAND STAGE (3D Topographic War-Map Table, Candelabra, Velvet Throne, Tapestry, Armor, Spyglass & Draped Kettledrums!)
+        WorldRallyPointDetails.addMarshalCommandInterior(m, deckY, dZ, pW, pHD, pH)
+        m.addShadowBlob(dX + 0.6f, dZ + 0.5f, 8.2f, 5.4f)
 
         // Monumental 12.2m Imperial Rally Standard Mast + 4 Division Guidon Standards behind the Dais!
         m.addHeraldicFlagpole(0f, 17.5f, 10.8f, 4.6f, 2.15f, 0.78f, 0.14f, 0.16f, 0.98f, 0.84f, 0.28f, dirX = 1.0f, dirZ = 0.22f, hasPlinth = true)
@@ -752,14 +774,19 @@ object WorldRallyPointBuilder {
         // Shimmering animated water plane nestled inside the carved basin!
         m.addWaterRect(trX - 0.57f, trZ - 1.72f, trX + 0.57f, trZ + 1.72f, trY + 0.84f)
 
-        // Carved Stone Fountain Pump Pillar, Forged-Iron Hand-Pump Lever & Bronze Spout at North end of trough!
+        // Carved Stone Fountain Pump Pillar, Sculpted Bronze Lion-Head Spout & Forged-Iron Hand-Pump Lever!
         val pZ = trZ - outD * 0.5f - 0.34f
-        m.addBox(MatId.STONE_LIGHT, trX, trY, pZ, 0.72f, 1.85f, 0.72f, 0.91f, 0.89f, 0.84f, 0.52f, CustomWorldMat.FORTRESS_ASHLAR)
-        m.addTaperedBox(MatId.STONE_LIGHT, trX, trY + 1.85f, pZ, 0.86f, 0.86f, 0.24f, 0.24f, 0.36f, 0.96f, 0.94f, 0.89f, 0.55f, CustomWorldMat.PALACE_LIMESTONE)
-        m.addSphere(MatId.CANVAS_COLOR, trX, trY + 2.30f, pZ, 0.14f, 0.14f, 0.14f, 5, 8, 0.98f, 0.82f, 0.28f, CustomWorldMat.PALACE_GOLD)
-        // Bronze spout pipe + forged iron pump handle
-        m.addBeam(MatId.CANVAS_COLOR, trX, trY + 1.38f, pZ + 0.28f, trX, trY + 1.30f, pZ + 0.78f, 0.06f, 0.048f, 8, 0.96f, 0.80f, 0.28f, CustomWorldMat.PALACE_GOLD)
-        m.addBeam(MatId.CANVAS_COLOR, trX + 0.32f, trY + 1.48f, pZ, trX + 0.92f, trY + 1.18f, pZ, 0.036f, 0.032f, 6, 0.34f, 0.36f, 0.40f, CustomWorldMat.SMELTER_IRON)
+        m.addBox(MatId.STONE_LIGHT, trX, trY, pZ, 0.76f, 1.88f, 0.76f, 0.91f, 0.89f, 0.84f, 0.52f, CustomWorldMat.FORTRESS_ASHLAR)
+        m.addTaperedBox(MatId.STONE_LIGHT, trX, trY + 1.88f, pZ, 0.90f, 0.90f, 0.26f, 0.26f, 0.38f, 0.96f, 0.94f, 0.89f, 0.55f, CustomWorldMat.PALACE_LIMESTONE)
+        m.addSphere(MatId.CANVAS_COLOR, trX, trY + 2.34f, pZ, 0.15f, 0.15f, 0.15f, 5, 8, 1.04f, 0.90f, 0.38f, CustomWorldMat.RALLY_BRONZE_RELIEF)
+        // Chased bronze lion-head medallion + water spout pipe + glistening falling water stream + oak bucket
+        m.addSphere(MatId.CANVAS_COLOR, trX, trY + 1.40f, pZ + 0.36f, 0.22f, 0.24f, 0.12f, 5, 8, 1.02f, 0.88f, 0.36f, CustomWorldMat.RALLY_BRONZE_RELIEF)
+        m.addBeam(MatId.CANVAS_COLOR, trX, trY + 1.38f, pZ + 0.36f, trX, trY + 1.30f, pZ + 0.82f, 0.062f, 0.048f, 8, 1.02f, 0.88f, 0.36f, CustomWorldMat.RALLY_BRONZE_RELIEF)
+        m.addBeam(MatId.CANVAS_COLOR, trX, trY + 1.28f, pZ + 0.80f, trX, trY + 0.82f, pZ + 0.86f, 0.032f, 0.044f, 6, 0.68f, 0.88f, 0.98f)
+        m.addBeam(MatId.CANVAS_COLOR, trX + 0.34f, trY + 1.48f, pZ, trX + 0.94f, trY + 1.18f, pZ, 0.036f, 0.032f, 6, 0.34f, 0.36f, 0.40f, CustomWorldMat.SMELTER_IRON)
+        // Iron-banded oak watering bucket resting beside trough
+        m.addCylinder(MatId.TIMBER_DARK, trX - 1.18f, trY + 0.04f, trZ - 1.15f, 0.20f, 0.25f, 0.40f, 10, 0.84f, 0.70f, 0.52f)
+        m.addCylinder(MatId.CANVAS_COLOR, trX - 1.18f, trY + 0.34f, trZ - 1.15f, 0.255f, 0.255f, 0.04f, 10, 0.34f, 0.36f, 0.40f, CustomWorldMat.SMELTER_IRON, capTop = false)
 
         // Authentic Golden THATCH Straw Fodder Bales bound with Dark Hemp Twine & Leaning Pitchfork!
         fun addStrawBale(bx: Float, by: Float, bz: Float, rot: Float) {

@@ -48,15 +48,17 @@ object UltraTerrainPbrTextures {
         }
     }
 
+    private const val MAX_ROW_STRIPS = 6
+
     private inline fun parallelRows(totalRows: Int, crossinline block: (stripIdx: Int, yStart: Int, yEnd: Int) -> Unit): Int {
-        val strips = min(6, Runtime.getRuntime().availableProcessors().coerceAtLeast(1))
+        val strips = min(MAX_ROW_STRIPS, Runtime.getRuntime().availableProcessors().coerceAtLeast(1))
         if (strips <= 1) {
             block(0, 0, totalRows)
             return 1
         }
         val rowsPerStrip = (totalRows + strips - 1) / strips
         val latch = CountDownLatch(strips - 1)
-        var workerErr: Throwable? = null
+        val workerErr = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
         for (i in 1 until strips) {
             val y0 = i * rowsPerStrip
             val y1 = min(totalRows, y0 + rowsPerStrip)
@@ -64,7 +66,7 @@ object UltraTerrainPbrTextures {
                 try {
                     if (y0 < y1) block(i, y0, y1)
                 } catch (t: Throwable) {
-                    workerErr = t
+                    workerErr.compareAndSet(null, t)
                 } finally {
                     latch.countDown()
                 }
@@ -72,7 +74,7 @@ object UltraTerrainPbrTextures {
         }
         block(0, 0, min(totalRows, rowsPerStrip))
         latch.await()
-        workerErr?.let { throw it }
+        workerErr.get()?.let { throw it }
         return strips
     }
 
@@ -375,7 +377,7 @@ object UltraTerrainPbrTextures {
         val pixels = IntArray(nPix)
         val heightB = ByteArray(nPix)
         val roughB = ByteArray(nPix)
-        val partialSums = DoubleArray(4)
+        val partialSums = DoubleArray(MAX_ROW_STRIPS)
 
         val strips = parallelRows(s) { stripIdx, y0, y1 ->
             val vMacro = FloatArray(4)
@@ -469,7 +471,7 @@ object UltraTerrainPbrTextures {
         val pixels = IntArray(nPix)
         val heightB = ByteArray(nPix)
         val roughB = ByteArray(nPix)
-        val partialSums = DoubleArray(4)
+        val partialSums = DoubleArray(MAX_ROW_STRIPS)
 
         val strips = parallelRows(s) { stripIdx, y0, y1 ->
             var localLum = 0.0

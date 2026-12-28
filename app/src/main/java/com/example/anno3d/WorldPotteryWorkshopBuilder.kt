@@ -767,15 +767,17 @@ object WorldPotteryWorkshopBuilder {
         mb.addTerrainGrid(MatId.STONE_LIGHT, -20.0f, -16.0f, 20.0f, 16.0f, 8, 6, 0.04f, 0.18f, 0.18f, 0.86f, 0.79f, 0.70f)
         // Warm terracotta-brick central artisan promenade cross-paths
         mb.addTerrainGrid(MatId.WALL_BRICK, -2.8f, -1.5f, 2.8f, 16.2f, 2, 4, 0.068f, 0.30f, 0.30f, 0.84f, 0.52f, 0.38f)
-        mb.addTerrainGrid(MatId.WALL_BRICK, -20.2f, -2.0f, 12.0f, 2.4f, 6, 2, 0.068f, 0.30f, 0.30f, 0.84f, 0.52f, 0.38f)
+        mb.addTerrainGrid(MatId.WALL_BRICK, -20.2f, -2.0f, 20.2f, 2.4f, 8, 2, 0.068f, 0.30f, 0.30f, 0.84f, 0.52f, 0.38f)
 
-        // Perimeter Stone-and-Brick Dwarf Walls with South Gate (x = -2.4..+2.4) & West Gate (z = -2.4..+2.4)
+        // Perimeter Stone-and-Brick Dwarf Walls with South Gate (x = -2.4..+2.4), West Gate & East Gate (z = -2.4..+2.4)
         // North wall
         mb.addBox(MatId.STONE_LIGHT, -20.0f, -0.35f, -16.2f, 20.0f, 1.35f, -15.4f, 0.84f, 0.78f, 0.70f)
         mb.addBox(MatId.ROOF_TERRACOTTA, -20.1f, 1.35f, -16.35f, 20.1f, 1.56f, -15.25f, 0.86f, 0.44f, 0.28f)
-        // East wall
-        mb.addBox(MatId.STONE_LIGHT, 19.4f, -0.35f, -16.0f, 20.2f, 1.35f, 16.0f, 0.84f, 0.78f, 0.70f)
-        mb.addBox(MatId.ROOF_TERRACOTTA, 19.25f, 1.35f, -16.1f, 20.35f, 1.56f, 16.1f, 0.86f, 0.44f, 0.28f)
+        // East wall (split for East Artisan Gate linking cleanly to Glassworks)
+        mb.addBox(MatId.STONE_LIGHT, 19.4f, -0.35f, -16.0f, 20.2f, 1.25f, -2.9f, 0.84f, 0.78f, 0.70f)
+        mb.addBox(MatId.ROOF_TERRACOTTA, 19.25f, 1.25f, -16.1f, 20.35f, 1.46f, -2.8f, 0.86f, 0.44f, 0.28f)
+        mb.addBox(MatId.STONE_LIGHT, 19.4f, -0.35f, 2.9f, 20.2f, 1.25f, 16.0f, 0.84f, 0.78f, 0.70f)
+        mb.addBox(MatId.ROOF_TERRACOTTA, 19.25f, 1.25f, 2.8f, 20.35f, 1.46f, 16.1f, 0.86f, 0.44f, 0.28f)
         // South wall (split for South Trade Gate)
         mb.addBox(MatId.STONE_LIGHT, -20.0f, -0.35f, 15.4f, -2.9f, 1.25f, 16.2f, 0.84f, 0.78f, 0.70f)
         mb.addBox(MatId.ROOF_TERRACOTTA, -20.1f, 1.25f, 15.25f, -2.8f, 1.46f, 16.35f, 0.86f, 0.44f, 0.28f)
@@ -798,6 +800,7 @@ object WorldPotteryWorkshopBuilder {
         }
         mb.addPotteryGatePortal(0f, 15.8f, alongX = true)
         mb.addPotteryGatePortal(-19.8f, 0f, alongX = false)
+        mb.addPotteryGatePortal(19.8f, 0f, alongX = false)
 
         // =========================================================================
         // 2. MAIN 2-STORY HALF-TIMBERED POTTERY STUDIO & POTTER'S WHEEL VERANDA

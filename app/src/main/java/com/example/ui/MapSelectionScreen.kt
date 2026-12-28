@@ -131,7 +131,9 @@ fun MapSelectionScreen(
 
     LaunchedEffect(selectedMap.mapMode) {
         val targetMode = selectedMap.mapMode
-        // Build the preview atlas first (populates shared WorldGeography caches), then prewarm the 3D map in background!
+        // Align WorldGeography & prewarm generation BEFORE building preview atlas so mode switches never race!
+        WorldGeography.setMapMode(targetMode)
+        AnnoGlRenderer.syncPrewarmForMapMode(targetMode)
         atlasBitmap = withContext(Dispatchers.Default) {
             SavedMapCatalog.getOrBuildAtlasBitmap(targetMode)
         }
@@ -407,11 +409,15 @@ private fun SavedMapListPane(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val isRealEarth = selectedMap.mapMode == com.example.anno3d.WorldMapMode.REAL_EARTH
                     val isSuper = selectedMap.mapMode == com.example.anno3d.WorldMapMode.SUPERCONTINENT
                     Text(
                         text = stringResource(
-                            if (isSuper) R.string.map_select_regions_header
-                            else R.string.map_select_continents_header
+                            when {
+                                isRealEarth -> R.string.map_select_earth_regions_header
+                                isSuper -> R.string.map_select_regions_header
+                                else -> R.string.map_select_continents_header
+                            }
                         ),
                         fontFamily = RoyalSansFamily,
                         fontWeight = FontWeight.SemiBold,
@@ -419,7 +425,11 @@ private fun SavedMapListPane(
                         color = ParchmentGold
                     )
                     Text(
-                        text = if (isSuper) "단일 초대륙 · ${selectedMap.continents.size}권역" else "${selectedMap.continents.size}대륙 고정",
+                        text = when {
+                            isRealEarth -> "실제 지구 · 1/1,000"
+                            isSuper -> "단일 초대륙 · ${selectedMap.continents.size}권역"
+                            else -> "${selectedMap.continents.size}대륙 고정"
+                        },
                         fontFamily = RoyalSansFamily,
                         fontSize = 11.sp,
                         color = SlateSecondaryText
@@ -679,16 +689,31 @@ private fun SavedMapDetailPane(
                 .padding(if (isCompactHeight) 11.dp else 16.dp),
             verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 8.dp else 12.dp)
         ) {
-            // Interactive Topographical World Atlas Preview
+            // Interactive Topographical World Atlas Preview (preserves exact world aspect ratio, e.g. 2:1 for Real Earth)
             val previewWorldW = WorldGeography.worldWidthFor(selectedMap.mapMode)
             val previewWorldD = WorldGeography.worldDepthFor(selectedMap.mapMode)
-            Box(
+            val worldAspect = (previewWorldW / previewWorldD).coerceAtLeast(0.5f)
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
                     .clip(RoundedCornerShape(14.dp))
                     .background(Color(0xFF0E2334))
-                    .pointerInput(selectedMap.id, selectedMap.continents) {
+                    .testTag("map_select_atlas_preview"),
+                contentAlignment = Alignment.Center
+            ) {
+                val containerAspect = if (maxHeight.value > 0f) maxWidth.value / maxHeight.value else worldAspect
+                val mapModifier = if (selectedMap.mapMode == com.example.anno3d.WorldMapMode.REAL_EARTH) {
+                    if (containerAspect > worldAspect) {
+                        Modifier.fillMaxHeight().width(maxHeight * worldAspect)
+                    } else {
+                        Modifier.fillMaxWidth().height(maxWidth / worldAspect)
+                    }
+                } else {
+                    Modifier.fillMaxSize()
+                }
+                Box(
+                    modifier = mapModifier.pointerInput(selectedMap.id, selectedMap.continents) {
                         detectTapGestures { tapOffset ->
                             val normX = (tapOffset.x / size.width.toFloat()).coerceIn(0f, 1f)
                             val normZ = (tapOffset.y / size.height.toFloat()).coerceIn(0f, 1f)
@@ -702,77 +727,80 @@ private fun SavedMapDetailPane(
                             }
                         }
                     }
-                    .testTag("map_select_atlas_preview")
-            ) {
-                if (atlasImage != null) {
-                    Image(
-                        bitmap = atlasImage,
-                        contentDescription = selectedMap.nameKo,
-                        contentScale = ContentScale.FillBounds,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = stringResource(R.string.map_select_atlas_loading, selectedMap.nameKo),
-                            fontFamily = RoyalSansFamily,
-                            fontSize = 12.sp,
-                            color = ParchmentText
+                ) {
+                    if (atlasImage != null) {
+                        Image(
+                            bitmap = atlasImage,
+                            contentDescription = selectedMap.nameKo,
+                            contentScale = ContentScale.FillBounds,
+                            modifier = Modifier.fillMaxSize()
                         )
+                    } else {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = stringResource(R.string.map_select_atlas_loading, selectedMap.nameKo),
+                                fontFamily = RoyalSansFamily,
+                                fontSize = 12.sp,
+                                color = ParchmentText
+                            )
+                        }
+                    }
+
+                    // Plot all continent/region markers with pulsing spotlight beacon
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        selectedMap.continents.forEach { continent ->
+                            val px = ((continent.x / previewWorldW) + 0.5f)
+                                .coerceIn(0.05f, 0.95f) * size.width
+                            val py = ((continent.z / previewWorldD) + 0.5f)
+                                .coerceIn(0.06f, 0.94f) * size.height
+                            val center = Offset(px, py)
+                            val isSpotlight = continent.id == spotlightContinent.id
+                            val pinColor = Color(continent.accentHex)
+
+                            if (isSpotlight) {
+                                drawCircle(
+                                    color = ParchmentGoldBright.copy(alpha = (1f - beaconPulse) * 0.65f),
+                                    radius = (8.dp + 14.dp * beaconPulse).toPx(),
+                                    center = center,
+                                    style = Stroke(width = 2.dp.toPx())
+                                )
+                                drawCircle(
+                                    color = Color.White,
+                                    radius = 7.dp.toPx(),
+                                    center = center,
+                                    style = Stroke(width = 2.dp.toPx())
+                                )
+                                drawCircle(
+                                    color = pinColor,
+                                    radius = 5.dp.toPx(),
+                                    center = center
+                                )
+                            } else {
+                                drawCircle(
+                                    color = ObsidianDeep.copy(alpha = 0.85f),
+                                    radius = 4.8.dp.toPx(),
+                                    center = center
+                                )
+                                drawCircle(
+                                    color = pinColor,
+                                    radius = 3.2.dp.toPx(),
+                                    center = center
+                                )
+                            }
+                        }
                     }
                 }
 
-                // Plot all continent/region markers with pulsing spotlight beacon
+                // Gold border frame around the entire preview box
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     drawRoundRect(
                         color = ParchmentGold.copy(alpha = 0.55f),
                         cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx()),
                         style = Stroke(width = 1.5.dp.toPx())
                     )
-
-                    selectedMap.continents.forEach { continent ->
-                        val px = ((continent.x / previewWorldW) + 0.5f)
-                            .coerceIn(0.05f, 0.95f) * size.width
-                        val py = ((continent.z / previewWorldD) + 0.5f)
-                            .coerceIn(0.06f, 0.94f) * size.height
-                        val center = Offset(px, py)
-                        val isSpotlight = continent.id == spotlightContinent.id
-                        val pinColor = Color(continent.accentHex)
-
-                        if (isSpotlight) {
-                            drawCircle(
-                                color = ParchmentGoldBright.copy(alpha = (1f - beaconPulse) * 0.65f),
-                                radius = (8.dp + 14.dp * beaconPulse).toPx(),
-                                center = center,
-                                style = Stroke(width = 2.dp.toPx())
-                            )
-                            drawCircle(
-                                color = Color.White,
-                                radius = 7.dp.toPx(),
-                                center = center,
-                                style = Stroke(width = 2.dp.toPx())
-                            )
-                            drawCircle(
-                                color = pinColor,
-                                radius = 5.dp.toPx(),
-                                center = center
-                            )
-                        } else {
-                            drawCircle(
-                                color = ObsidianDeep.copy(alpha = 0.85f),
-                                radius = 4.8.dp.toPx(),
-                                center = center
-                            )
-                            drawCircle(
-                                color = pinColor,
-                                radius = 3.2.dp.toPx(),
-                                center = center
-                            )
-                        }
-                    }
                 }
 
                 // Top-left active spotlight continent label

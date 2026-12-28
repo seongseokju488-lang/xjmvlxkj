@@ -679,8 +679,11 @@ class AnnoVillageBuilder {
                 val c0 = cuts[i]
                 val c1 = cuts[i + 1]
                 if (c1 - c0 > 0.5f) {
-                    val isNorthGateway = isFirst && abs(vx - 6.0f) < 0.5f && abs(c0 + 44.0f) < 0.5f
-                    val isSouthGateway = isLast && abs(vx - 21.0f) < 0.5f && abs(c1 - 55.0f) < 0.5f
+                    val isNorthGateway = isFirst && abs(c0 + 44.0f) < 0.5f &&
+                        (abs(vx - 6.0f) < 0.5f || abs(vx + 24.0f) < 0.5f || abs(vx - 37.0f) < 0.5f)
+                    val isSouthGateway = isLast &&
+                        ((abs(vx - 21.0f) < 0.5f && abs(c1 - 55.0f) < 0.5f) ||
+                            (abs(vx + 24.0f) < 0.5f && abs(c1 - 49.0f) < 0.5f))
                     val fadeStart = when {
                         isNorthGateway -> 0f
                         !isFirst || hasJunctionAt(vx, c0) -> vr.w * 0.42f
@@ -719,7 +722,8 @@ class AnnoVillageBuilder {
                 val c1 = cuts[i + 1]
                 if (c1 - c0 > 0.5f) {
                     val isWestGateway = isFirst && abs(hz - 11.0f) < 0.5f && abs(c0 + 58.0f) < 0.5f
-                    val isEastGateway = isLast && abs(hz - 11.0f) < 0.5f && abs(c1 - 53.0f) < 0.5f
+                    val isEastGateway = isLast && abs(c1 - 53.0f) < 0.5f &&
+                        (abs(hz - 11.0f) < 0.5f || abs(hz - 41.0f) < 0.5f)
                     val fadeStart = when {
                         isWestGateway -> 0f
                         !isFirst || hasJunctionAt(c0, hz) -> hr.w * 0.42f
