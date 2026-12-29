@@ -55,8 +55,8 @@ internal object RealEarthSpec {
     const val OUTER_ROWS = 200              // 240000 / 200 = 1200f
     const val OUTER_STEP = 1_200f
 
-    private const val SDF_W = 720
-    private const val SDF_H = 360
+    private const val SDF_W = 1440
+    private const val SDF_H = 720
     private const val INF = 1e12f
 
     fun lonToX(lonDeg: Float): Float {
@@ -120,17 +120,19 @@ internal object RealEarthSpec {
         val d0 = grid[row0 + x0] + (grid[row0 + x1] - grid[row0 + x0]) * tx
         val d1 = grid[row1 + x0] + (grid[row1 + x1] - grid[row1 + x0]) * tx
         val distCells = d0 + (d1 - d0) * ty
+        // Normalize 0.25°-grid cells to 0.5°-equivalent units so continental shelf & inland rise match 1:1
+        val d = distCells * 0.5f
 
-        return if (distCells >= 0f) {
-            // Smooth coastal slope -> broad inland plateau (0..1.18)
-            val norm = (distCells / 11.5f).coerceIn(0f, 1f)
-            val shore = (distCells / 2.2f).coerceIn(0f, 1f)
-            0.03f + shore * 0.24f + norm * 0.91f
+        // C1-continuous curve through d == 0 (zero cliff jump at sea level!) for silky-smooth rounded coastlines
+        return if (d >= 0f) {
+            val shore = smoothstep(0f, 3.2f, d)
+            val norm = smoothstep(0f, 14.0f, d)
+            d.coerceAtMost(0.6f) * 0.14f + shore * 0.22f + norm * 0.88f
         } else {
-            // Smooth continental shelf -> abyssal ocean floor (0..-0.95)
-            val oceanD = (-distCells / 10.0f).coerceIn(0f, 1f)
-            val shelf = (-distCells / 2.0f).coerceIn(0f, 1f)
-            -(0.02f + shelf * 0.24f + oceanD * 0.69f)
+            val ad = -d
+            val shelf = smoothstep(0f, 2.8f, ad)
+            val oceanD = smoothstep(0f, 12.0f, ad)
+            -(ad.coerceAtMost(0.6f) * 0.14f + shelf * 0.22f + oceanD * 0.65f)
         }
     }
 
@@ -779,12 +781,12 @@ internal object RealEarthSpec {
             172.8, -40.8, 174.2, -41.8, 170.5, -46.0, 166.8, -46.2, 168.5, -43.8, 171.2, -42.0
         ))
 
-        // 6. ANTARCTICA (Proportioned cleanly in equirectangular projection so total Earth land area = ~1/1,000 real Earth!)
+        // 6. ANTARCTICA (Proportioned cleanly in equirectangular projection with softly rounded ends)
         rasterizePolygon(land, true, poly(
-            -164.0, -86.0, -164.0, -76.5, -135.0, -74.5, -100.0, -73.0, -72.0, -72.0,
+            -160.5, -84.5, -160.5, -76.5, -135.0, -74.5, -100.0, -73.0, -72.0, -72.0,
             -63.0, -64.5, -57.5, -63.5, -60.5, -70.0, -58.0, -76.5, -36.0, -77.5,
             -15.0, -72.0, 10.0, -70.5, 40.0, -69.5, 72.0, -69.5, 110.0, -68.5,
-            145.0, -69.5, 168.0, -72.5, 172.0, -77.5, 194.5, -77.5, 194.5, -86.0
+            145.0, -69.5, 168.0, -72.5, 172.0, -77.5, 191.0, -77.5, 191.0, -84.5
         ))
 
         // Compute exact 2D Euclidean Distance Transform for both land (dist > 0) and ocean (dist < 0)
@@ -799,24 +801,107 @@ internal object RealEarthSpec {
                 -(sqrt(distToLand[i]) - 0.5f)
             }
         }
+        // Apply 2 passes of separable 5-tap Gaussian curvature smoothing to round all micro-corners
+        // and eliminate pixel stair-stepping along every continent & island coastline!
+        smoothSdfGaussian(sdf, passes = 2)
         return sdf
     }
 
-    /** Scanline polygon fill into the 720x360 grid (supports wrap-around longitudes seamlessly). */
+    /**
+     * Separable 5-tap binomial Gaussian blur `[1, 4, 6, 4, 1] / 16` directly on the signed distance field.
+     * Smoothing the SDF around its zero-contour performs mean-curvature rounding, making every coastline
+     * smoothly curved without eroding narrow peninsulas or small islands.
+     */
+    private fun smoothSdfGaussian(sdf: FloatArray, passes: Int) {
+        val tmp = FloatArray(SDF_W * SDF_H)
+        val w = SDF_W
+        val h = SDF_H
+        for (pass in 0 until passes) {
+            // Horizontal pass (periodic wrap-around across longitude seam)
+            for (y in 0 until h) {
+                val row = y * w
+                for (x in 0 until w) {
+                    val xm2 = (x - 2 + w) % w
+                    val xm1 = (x - 1 + w) % w
+                    val xp1 = (x + 1) % w
+                    val xp2 = (x + 2) % w
+                    tmp[row + x] = (
+                        sdf[row + xm2] +
+                            sdf[row + xm1] * 4f +
+                            sdf[row + x] * 6f +
+                            sdf[row + xp1] * 4f +
+                            sdf[row + xp2]
+                        ) * 0.0625f
+                }
+            }
+            // Vertical pass (clamped at North/South poles)
+            for (y in 0 until h) {
+                val ym2 = (y - 2).coerceAtLeast(0) * w
+                val ym1 = (y - 1).coerceAtLeast(0) * w
+                val y0 = y * w
+                val yp1 = (y + 1).coerceAtMost(h - 1) * w
+                val yp2 = (y + 2).coerceAtMost(h - 1) * w
+                for (x in 0 until w) {
+                    sdf[y0 + x] = (
+                        tmp[ym2 + x] +
+                            tmp[ym1 + x] * 4f +
+                            tmp[y0 + x] * 6f +
+                            tmp[yp1 + x] * 4f +
+                            tmp[yp2 + x]
+                        ) * 0.0625f
+                }
+            }
+        }
+    }
+
+    /**
+     * Closed Chaikin corner-cutting curve subdivision (3 passes -> C2-smooth B-spline curve).
+     * Rounds every polygonal coastline elbow naturally while staying strictly inside the convex hull
+     * (zero overshoot, zero self-intersection on narrow peninsulas or bays).
+     */
+    private fun chaikinSmoothClosed(inX: FloatArray, inY: FloatArray, iterations: Int): Pair<FloatArray, FloatArray> {
+        var curX = inX
+        var curY = inY
+        for (iter in 0 until iterations) {
+            val n = curX.size
+            val nextX = FloatArray(n * 2)
+            val nextY = FloatArray(n * 2)
+            for (i in 0 until n) {
+                val j = (i + 1) % n
+                val x0 = curX[i]
+                val y0 = curY[i]
+                val x1 = curX[j]
+                val y1 = curY[j]
+                nextX[i * 2] = x0 * 0.75f + x1 * 0.25f
+                nextY[i * 2] = y0 * 0.75f + y1 * 0.25f
+                nextX[i * 2 + 1] = x0 * 0.25f + x1 * 0.75f
+                nextY[i * 2 + 1] = y0 * 0.25f + y1 * 0.75f
+            }
+            curX = nextX
+            curY = nextY
+        }
+        return curX to curY
+    }
+
+    /** Scanline polygon fill into the 1440x720 grid with Chaikin-rounded continent & island coastlines. */
     private fun rasterizePolygon(mask: BooleanArray, fillValue: Boolean, lonLatPairs: FloatArray) {
-        val n = lonLatPairs.size / 2
-        if (n < 3) return
-        val px = FloatArray(n)
-        val py = FloatArray(n)
-        var minY = SDF_H - 1
-        var maxY = 0
-        for (i in 0 until n) {
+        val rawN = lonLatPairs.size / 2
+        if (rawN < 3) return
+        val rawX = FloatArray(rawN)
+        val rawY = FloatArray(rawN)
+        for (i in 0 until rawN) {
             val lon = lonLatPairs[i * 2]
             val lat = lonLatPairs[i * 2 + 1]
             // Preserve unwrapped longitudes > 180 (e.g., Chukotka 189°) inside [0..SDF_W]
             val dLon = lon - CENTER_LON
-            px[i] = ((dLon + 180f) / 360f) * SDF_W
-            py[i] = latToGridY(lat)
+            rawX[i] = ((dLon + 180f) / 360f) * SDF_W
+            rawY[i] = latToGridY(lat)
+        }
+        val (px, py) = chaikinSmoothClosed(rawX, rawY, iterations = 3)
+        val n = px.size
+        var minY = SDF_H - 1
+        var maxY = 0
+        for (i in 0 until n) {
             val yi = floor(py[i]).toInt()
             if (yi < minY) minY = yi
             if (yi > maxY) maxY = yi
@@ -837,7 +922,7 @@ internal object RealEarthSpec {
                 j = i
             }
             if (nodeCount < 2) continue
-            // Insertion sort small intersection list
+            // Insertion sort intersection list
             for (a in 1 until nodeCount) {
                 val key = nodes[a]
                 var b = a - 1

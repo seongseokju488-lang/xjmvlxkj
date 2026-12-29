@@ -1073,7 +1073,7 @@ object WorldPotteryWorkshopBuilder {
             var nx = uy * vz - uz * vy; var ny = uz * vx - ux * vz; var nz = ux * vy - uy * vx
             val len = sqrt(nx * nx + ny * ny + nz * nz)
             if (len > 1e-6f) { nx /= len; ny /= len; nz /= len } else { nx = 0f; ny = 1f; nz = 0f }
-            val lr = lin(sr); val lg = lin(sg); val lb = lin(sb); val bf = bone.toFloat()
+            val lr = lin(sr); val lg = lin(sg); val lb = lin(sb); val bf = 0.5f + bone * 10f
             pushV(x0, y0, z0, nx, ny, nz, 0f, bf, lr, lg, lb)
             pushV(x1, y1, z1, nx, ny, nz, 1f, bf, lr, lg, lb)
             pushV(x2, y2, z2, nx, ny, nz, 1f, bf, lr, lg, lb)

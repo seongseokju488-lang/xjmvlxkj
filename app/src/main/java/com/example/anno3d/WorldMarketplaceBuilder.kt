@@ -4,6 +4,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -535,29 +536,205 @@ object WorldMarketplaceBuilder {
             addCylinder(MatId.CANVAS_COLOR, cx, yBase + h * 0.80f, cz, rMid * 0.96f, rMid * 0.91f, 0.042f, 12, 0.22f, 0.23f, 0.27f, capTop = false)
         }
 
+        /** Smooth vertical sRGB-to-linear gradient quad for sky-reflective European architectural glass. */
+        fun addGradientQuad(
+            mat: MatId,
+            x0: Float, y0: Float, z0: Float,
+            x1: Float, y1: Float, z1: Float,
+            x2: Float, y2: Float, z2: Float,
+            x3: Float, y3: Float, z3: Float,
+            rBot: Float, gBot: Float, bBot: Float,
+            rTop: Float, gTop: Float, bTop: Float,
+            custom: CustomWorldMat = CustomWorldMat.NONE
+        ) {
+            val ux = x1 - x0; val uy = y1 - y0; val uz = z1 - z0
+            val vx = x2 - x0; val vy = y2 - y0; val vz = z2 - z0
+            var nx = uy * vz - uz * vy
+            var ny = uz * vx - ux * vz
+            var nz = ux * vy - uy * vx
+            val len = sqrt(nx * nx + ny * ny + nz * nz)
+            if (len < 1e-6f) return
+            nx /= len; ny /= len; nz /= len
+            val rb = lin(rBot); val gb = lin(gBot); val bb = lin(bBot)
+            val rt = lin(rTop); val gt = lin(gTop); val bt = lin(bTop)
+            val bk = bucket(mat, custom, 4)
+            val i0 = bk.pushVert(ox + x0, y0, oz + z0, nx, ny, nz, 0f, 0f, rb, gb, bb)
+            val i1 = bk.pushVert(ox + x1, y1, oz + z1, nx, ny, nz, 1f, 0f, rb, gb, bb)
+            val i2 = bk.pushVert(ox + x2, y2, oz + z2, nx, ny, nz, 1f, 1f, rt, gt, bt)
+            val i3 = bk.pushVert(ox + x3, y3, oz + z3, nx, ny, nz, 0f, 1f, rt, gt, bt)
+            bk.pushTri(i0, i1, i2); bk.pushTri(i0, i2, i3)
+        }
+
+        /**
+         * Exact Locked-Village Living Alpha-Cutout 3D V-Cupped Broadleaf Bough Card
+         * (MatId.TREE_LEAVES + CustomWorldMat.NONE, sampling the 3x2 foliage atlas with wind-sway shader!).
+         */
+        fun addLeafBoughCard(
+            lcx: Float, cy: Float, lcz: Float,
+            cardW: Float, cardH: Float,
+            yaw: Float, tilt: Float,
+            cr: Float, cg: Float, cb: Float,
+            row: Int = 0, col: Int = 0,
+            crownCx: Float = lcx, crownCy: Float = cy - 0.5f, crownCz: Float = lcz
+        ) {
+            val bk = bucket(MatId.TREE_LEAVES, CustomWorldMat.NONE, 6)
+            val u0 = col / 3f + 0.012f; val u1 = (col + 1) / 3f - 0.012f; val uMid = (u0 + u1) * 0.5f
+            val v0 = row / 2f + 0.014f; val v1 = (row + 1) / 2f - 0.014f
+            val cs = cos(yaw); val sn = sin(yaw)
+            val ct = cos(tilt); val st = sin(tilt)
+            val hw = cardW * 0.5f; val hh = cardH * 0.5f; val cupDepth = cardW * 0.16f
+            fun pushPt(lx: Float, ly: Float, lz: Float, u: Float, v: Float, bright: Float): Int {
+                val ty = ly * ct - lz * st; val tz = ly * st + lz * ct
+                val plx = lcx + lx * cs + tz * sn
+                val ply = cy + ty
+                val plz = lcz - lx * sn + tz * cs
+                var nx = (plx - crownCx) * 0.72f
+                var ny = (ply - crownCy) * 0.85f + 0.42f
+                var nz = (plz - crownCz) * 0.72f
+                val inv = 1f / max(1e-4f, sqrt(nx * nx + ny * ny + nz * nz))
+                nx *= inv; ny *= inv; nz *= inv
+                return bk.pushVert(
+                    ox + plx, ply, oz + plz, nx, ny, nz, u, v,
+                    lin((cr * bright).coerceAtMost(1.0f)),
+                    lin((cg * bright).coerceAtMost(1.0f)),
+                    lin((cb * bright).coerceAtMost(1.0f))
+                )
+            }
+            val bL = pushPt(-hw, -hh, cupDepth, u0, v1, 0.82f)
+            val bM = pushPt(0f, -hh, -cupDepth * 0.35f, uMid, v1, 0.86f)
+            val bR = pushPt(hw, -hh, cupDepth, u1, v1, 0.82f)
+            val tL = pushPt(-hw, hh, cupDepth, u0, v0, 1.08f)
+            val tM = pushPt(0f, hh, -cupDepth * 0.35f, uMid, v0, 1.12f)
+            val tR = pushPt(hw, hh, cupDepth, u1, v0, 1.08f)
+            bk.pushTri(bL, bM, tM); bk.pushTri(bL, tM, tL)
+            bk.pushTri(bM, bR, tR); bk.pushTri(bM, tR, tM)
+        }
+
+        /**
+         * Photorealistic Recessed 6-Pane European Baroque Casement Window facing +Z or -Z:
+         * Carved limestone sill + corbel brackets + surround + cornice lintel + keystone,
+         * deep dark-oak outer frame, sky-reflective gradient glass + diagonal sunlit reflection glint +
+         * parted cream interior curtains, crisp cream-white 6-pane wooden sash muntins,
+         * optional louvered heritage-teal shutters with wrought-iron strap hinges, and
+         * optional terracotta geranium flower box with living alpha-cutout leaves!
+         */
+        fun addCasementWindowZ(
+            wx: Float, wy: Float, wz: Float,
+            w: Float, h: Float,
+            facingSouth: Boolean,
+            withShutters: Boolean = true,
+            withFlowerBox: Boolean = false
+        ) {
+            val s = if (facingSouth) 1f else -1f
+            val hw = w * 0.5f; val hh = h * 0.5f
+            val zWall = wz
+            val zFrame0 = zWall + min(0f, s * 0.11f); val zFrame1 = zWall + max(0f, s * 0.11f)
+            val glassZ = zWall + s * 0.125f
+            val sashZ0 = zWall + min(s * 0.12f, s * 0.165f); val sashZ1 = zWall + max(s * 0.12f, s * 0.165f)
+            val sillZ0 = zWall + min(0f, s * 0.30f); val sillZ1 = zWall + max(0f, s * 0.30f)
+
+            // Carved limestone window surround, protruding sill + twin corbel brackets + crowned cornice lintel + keystone
+            addBox(MatId.STONE_LIGHT, wx - hw - 0.16f, wy - hh - 0.14f, zWall - 0.04f, wx + hw + 0.16f, wy + hh + 0.12f, zWall + s * 0.10f, 0.96f, 0.93f, 0.87f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
+            addBox(MatId.STONE_LIGHT, wx - hw - 0.22f, wy - hh - 0.18f, sillZ0, wx + hw + 0.22f, wy - hh - 0.02f, sillZ1, 0.99f, 0.96f, 0.90f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
+            for (side in floatArrayOf(-1f, 1f)) {
+                val cx = wx + side * (hw - 0.06f)
+                addBox(MatId.STONE_LIGHT, cx - 0.09f, wy - hh - 0.34f, zWall + min(0f, s * 0.24f), cx + 0.09f, wy - hh - 0.16f, zWall + max(0f, s * 0.24f), 0.93f, 0.90f, 0.84f, 0.6f, CustomWorldMat.PALACE_LIMESTONE)
+            }
+            addBox(MatId.STONE_LIGHT, wx - hw - 0.26f, wy + hh + 0.08f, zWall + min(0f, s * 0.26f), wx + hw + 0.26f, wy + hh + 0.26f, zWall + max(0f, s * 0.26f), 1.00f, 0.97f, 0.91f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
+            addBox(MatId.STONE_LIGHT, wx - 0.13f, wy + hh + 0.02f, zWall + min(0f, s * 0.29f), wx + 0.13f, wy + hh + 0.30f, zWall + max(0f, s * 0.29f), 1.00f, 0.98f, 0.92f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
+
+            // Deep recessed dark oak outer frame
+            addBox(MatId.TIMBER_DARK, wx - hw - 0.05f, wy - hh - 0.04f, zFrame0, wx + hw + 0.05f, wy + hh + 0.04f, zFrame1, 0.44f, 0.32f, 0.22f, 0.7f)
+
+            // Smooth sky-reflective European window glass gradient + parted cream curtains + sunlit diagonal glint!
+            val gHW = hw - 0.06f; val gHH = hh - 0.06f
+            if (facingSouth) {
+                addGradientQuad(MatId.CANVAS_COLOR, wx - gHW, wy - gHH, glassZ, wx + gHW, wy - gHH, glassZ, wx + gHW, wy + gHH, glassZ, wx - gHW, wy + gHH, glassZ, 0.18f, 0.26f, 0.36f, 0.48f, 0.66f, 0.82f, CustomWorldMat.NONE)
+                addQuad(MatId.CANVAS_COLOR, wx - gHW, wy - gHH, glassZ + 0.008f, wx - gHW + w * 0.21f, wy - gHH, glassZ + 0.008f, wx - gHW + w * 0.14f, wy + gHH, glassZ + 0.008f, wx - gHW, wy + gHH, glassZ + 0.008f, 0f, 0f, 1f, 1f, 0.85f, 0.80f, 0.70f, CustomWorldMat.NONE)
+                addQuad(MatId.CANVAS_COLOR, wx + gHW - w * 0.21f, wy - gHH, glassZ + 0.008f, wx + gHW, wy - gHH, glassZ + 0.008f, wx + gHW, wy + gHH, glassZ + 0.008f, wx + gHW - w * 0.14f, wy + gHH, glassZ + 0.008f, 0f, 0f, 1f, 1f, 0.85f, 0.80f, 0.70f, CustomWorldMat.NONE)
+                addQuad(MatId.CANVAS_COLOR, wx - gHW * 0.50f, wy - gHH * 0.18f, glassZ + 0.015f, wx - gHW * 0.14f, wy - gHH * 0.18f, glassZ + 0.015f, wx + gHW * 0.56f, wy + gHH * 0.84f, glassZ + 0.015f, wx + gHW * 0.20f, wy + gHH * 0.84f, glassZ + 0.015f, 0f, 0f, 1f, 1f, 0.88f, 0.94f, 0.98f, CustomWorldMat.NONE)
+            } else {
+                addGradientQuad(MatId.CANVAS_COLOR, wx + gHW, wy - gHH, glassZ, wx - gHW, wy - gHH, glassZ, wx - gHW, wy + gHH, glassZ, wx + gHW, wy + gHH, glassZ, 0.16f, 0.23f, 0.32f, 0.44f, 0.60f, 0.76f, CustomWorldMat.NONE)
+                addQuad(MatId.CANVAS_COLOR, wx + gHW, wy - gHH, glassZ - 0.008f, wx + gHW - w * 0.19f, wy - gHH, glassZ - 0.008f, wx + gHW - w * 0.13f, wy + gHH, glassZ - 0.008f, wx + gHW, wy + gHH, glassZ - 0.008f, 0f, 0f, 1f, 1f, 0.80f, 0.76f, 0.67f, CustomWorldMat.NONE)
+                addQuad(MatId.CANVAS_COLOR, wx - gHW + w * 0.19f, wy - gHH, glassZ - 0.008f, wx - gHW, wy - gHH, glassZ - 0.008f, wx - gHW, wy + gHH, glassZ - 0.008f, wx - gHW + w * 0.13f, wy + gHH, glassZ - 0.008f, 0f, 0f, 1f, 1f, 0.80f, 0.76f, 0.67f, CustomWorldMat.NONE)
+            }
+
+            // Crisp cream-white 6-pane wooden casement sash muntins
+            addBox(MatId.WALL_CREAM, wx - 0.032f, wy - gHH, sashZ0, wx + 0.032f, wy + gHH, sashZ1, 0.96f, 0.94f, 0.89f, 0.8f)
+            for (ry in floatArrayOf(-0.20f, 0.24f)) {
+                addBox(MatId.WALL_CREAM, wx - gHW, wy + h * ry - 0.024f, sashZ0, wx + gHW, wy + h * ry + 0.024f, sashZ1, 0.96f, 0.94f, 0.89f, 0.8f)
+            }
+            addBox(MatId.WALL_CREAM, wx - gHW - 0.025f, wy - gHH, sashZ0, wx - gHW + 0.025f, wy + gHH, sashZ1, 0.94f, 0.92f, 0.87f, 0.8f)
+            addBox(MatId.WALL_CREAM, wx + gHW - 0.025f, wy - gHH, sashZ0, wx + gHW + 0.025f, wy + gHH, sashZ1, 0.94f, 0.92f, 0.87f, 0.8f)
+
+            // Heritage-teal louvered timber shutters + horizontal louver slats + forged iron strap hinges
+            if (withShutters) {
+                val shW = w * 0.42f
+                val shZ0 = zWall + min(s * 0.11f, s * 0.17f); val shZ1 = zWall + max(s * 0.11f, s * 0.17f)
+                for (side in floatArrayOf(-1f, 1f)) {
+                    val sx0 = if (side < 0f) wx - hw - 0.16f - shW else wx + hw + 0.16f
+                    val sx1 = if (side < 0f) wx - hw - 0.16f else wx + hw + 0.16f + shW
+                    addBox(MatId.TIMBER_BARN, sx0, wy - hh, shZ0, sx1, wy + hh, shZ1, 0.22f, 0.44f, 0.36f, 0.75f)
+                    for (sl in 0..4) {
+                        val sy = wy - hh + 0.16f + sl * ((h - 0.32f) / 4f)
+                        addBox(MatId.TIMBER_BARN, sx0 + 0.05f, sy - 0.026f, shZ0 + s * 0.02f, sx1 - 0.05f, sy + 0.026f, shZ1 + s * 0.025f, 0.17f, 0.36f, 0.29f, 0.8f)
+                    }
+                    for (hy in floatArrayOf(-hh * 0.62f, hh * 0.62f)) {
+                        val hx0 = if (side < 0f) sx1 - 0.16f else sx0
+                        val hx1 = if (side < 0f) sx1 else sx0 + 0.16f
+                        addBox(MatId.CANVAS_COLOR, hx0, wy + hy - 0.025f, shZ0 + s * 0.03f, hx1, wy + hy + 0.025f, shZ1 + s * 0.035f, 0.22f, 0.24f, 0.28f, 0.8f)
+                    }
+                }
+            }
+
+            // Lush terracotta/oak window flower box with living alpha-cutout leaf cards & vivid geranium blooms!
+            if (withFlowerBox) {
+                val fbZ0 = zWall + min(s * 0.14f, s * 0.44f); val fbZ1 = zWall + max(s * 0.14f, s * 0.44f)
+                val fbMidZ = (fbZ0 + fbZ1) * 0.5f
+                addBox(MatId.TIMBER_BARN, wx - hw - 0.06f, wy - hh - 0.28f, fbZ0, wx + hw + 0.06f, wy - hh - 0.02f, fbZ1, 0.84f, 0.68f, 0.50f)
+                addBox(MatId.ROOF_TERRACOTTA, wx - hw, wy - hh - 0.24f, fbZ0 + s * 0.03f, wx + hw, wy - hh - 0.01f, fbZ1 - s * 0.03f, 0.88f, 0.50f, 0.32f)
+                for (fi in -2..2) {
+                    val fx = wx + fi * (w * 0.19f)
+                    addLeafBoughCard(fx, wy - hh + 0.08f, fbMidZ, 0.34f, 0.28f, 0.35f + fi * 0.55f, 0.22f, 0.28f, 0.58f, 0.22f, row = 0, col = (fi + 4) % 3, crownCx = wx, crownCy = wy - hh, crownCz = fbMidZ)
+                    val br = if (fi % 3 == 0) 0.96f else if (fi % 3 == 1) 0.98f else 0.95f
+                    val bg = if (fi % 3 == 0) 0.20f else if (fi % 3 == 1) 0.72f else 0.38f
+                    val bb = if (fi % 3 == 0) 0.24f else if (fi % 3 == 1) 0.16f else 0.48f
+                    addSphere(MatId.CANVAS_COLOR, fx, wy - hh + 0.18f, fbMidZ + s * 0.04f, 0.085f, 0.08f, 0.085f, 3, 5, br, bg, bb)
+                }
+            }
+        }
+
         fun addLanternPost(lx: Float, lz: Float, height: Float = 3.60f) {
             val y0 = gy(lx, lz) + 0.04f
-            // Fluted octagonal limestone plinth + cast-iron base collar
+            // Fluted octagonal limestone plinth + cast-iron base collar & tapered column
             addCylinder(MatId.STONE_LIGHT, lx, y0 - 0.08f, lz, 0.34f, 0.28f, 0.24f, 8, 0.90f, 0.88f, 0.83f, CustomWorldMat.PALACE_LIMESTONE)
             addCylinder(MatId.STONE_LIGHT, lx, y0 + 0.16f, lz, 0.26f, 0.22f, 0.18f, 8, 0.95f, 0.92f, 0.86f, CustomWorldMat.PALACE_LIMESTONE)
             addCylinder(MatId.CANVAS_COLOR, lx, y0 + 0.34f, lz, 0.15f, 0.082f, 0.76f, 8, 0.18f, 0.20f, 0.24f)
             addCylinder(MatId.CANVAS_COLOR, lx, y0 + 1.10f, lz, 0.072f, 0.050f, height - 1.10f, 8, 0.20f, 0.22f, 0.26f)
-            // Ornamental ladder crossbar + twin curved scroll brackets + hanging flower basket!
-            addBox(MatId.CANVAS_COLOR, lx - 0.36f, y0 + height - 0.56f, lz - 0.03f, lx + 0.36f, y0 + height - 0.49f, lz + 0.03f, 0.22f, 0.24f, 0.28f)
+            // Ornamental ladder crossbar + twin curved scroll brackets + hanging floral basket!
+            addBox(MatId.CANVAS_COLOR, lx - 0.38f, y0 + height - 0.56f, lz - 0.03f, lx + 0.38f, y0 + height - 0.49f, lz + 0.03f, 0.22f, 0.24f, 0.28f)
             for (s in floatArrayOf(-1f, 1f)) {
-                addSphere(MatId.CANVAS_COLOR, lx + s * 0.36f, y0 + height - 0.525f, lz, 0.048f, 0.048f, 0.048f, 3, 5, 0.96f, 0.80f, 0.28f, CustomWorldMat.PALACE_GOLD)
-                addBeam(MatId.CANVAS_COLOR, lx, y0 + height - 0.22f, lz, lx + s * 0.22f, y0 + height + 0.04f, lz, 0.020f, 0.020f, 4, 0.20f, 0.22f, 0.26f)
+                addSphere(MatId.CANVAS_COLOR, lx + s * 0.38f, y0 + height - 0.525f, lz, 0.048f, 0.048f, 0.048f, 3, 5, 0.96f, 0.80f, 0.28f, CustomWorldMat.PALACE_GOLD)
+                addBeam(MatId.CANVAS_COLOR, lx, y0 + height - 0.24f, lz, lx + s * 0.24f, y0 + height + 0.04f, lz, 0.020f, 0.020f, 4, 0.20f, 0.22f, 0.26f)
+                // Hanging wrought-iron flower basket with living alpha-cutout leaves & blossoms!
+                val bx = lx + s * 0.28f; val by = y0 + height - 0.86f
+                addBeam(MatId.CANVAS_COLOR, bx, y0 + height - 0.54f, lz, bx, by + 0.14f, lz, 0.010f, 0.010f, 4, 0.22f, 0.24f, 0.28f)
+                addCylinder(MatId.ROOF_TERRACOTTA, bx, by, lz, 0.09f, 0.14f, 0.14f, 7, 0.86f, 0.52f, 0.34f)
+                addLeafBoughCard(bx, by + 0.18f, lz, 0.28f, 0.22f, s * 0.8f, 0.20f, 0.28f, 0.58f, 0.22f, row = 0, col = if (s > 0f) 1 else 2, crownCx = bx, crownCy = by + 0.10f, crownCz = lz)
+                addSphere(MatId.CANVAS_COLOR, bx, by + 0.22f, lz, 0.075f, 0.065f, 0.075f, 3, 5, if (s > 0f) 0.96f else 0.98f, if (s > 0f) 0.22f else 0.72f, if (s > 0f) 0.28f else 0.18f)
             }
-            // Hexagonal glowing warm-amber lantern glass cage + brass frame ribs + pointed iron spire cap
+            // Hexagonal brass-trimmed glass lantern cage with warm frosted glass & beveled wrought-iron spire cap
             val lTop = y0 + height
-            addCylinder(MatId.CANVAS_COLOR, lx, lTop - 0.04f, lz, 0.16f, 0.14f, 0.06f, 6, 0.20f, 0.22f, 0.26f)
-            addCylinder(MatId.CANVAS_COLOR, lx, lTop, lz, 0.13f, 0.19f, 0.38f, 6, 1.00f, 0.88f, 0.44f)
+            addCylinder(MatId.CANVAS_COLOR, lx, lTop - 0.05f, lz, 0.17f, 0.14f, 0.07f, 6, 0.20f, 0.22f, 0.26f)
+            addCylinder(MatId.CANVAS_COLOR, lx, lTop + 0.01f, lz, 0.145f, 0.145f, 0.025f, 6, 0.92f, 0.76f, 0.28f, CustomWorldMat.PALACE_GOLD)
+            addCylinder(MatId.CANVAS_COLOR, lx, lTop + 0.03f, lz, 0.13f, 0.19f, 0.36f, 6, 0.98f, 0.92f, 0.72f)
+            addCylinder(MatId.CANVAS_COLOR, lx, lTop + 0.37f, lz, 0.205f, 0.205f, 0.025f, 6, 0.92f, 0.76f, 0.28f, CustomWorldMat.PALACE_GOLD)
             for (ri in 0 until 6) {
                 val a = ri.toFloat() / 6f * TWO_PI
-                addBeam(MatId.CANVAS_COLOR, lx + cos(a) * 0.135f, lTop, lz + sin(a) * 0.135f, lx + cos(a) * 0.195f, lTop + 0.38f, lz + sin(a) * 0.195f, 0.014f, 0.014f, 4, 0.18f, 0.20f, 0.24f)
+                addBeam(MatId.CANVAS_COLOR, lx + cos(a) * 0.135f, lTop, lz + sin(a) * 0.135f, lx + cos(a) * 0.198f, lTop + 0.39f, lz + sin(a) * 0.198f, 0.014f, 0.014f, 4, 0.18f, 0.20f, 0.24f)
             }
-            addCylinder(MatId.CANVAS_COLOR, lx, lTop + 0.38f, lz, 0.24f, 0.03f, 0.24f, 6, 0.18f, 0.20f, 0.24f)
-            addSphere(MatId.CANVAS_COLOR, lx, lTop + 0.64f, lz, 0.052f, 0.065f, 0.052f, 3, 6, 0.98f, 0.82f, 0.28f, CustomWorldMat.PALACE_GOLD)
+            addCylinder(MatId.CANVAS_COLOR, lx, lTop + 0.39f, lz, 0.24f, 0.03f, 0.24f, 6, 0.18f, 0.20f, 0.24f)
+            addSphere(MatId.CANVAS_COLOR, lx, lTop + 0.65f, lz, 0.052f, 0.065f, 0.052f, 3, 6, 0.98f, 0.82f, 0.28f, CustomWorldMat.PALACE_GOLD)
             addShadowBlob(lx, lz, 0.56f, 0.56f)
         }
 
@@ -607,31 +784,71 @@ object WorldMarketplaceBuilder {
                     )
                     // Hanging warm glowing paper/glass market globe every 3rd segment!
                     if (withFairyLanterns && i % 3 == 0) {
-                        addSphere(MatId.CANVAS_COLOR, nx, ny - 0.14f, nz, 0.085f, 0.10f, 0.085f, 3, 6, 1.00f, 0.88f, 0.48f)
+                        addSphere(MatId.CANVAS_COLOR, nx, ny - 0.14f, nz, 0.085f, 0.10f, 0.085f, 3, 6, 1.00f, 0.92f, 0.64f)
                     }
                 }
                 px = nx; py = ny; pz = nz
             }
         }
 
-        fun addShadeOak(lx: Float, lz: Float, scale: Float = 1.0f) {
-            val y0 = gy(lx, lz) - 0.10f
-            // Flared trunk with root buttresses + branching boughs
-            addCylinder(MatId.TREE_BARK, lx, y0, lz, 0.46f * scale, 0.30f * scale, 2.45f * scale, 8, 0.86f, 0.78f, 0.70f, capTop = false)
-            addBeam(MatId.TREE_BARK, lx, y0 + 2.0f * scale, lz, lx + 1.05f * scale, y0 + 3.25f * scale, lz + 0.55f * scale, 0.18f * scale, 0.10f * scale, 6, 0.84f, 0.76f, 0.68f)
-            addBeam(MatId.TREE_BARK, lx, y0 + 2.1f * scale, lz, lx - 1.00f * scale, y0 + 3.30f * scale, lz - 0.50f * scale, 0.18f * scale, 0.10f * scale, 6, 0.84f, 0.76f, 0.68f)
-            addBeam(MatId.TREE_BARK, lx, y0 + 2.1f * scale, lz, lx - 0.35f * scale, y0 + 3.45f * scale, lz + 0.95f * scale, 0.16f * scale, 0.09f * scale, 6, 0.84f, 0.76f, 0.68f)
-            // Rich layered sunlit oak canopy clusters
-            addSphere(MatId.TREE_LEAVES, lx, y0 + 3.95f * scale, lz, 2.35f * scale, 1.72f * scale, 2.25f * scale, 5, 9, 0.72f, 0.90f, 0.56f)
-            addSphere(MatId.TREE_LEAVES, lx + 1.20f * scale, y0 + 3.30f * scale, lz + 0.65f * scale, 1.55f * scale, 1.22f * scale, 1.50f * scale, 4, 8, 0.82f, 0.96f, 0.62f)
-            addSphere(MatId.TREE_LEAVES, lx - 1.15f * scale, y0 + 3.40f * scale, lz - 0.55f * scale, 1.52f * scale, 1.20f * scale, 1.48f * scale, 4, 8, 0.66f, 0.86f, 0.52f)
-            addSphere(MatId.TREE_LEAVES, lx - 0.35f * scale, y0 + 3.55f * scale, lz + 1.10f * scale, 1.42f * scale, 1.14f * scale, 1.38f * scale, 4, 8, 0.78f, 0.94f, 0.60f)
-            addSphere(MatId.TREE_LEAVES, lx + 0.25f * scale, y0 + 4.85f * scale, lz - 0.20f * scale, 1.45f * scale, 1.18f * scale, 1.40f * scale, 4, 8, 0.88f, 0.99f, 0.66f)
-            // Sculpted octagonal stone tree-well planter with soil bed & rim blooms
-            addHollowOctagonWall(MatId.STONE_LIGHT, lx, y0 + 0.04f, lz, 1.14f * scale, 0.88f * scale, 0.42f, 8, 0.92f, 0.90f, 0.84f, CustomWorldMat.PALACE_LIMESTONE)
-            addHollowOctagonWall(MatId.STONE_LIGHT, lx, y0 + 0.44f, lz, 1.22f * scale, 0.84f * scale, 0.08f, 8, 0.98f, 0.96f, 0.90f, CustomWorldMat.PALACE_LIMESTONE)
-            addCylinder(MatId.DIRT_ROAD, lx, y0 + 0.26f, lz, 0.89f * scale, 0.89f * scale, 0.08f, 8, 0.58f, 0.48f, 0.38f)
-            addShadowBlob(lx, lz, 2.75f * scale, 2.65f * scale)
+        /**
+         * Living Multi-Tiered European Shade Oak Tree matching the locked village & vineyard standard:
+         * Root-flared gnarled bark trunk, 4 spreading boughs, compact dark interior core,
+         * 30 alpha-cutout V-cupped living leaf-bough cards (swaying gently in the wind shader — ZERO clay spheres!),
+         * seated inside a carved octagonal limestone plaza tree-well planter with soil bed & rim greenery.
+         */
+        fun addShadeOak(lx: Float, lz: Float, scale: Float = 1.0f, seed: Int = 1) {
+            val y0 = gy(lx, lz) - 0.06f
+            val trH = 2.65f * scale
+            // Flared gnarled bark trunk + 4 buttress roots + 4 forking primary limbs
+            addCylinder(MatId.TREE_BARK, lx, y0 - 0.10f, lz, 0.50f * scale, 0.35f * scale, trH * 0.26f + 0.10f, 8, 0.50f, 0.40f, 0.30f, capTop = false)
+            addCylinder(MatId.TREE_BARK, lx, y0 + trH * 0.24f, lz, 0.35f * scale, 0.22f * scale, trH * 0.78f, 8, 0.54f, 0.43f, 0.32f, capTop = true)
+            for (k in 0 until 4) {
+                val ra = k * 1.57f + 0.40f + seed * 0.33f
+                addBeam(MatId.TREE_BARK, lx + cos(ra) * 0.52f * scale, y0 + 0.18f, lz + sin(ra) * 0.52f * scale, lx + cos(ra) * 0.22f * scale, y0 + trH * 0.32f, lz + sin(ra) * 0.22f * scale, 0.13f * scale, 0.08f * scale, 5, 0.46f, 0.36f, 0.26f)
+            }
+            for (i in 0 until 4) {
+                val a = i * 1.57f + seed * 0.55f
+                addBeam(MatId.TREE_BARK, lx, y0 + trH * 0.80f, lz, lx + cos(a) * 1.42f * scale, y0 + trH + 1.15f * scale, lz + sin(a) * 1.42f * scale, 0.15f * scale, 0.065f * scale, 6, 0.52f, 0.41f, 0.30f)
+            }
+            // Compact shaded interior foliage heart so canopy feels full from underneath without any clay-blob silhouette
+            val crownCy = y0 + trH + 1.58f * scale
+            addSphere(MatId.FOLIAGE, lx, crownCy, lz, 1.32f * scale, 1.02f * scale, 1.32f * scale, 4, 7, 0.22f, 0.44f, 0.16f)
+
+            // 3 lush tiers of 30 alpha-cutout living broadleaf bough cards (exact locked-village wind-sway foliage!)
+            for (tier in 0..2) {
+                val count = when (tier) { 0 -> 11; 1 -> 11; else -> 8 }
+                val rRing = when (tier) { 0 -> 1.88f; 1 -> 1.50f; else -> 0.74f } * scale
+                val ty = crownCy + when (tier) { 0 -> -0.58f; 1 -> 0.28f; else -> 1.08f } * scale
+                val cardW = when (tier) { 0 -> 2.22f; 1 -> 2.00f; else -> 1.66f } * scale
+                val cardH = cardW * 0.88f
+                val tilt = when (tier) { 0 -> 0.42f; 1 -> 0.22f; else -> -0.24f }
+                val sun = 0.88f + tier * 0.10f
+                for (k in 0 until count) {
+                    val ang = k * (TWO_PI / count) + tier * 0.52f + seed * 0.31f
+                    val bx = lx + cos(ang) * rRing
+                    val bz = lz + sin(ang) * rRing
+                    val by = ty + sin(ang * 2f + seed) * 0.18f * scale
+                    val col = (k + tier + seed) % 3
+                    val shade = sun * (0.94f + ((k * 7 + seed) % 4) * 0.035f)
+                    addLeafBoughCard(
+                        bx, by, bz, cardW, cardH, ang + 1.57f, tilt,
+                        0.32f * shade, 0.62f * shade, 0.22f * shade,
+                        row = 0, col = col, crownCx = lx, crownCy = crownCy, crownCz = lz
+                    )
+                }
+            }
+
+            // Sculpted octagonal limestone tree-well planter with soil bed & small living ground-cover sprays
+            addHollowOctagonWall(MatId.STONE_LIGHT, lx, y0 + 0.04f, lz, 1.16f * scale, 0.88f * scale, 0.44f, 8, 0.92f, 0.90f, 0.84f, CustomWorldMat.PALACE_LIMESTONE)
+            addHollowOctagonWall(MatId.STONE_LIGHT, lx, y0 + 0.46f, lz, 1.24f * scale, 0.84f * scale, 0.09f, 8, 0.99f, 0.96f, 0.90f, CustomWorldMat.PALACE_LIMESTONE)
+            addCylinder(MatId.DIRT_ROAD, lx, y0 + 0.28f, lz, 0.89f * scale, 0.89f * scale, 0.08f, 8, 0.52f, 0.42f, 0.32f)
+            for (gi in 0 until 4) {
+                val ga = gi * 1.57f + 0.65f
+                val gx = lx + cos(ga) * 0.66f * scale; val gz = lz + sin(ga) * 0.66f * scale
+                addLeafBoughCard(gx, y0 + 0.52f, gz, 0.38f, 0.28f, ga, 0.30f, 0.28f, 0.56f, 0.22f, row = 0, col = gi % 3, crownCx = lx, crownCy = y0 + 0.35f, crownCz = lz)
+            }
+            addShadowBlob(lx, lz, 2.85f * scale, 2.75f * scale)
         }
 
         fun build(): WorldMarketplaceData {
@@ -823,21 +1040,25 @@ object WorldMarketplaceBuilder {
             m.addBox(MatId.STONE_LIGHT, wx0 - 0.04f, y0 - 0.20f, zBack + 0.05f, wx1 + 0.04f, y0 + 0.78f, zFront - 1.10f, 0.92f, 0.90f, 0.84f, 0.45f, CustomWorldMat.PALACE_LIMESTONE)
             // Photorealistic Flemish brick wing wall
             m.addBox(MatId.WALL_BRICK, wx0, y0 + 0.78f, zBack + 0.10f, wx1, yArcadeTop, zFront - 1.15f, 0.98f, 0.95f, 0.92f, 0.34f, CustomWorldMat.MARKET_BRICK)
-            // Detailed recessed multi-pane merchant shopfront windows + display ledges
+            // Photorealistic recessed 6-pane merchant shopfront display windows with sky-reflective glass & wares!
             val winXs = if (sign < 0f) floatArrayOf(-7.35f, -3.75f) else floatArrayOf(3.75f, 7.35f)
             for (wx in winXs) {
-                // Projecting carved stone window sill & surround
-                m.addBox(MatId.STONE_LIGHT, wx - 1.04f, y0 + 0.76f, zFront - 1.20f, wx + 1.04f, y0 + 0.92f, zFront - 0.88f, 0.98f, 0.95f, 0.89f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
-                m.addBox(MatId.TIMBER_DARK, wx - 0.94f, y0 + 0.92f, zFront - 1.18f, wx + 0.94f, y0 + 2.74f, zFront - 1.02f, 0.84f, 0.74f, 0.62f)
-                // Warm amber backlit interior shopfront glass
-                m.addBox(MatId.CANVAS_COLOR, wx - 0.80f, y0 + 1.04f, zFront - 1.12f, wx + 0.80f, y0 + 2.60f, zFront - 1.00f, 1.00f, 0.86f, 0.50f)
-                // 6-pane crisp dark-oak mullions (2 vertical + 1 horizontal transom)
-                m.addBox(MatId.TIMBER_DARK, wx - 0.30f, y0 + 1.04f, zFront - 1.02f, wx - 0.24f, y0 + 2.60f, zFront - 0.96f, 0.74f, 0.64f, 0.54f)
-                m.addBox(MatId.TIMBER_DARK, wx + 0.24f, y0 + 1.04f, zFront - 1.02f, wx + 0.30f, y0 + 2.60f, zFront - 0.96f, 0.74f, 0.64f, 0.54f)
-                m.addBox(MatId.TIMBER_DARK, wx - 0.80f, y0 + 1.78f, zFront - 1.02f, wx + 0.80f, y0 + 1.85f, zFront - 0.96f, 0.74f, 0.64f, 0.54f)
-                // Miniature merchant shop shelf with jars/bread silhouettes outside sill
-                m.addCylinder(MatId.ROOF_TERRACOTTA, wx - 0.45f, y0 + 0.92f, zFront - 0.96f, 0.10f, 0.13f, 0.22f, 6, 0.90f, 0.52f, 0.34f)
-                m.addCylinder(MatId.CANVAS_COLOR, wx + 0.45f, y0 + 0.92f, zFront - 0.96f, 0.11f, 0.08f, 0.24f, 6, 0.96f, 0.80f, 0.28f, CustomWorldMat.PALACE_GOLD)
+                val wzShop = zFront - 1.14f
+                // Projecting carved stone shopfront display sill + corbels + oak casing
+                m.addBox(MatId.STONE_LIGHT, wx - 1.06f, y0 + 0.74f, wzShop - 0.06f, wx + 1.06f, y0 + 0.92f, wzShop + 0.30f, 0.98f, 0.95f, 0.89f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
+                m.addBox(MatId.TIMBER_DARK, wx - 0.96f, y0 + 0.92f, wzShop - 0.04f, wx + 0.96f, y0 + 2.74f, wzShop + 0.12f, 0.52f, 0.38f, 0.26f)
+                // Sky-reflective gradient European shopfront glass + sunlit diagonal glare + warm cream valance curtain
+                val gZ = wzShop + 0.135f
+                m.addGradientQuad(MatId.CANVAS_COLOR, wx - 0.82f, y0 + 1.02f, gZ, wx + 0.82f, y0 + 1.02f, gZ, wx + 0.82f, y0 + 2.62f, gZ, wx - 0.82f, y0 + 2.62f, gZ, 0.22f, 0.26f, 0.34f, 0.46f, 0.62f, 0.76f, CustomWorldMat.NONE)
+                m.addQuad(MatId.CANVAS_COLOR, wx - 0.82f, y0 + 2.28f, gZ + 0.008f, wx + 0.82f, y0 + 2.28f, gZ + 0.008f, wx + 0.82f, y0 + 2.62f, gZ + 0.008f, wx - 0.82f, y0 + 2.62f, gZ + 0.008f, 0f, 0f, 1f, 1f, 0.86f, 0.78f, 0.64f, CustomWorldMat.NONE)
+                m.addQuad(MatId.CANVAS_COLOR, wx - 0.50f, y0 + 1.30f, gZ + 0.014f, wx - 0.14f, y0 + 1.30f, gZ + 0.014f, wx + 0.52f, y0 + 2.48f, gZ + 0.014f, wx + 0.16f, y0 + 2.48f, gZ + 0.014f, 0f, 0f, 1f, 1f, 0.86f, 0.92f, 0.97f, CustomWorldMat.NONE)
+                // Crisp 6-pane cream-painted shopfront sash mullions
+                m.addBox(MatId.WALL_CREAM, wx - 0.30f, y0 + 1.02f, wzShop + 0.13f, wx - 0.24f, y0 + 2.62f, wzShop + 0.18f, 0.95f, 0.92f, 0.86f)
+                m.addBox(MatId.WALL_CREAM, wx + 0.24f, y0 + 1.02f, wzShop + 0.13f, wx + 0.30f, y0 + 2.62f, wzShop + 0.18f, 0.95f, 0.92f, 0.86f)
+                m.addBox(MatId.WALL_CREAM, wx - 0.82f, y0 + 1.78f, wzShop + 0.13f, wx + 0.82f, y0 + 1.85f, wzShop + 0.18f, 0.95f, 0.92f, 0.86f)
+                // Miniature merchant shop shelf with terracotta amphora & gleaming brass ewer outside sill
+                m.addCylinder(MatId.ROOF_TERRACOTTA, wx - 0.45f, y0 + 0.92f, wzShop + 0.20f, 0.10f, 0.13f, 0.22f, 7, 0.90f, 0.52f, 0.34f)
+                m.addCylinder(MatId.CANVAS_COLOR, wx + 0.45f, y0 + 0.92f, wzShop + 0.20f, 0.11f, 0.08f, 0.24f, 7, 0.96f, 0.80f, 0.28f, CustomWorldMat.PALACE_GOLD)
             }
             // Paneled dark-oak guild side doors opening into the central carriage passage!
             val doorX = if (sign < 0f) -2.04f else 2.04f
@@ -933,45 +1154,49 @@ object WorldMarketplaceBuilder {
         m.addSphere(MatId.CANVAS_COLOR, 0f, pedY0 + 0.88f, pedZ + 0.04f, 0.52f, 0.52f, 0.10f, 4, 10, 0.98f, 0.82f, 0.28f, CustomWorldMat.PALACE_GOLD)
         m.addSphere(MatId.CANVAS_COLOR, 0f, pedY0 + 0.88f, pedZ + 0.10f, 0.34f, 0.34f, 0.08f, 4, 8, 0.16f, 0.28f, 0.48f)
 
-        // 5 Ornate Second-Story Arched Mullioned Windows + Painted Shutters + Pediment Lintels + Flower Boxes!
+        // 5 Photorealistic Second-Story Recessed 6-Pane European Casement Windows + Louvered Shutters + Living Flower Boxes!
         val winCenterXs = floatArrayOf(-7.35f, -3.72f, 0f, 3.72f, 7.35f)
+        val winCenterY = (yArcadeTop + 1.06f + yEave - 0.52f) * 0.5f
+        val winH = (yEave - 0.52f) - (yArcadeTop + 1.06f)
         for (wx in winCenterXs) {
             val isCenter = abs(wx) < 0.1f
-            val hw = if (isCenter) 0.94f else 0.72f
-            val zOut = if (isCenter) zFront + 0.68f else zFront + 0.48f
-            // Moulded stone surround + sill + crowned pediment lintel
-            m.addBox(MatId.STONE_LIGHT, wx - hw - 0.16f, yArcadeTop + 0.96f, zOut - 0.10f, wx + hw + 0.16f, yEave - 0.42f, zOut + 0.12f, 0.98f, 0.95f, 0.89f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
-            m.addBox(MatId.STONE_LIGHT, wx - hw - 0.26f, yEave - 0.44f, zOut - 0.06f, wx + hw + 0.26f, yEave - 0.26f, zOut + 0.24f, 1.00f, 0.97f, 0.91f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
-            // Warm glowing 6-pane mullioned window glass
-            m.addBox(MatId.CANVAS_COLOR, wx - hw, yArcadeTop + 1.12f, zOut - 0.04f, wx + hw, yEave - 0.56f, zOut + 0.15f, 1.00f, 0.89f, 0.56f)
-            // Crisp dark-timber window mullions
-            m.addBox(MatId.TIMBER_DARK, wx - 0.04f, yArcadeTop + 1.12f, zOut + 0.10f, wx + 0.04f, yEave - 0.56f, zOut + 0.18f, 0.74f, 0.64f, 0.54f)
-            m.addBox(MatId.TIMBER_DARK, wx - hw, yArcadeTop + 1.72f, zOut + 0.10f, wx + hw, yArcadeTop + 1.79f, zOut + 0.18f, 0.74f, 0.64f, 0.54f)
-            m.addBox(MatId.TIMBER_DARK, wx - hw, yArcadeTop + 2.26f, zOut + 0.10f, wx + hw, yArcadeTop + 2.33f, zOut + 0.18f, 0.74f, 0.64f, 0.54f)
-            // Open Heritage-Teal Louvered Timber Shutters flanking side windows!
-            if (!isCenter) {
-                for (side in floatArrayOf(-1f, 1f)) {
-                    val shX0 = if (side < 0f) wx - hw - 0.58f else wx + hw + 0.14f
-                    val shX1 = if (side < 0f) wx - hw - 0.14f else wx + hw + 0.58f
-                    m.addBox(MatId.TIMBER_BARN, shX0, yArcadeTop + 1.08f, zOut + 0.04f, shX1, yEave - 0.52f, zOut + 0.14f, 0.22f, 0.44f, 0.36f)
+            val winW = if (isCenter) 1.82f else 1.38f
+            val zOut = if (isCenter) zFront + 0.64f else zFront + 0.44f
+            m.addCasementWindowZ(
+                wx = wx, wy = winCenterY, wz = zOut,
+                w = winW, h = winH,
+                facingSouth = true,
+                withShutters = !isCenter,
+                withFlowerBox = !isCenter
+            )
+            // Back elevation photorealistic 6-pane casement window
+            m.addCasementWindowZ(
+                wx = wx, wy = winCenterY, wz = zBack - 0.44f,
+                w = winW * 0.90f, h = winH * 0.94f,
+                facingSouth = false,
+                withShutters = false,
+                withFlowerBox = false
+            )
+        }
+
+        // Baroque Carved Stone Parapet Balustrade Accents crowning front eave wings flanking the pediment!
+        for (side in floatArrayOf(-1f, 1f)) {
+            val bx0 = if (side < 0f) -xHalf + 0.25f else 3.35f
+            val bx1 = if (side < 0f) -3.35f else xHalf - 0.25f
+            val bz = zFront + 0.62f
+            m.addBox(MatId.STONE_LIGHT, bx0, yEave + 0.22f, bz - 0.10f, bx1, yEave + 0.34f, bz + 0.10f, 0.96f, 0.93f, 0.87f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
+            m.addBox(MatId.STONE_LIGHT, bx0, yEave + 0.72f, bz - 0.12f, bx1, yEave + 0.84f, bz + 0.12f, 1.00f, 0.97f, 0.91f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
+            val bCount = 8
+            for (bi in 0..bCount) {
+                val px = bx0 + (bx1 - bx0) * (bi.toFloat() / bCount)
+                if (bi == 0 || bi == bCount) {
+                    m.addBox(MatId.STONE_LIGHT, px - 0.16f, yEave + 0.24f, bz - 0.16f, px + 0.16f, yEave + 0.90f, bz + 0.16f, 0.98f, 0.95f, 0.89f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
+                    m.addSphere(MatId.STONE_LIGHT, px, yEave + 1.04f, bz, 0.12f, 0.13f, 0.12f, 3, 6, 1.00f, 0.97f, 0.91f, CustomWorldMat.PALACE_LIMESTONE)
+                } else {
+                    m.addCylinder(MatId.STONE_LIGHT, px, yEave + 0.34f, bz, 0.055f, 0.075f, 0.20f, 6, 0.95f, 0.92f, 0.86f, CustomWorldMat.PALACE_LIMESTONE, capTop = false)
+                    m.addCylinder(MatId.STONE_LIGHT, px, yEave + 0.54f, bz, 0.075f, 0.050f, 0.18f, 6, 0.97f, 0.94f, 0.88f, CustomWorldMat.PALACE_LIMESTONE, capTop = false)
                 }
             }
-            // Lush Terracotta/Oak Window Flower Boxes bursting with Red, Coral & Gold Geraniums + Trailing Ivy!
-            m.addBox(MatId.TIMBER_BARN, wx - hw - 0.08f, yArcadeTop + 0.78f, zOut + 0.06f, wx + hw + 0.08f, yArcadeTop + 1.04f, zOut + 0.38f, 0.84f, 0.70f, 0.54f)
-            for (fi in -3..3) {
-                val fx = wx + fi * (hw * 0.28f)
-                m.addSphere(MatId.TREE_LEAVES, fx, yArcadeTop + 1.12f, zOut + 0.24f, 0.17f, 0.13f, 0.17f, 3, 5, 0.30f, 0.72f, 0.30f)
-                if (fi % 2 == 0) {
-                    m.addSphere(MatId.TREE_LEAVES, fx, yArcadeTop + 0.92f, zOut + 0.38f, 0.11f, 0.16f, 0.09f, 2, 4, 0.26f, 0.66f, 0.28f)
-                }
-                val br = if (fi % 3 == 0) 0.96f else if (fi % 3 == 1) 0.98f else 0.96f
-                val bg = if (fi % 3 == 0) 0.20f else if (fi % 3 == 1) 0.74f else 0.42f
-                val bb = if (fi % 3 == 0) 0.24f else if (fi % 3 == 1) 0.18f else 0.48f
-                m.addSphere(MatId.CANVAS_COLOR, fx, yArcadeTop + 1.22f, zOut + 0.26f, 0.10f, 0.09f, 0.10f, 3, 5, br, bg, bb)
-            }
-            // Back elevation window with limestone surround
-            m.addBox(MatId.STONE_LIGHT, wx - hw * 0.92f, yArcadeTop + 1.06f, zBack - 0.54f, wx + hw * 0.92f, yEave - 0.54f, zBack - 0.42f, 0.95f, 0.92f, 0.86f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
-            m.addBox(MatId.CANVAS_COLOR, wx - hw * 0.80f, yArcadeTop + 1.18f, zBack - 0.56f, wx + hw * 0.80f, yEave - 0.65f, zBack - 0.44f, 0.94f, 0.82f, 0.54f)
         }
 
         // Ornate Wrought-Iron Juliet Balcony & Gilded Market Guild Plaque on Central Frontispiece!
@@ -1032,15 +1257,18 @@ object WorldMarketplaceBuilder {
             }
         }
 
-        // 2 Ornate Baroque Dormer Windows with Stone Cheeks, Multi-Pane Casements & Gilded Finials
+        // 2 Ornate Baroque Dormer Windows with Stone Cheeks, Sky-Reflective 4-Pane Casements & Gilded Finials
         for (dx in floatArrayOf(-5.6f, 5.6f)) {
             val dz = zFront - 1.12f
             val dy = yEave + 0.85f
             m.addBox(MatId.WALL_CREAM, dx - 0.78f, dy, dz - 0.68f, dx + 0.78f, dy + 1.32f, dz + 0.68f, 0.98f, 0.95f, 0.88f, 0.4f, CustomWorldMat.PALACE_LIMESTONE)
-            m.addBox(MatId.CANVAS_COLOR, dx - 0.50f, dy + 0.16f, dz + 0.62f, dx + 0.50f, dy + 1.12f, dz + 0.74f, 1.00f, 0.88f, 0.54f)
-            // 4-pane dormer mullions
-            m.addBox(MatId.TIMBER_DARK, dx - 0.03f, dy + 0.16f, dz + 0.70f, dx + 0.03f, dy + 1.12f, dz + 0.77f, 0.74f, 0.64f, 0.54f)
-            m.addBox(MatId.TIMBER_DARK, dx - 0.50f, dy + 0.62f, dz + 0.70f, dx + 0.50f, dy + 0.68f, dz + 0.77f, 0.74f, 0.64f, 0.54f)
+            m.addBox(MatId.TIMBER_DARK, dx - 0.54f, dy + 0.12f, dz + 0.64f, dx + 0.54f, dy + 1.16f, dz + 0.73f, 0.44f, 0.32f, 0.22f)
+            val dgZ = dz + 0.742f
+            m.addGradientQuad(MatId.CANVAS_COLOR, dx - 0.48f, dy + 0.18f, dgZ, dx + 0.48f, dy + 0.18f, dgZ, dx + 0.48f, dy + 1.10f, dgZ, dx - 0.48f, dy + 1.10f, dgZ, 0.18f, 0.26f, 0.36f, 0.48f, 0.66f, 0.82f, CustomWorldMat.NONE)
+            m.addQuad(MatId.CANVAS_COLOR, dx - 0.26f, dy + 0.32f, dgZ + 0.008f, dx - 0.04f, dy + 0.32f, dgZ + 0.008f, dx + 0.32f, dy + 1.02f, dgZ + 0.008f, dx + 0.10f, dy + 1.02f, dgZ + 0.008f, 0f, 0f, 1f, 1f, 0.88f, 0.94f, 0.98f, CustomWorldMat.NONE)
+            // Crisp cream-white 4-pane dormer mullions
+            m.addBox(MatId.WALL_CREAM, dx - 0.028f, dy + 0.18f, dz + 0.73f, dx + 0.028f, dy + 1.10f, dz + 0.78f, 0.96f, 0.94f, 0.88f)
+            m.addBox(MatId.WALL_CREAM, dx - 0.48f, dy + 0.61f, dz + 0.73f, dx + 0.48f, dy + 0.67f, dz + 0.78f, 0.96f, 0.94f, 0.88f)
             // Pointed slate dormer roof + gilded finial spike
             m.addTri(MatId.ROOF_SLATE, dx - 0.94f, dy + 1.28f, dz + 0.84f, dx + 0.94f, dy + 1.28f, dz + 0.84f, dx, dy + 2.12f, dz + 0.84f, 0f, 0f, 1f, 0f, 0.5f, 1f, 0.90f, 0.94f, 0.98f, CustomWorldMat.PALACE_MANSARD)
             m.addQuad(MatId.ROOF_SLATE, dx - 0.94f, dy + 1.28f, dz - 0.88f, dx - 0.94f, dy + 1.28f, dz + 0.84f, dx, dy + 2.12f, dz + 0.84f, dx, dy + 2.12f, dz - 0.88f, 0f, 0f, 1.5f, 1f, 0.86f, 0.90f, 0.96f, CustomWorldMat.PALACE_MANSARD)
@@ -1254,12 +1482,21 @@ object WorldMarketplaceBuilder {
             m.addCylinder(MatId.STONE_LIGHT, px, py + 0.22f, pz, 0.20f, 0.14f, 0.18f, 10, 0.96f, 0.93f, 0.87f, CustomWorldMat.PALACE_LIMESTONE)
             m.addCylinder(MatId.ROOF_TERRACOTTA, px, py + 0.40f, pz, 0.24f, 0.46f, 0.44f, 10, 0.92f, 0.58f, 0.38f)
             m.addHollowOctagonWall(MatId.ROOF_TERRACOTTA, px, py + 0.80f, pz, 0.50f, 0.40f, 0.08f, 10, 0.96f, 0.64f, 0.44f)
-            m.addSphere(MatId.TREE_LEAVES, px, py + 0.96f, pz, 0.48f, 0.30f, 0.48f, 4, 8, 0.32f, 0.74f, 0.30f)
+            // Living alpha-cutout leaf sprays overflowing the terracotta urn + sculpted floral blooms!
+            for (li in 0 until 5) {
+                val la = li * TWO_PI / 5f + i * 0.4f
+                m.addLeafBoughCard(
+                    px + cos(la) * 0.22f, py + 0.98f, pz + sin(la) * 0.22f,
+                    0.56f, 0.42f, la + 1.57f, 0.34f,
+                    0.28f, 0.60f, 0.22f, row = 0, col = (li + i) % 3,
+                    crownCx = px, crownCy = py + 0.82f, crownCz = pz
+                )
+            }
             for (bi in 0 until 7) {
                 val ba = bi * TWO_PI / 7f
-                val rad = if (bi == 0) 0f else 0.26f
-                val bh = if (bi == 0) 1.24f else 1.12f
-                m.addSphere(MatId.CANVAS_COLOR, px + cos(ba) * rad, py + bh, pz + sin(ba) * rad, 0.13f, 0.11f, 0.13f, 3, 6, fc[0], fc[1], fc[2])
+                val rad = if (bi == 0) 0f else 0.25f
+                val bh = if (bi == 0) 1.22f else 1.10f
+                m.addSphere(MatId.CANVAS_COLOR, px + cos(ba) * rad, py + bh, pz + sin(ba) * rad, 0.12f, 0.10f, 0.12f, 3, 6, fc[0], fc[1], fc[2])
             }
         }
     }
@@ -1392,34 +1629,39 @@ object WorldMarketplaceBuilder {
         val linenR = 0.96f; val linenG = 0.93f; val linenB = 0.86f
         val hairR = 0.26f; val hairG = 0.17f; val hairB = 0.11f
 
-        // --- BONE 0: Articulated Legs & Leather Boots ---
+        // --- BONE 0: Anatomical Left/Right Legs, Knees, Ankles & Leather Boots ---
         for (side in floatArrayOf(1f, -1f)) {
-            val lx = side * 0.105f
-            body.sphere(lx, 0.045f, 0.045f, 0.058f, 0.046f, 0.115f, 4, 7, 0, bootR, bootG, bootB)
+            val lx = side * 0.102f
+            // Sculpted leather shoe: distinct heel & rounded toe-box for realistic heel-strike / toe-off!
+            body.sphere(lx, 0.042f, -0.020f, 0.048f, 0.042f, 0.056f, 4, 7, 0, bootR * 0.92f, bootG * 0.92f, bootB * 0.92f)
+            body.sphere(lx, 0.044f, 0.058f, 0.054f, 0.044f, 0.095f, 4, 8, 0, bootR, bootG, bootB)
+            // Tapered ankle & leather boot calf (cleanly articulated around ankle y=0.12 & knee y=0.48)
             body.loft(
                 arrayOf(
-                    floatArrayOf(lx, 0.05f, 0.00f, 0.056f, 0.062f),
-                    floatArrayOf(lx, 0.24f, -0.005f, 0.062f, 0.068f),
-                    floatArrayOf(lx, 0.36f, -0.008f, 0.068f, 0.072f)
+                    floatArrayOf(lx, 0.055f, 0.002f, 0.048f, 0.054f),
+                    floatArrayOf(lx, 0.13f, 0.000f, 0.050f, 0.055f),
+                    floatArrayOf(lx, 0.27f, -0.006f, 0.062f, 0.068f),
+                    floatArrayOf(lx, 0.38f, -0.004f, 0.065f, 0.069f)
                 ),
-                8, 0, bootR * 1.08f, bootG * 1.08f, bootB * 1.08f
+                9, 0, bootR * 1.08f, bootG * 1.08f, bootB * 1.08f
             )
+            // Tailored wool trousers from upper calf through knee (0.48) to hip socket (0.88)
             body.loft(
                 arrayOf(
-                    floatArrayOf(lx, 0.34f, -0.005f, 0.072f, 0.076f),
-                    floatArrayOf(lx, 0.50f, 0.006f, 0.076f, 0.080f),
-                    floatArrayOf(lx, 0.72f, 0.002f, 0.092f, 0.095f),
-                    floatArrayOf(lx * 0.82f, 0.89f, 0.00f, 0.095f, 0.096f)
+                    floatArrayOf(lx, 0.36f, -0.004f, 0.069f, 0.072f),
+                    floatArrayOf(lx, 0.48f, 0.008f, 0.074f, 0.078f),
+                    floatArrayOf(lx, 0.68f, 0.004f, 0.090f, 0.094f),
+                    floatArrayOf(lx * 0.84f, 0.89f, 0.000f, 0.094f, 0.096f)
                 ),
-                9, 0, trouserR, trouserG, trouserB
+                10, 0, trouserR, trouserG, trouserB
             )
         }
 
         // --- BONE 1: Tailored Old World Doublet/Coat, Apron, Brass Buttons & Sculpted Head ---
         coat.loft(
             arrayOf(
-                floatArrayOf(0f, 0.68f, 0f, 0.215f, 0.155f),
-                floatArrayOf(0f, 0.86f, 0f, 0.175f, 0.130f),
+                floatArrayOf(0f, 0.66f, 0f, 0.218f, 0.158f),
+                floatArrayOf(0f, 0.84f, 0f, 0.178f, 0.132f),
                 floatArrayOf(0f, 0.98f, 0.004f, 0.165f, 0.125f),
                 floatArrayOf(0f, 1.18f, 0.012f, 0.205f, 0.145f),
                 floatArrayOf(0f, 1.36f, 0.008f, 0.228f, 0.138f),
@@ -1483,28 +1725,30 @@ object WorldMarketplaceBuilder {
             10, 1, 0.86f, 0.86f, 0.86f
         )
 
-        // --- BONE 2 (Left Arm) & BONE 3 (Right Arm) ---
+        // --- BONE 2 (Left Arm) & BONE 3 (Right Arm) with articulated shoulder, elbow (y=1.11) & wrist ---
         for (idx in 0 until 2) {
             val isLeft = (idx == 0)
             val bone = if (isLeft) 2 else 3
-            val ax = if (isLeft) 0.222f else -0.222f
+            val ax = if (isLeft) 0.220f else -0.220f
             coat.sphere(ax, 1.355f, 0.004f, 0.068f, 0.068f, 0.068f, 4, 7, bone, 0.94f, 0.94f, 0.94f)
             coat.loft(
                 arrayOf(
                     floatArrayOf(ax, 1.35f, 0.004f, 0.062f, 0.064f),
-                    floatArrayOf(ax * 1.06f, 1.14f, 0.012f, 0.055f, 0.056f),
-                    floatArrayOf(ax * 1.09f, 0.96f, 0.032f, 0.048f, 0.050f)
+                    floatArrayOf(ax * 1.04f, 1.23f, 0.008f, 0.058f, 0.060f),
+                    floatArrayOf(ax * 1.06f, 1.11f, 0.014f, 0.054f, 0.055f),
+                    floatArrayOf(ax * 1.08f, 1.02f, 0.024f, 0.050f, 0.051f),
+                    floatArrayOf(ax * 1.09f, 0.94f, 0.034f, 0.047f, 0.049f)
                 ),
-                8, bone, 0.92f, 0.92f, 0.92f
+                9, bone, 0.92f, 0.92f, 0.92f
             )
             body.loft(
                 arrayOf(
-                    floatArrayOf(ax * 1.09f, 0.96f, 0.032f, 0.052f, 0.054f),
-                    floatArrayOf(ax * 1.10f, 0.91f, 0.038f, 0.048f, 0.050f)
+                    floatArrayOf(ax * 1.09f, 0.945f, 0.034f, 0.051f, 0.053f),
+                    floatArrayOf(ax * 1.10f, 0.895f, 0.040f, 0.046f, 0.048f)
                 ),
-                7, bone, linenR, linenG, linenB
+                8, bone, linenR, linenG, linenB
             )
-            body.sphere(ax * 1.10f, 0.855f, 0.048f, 0.036f, 0.056f, 0.044f, 4, 6, bone, skinR, skinG, skinB)
+            body.sphere(ax * 1.10f, 0.842f, 0.048f, 0.035f, 0.054f, 0.042f, 4, 6, bone, skinR, skinG, skinB)
         }
 
         return MarketCitizenUnitMesh(
@@ -1515,9 +1759,9 @@ object WorldMarketplaceBuilder {
     }
 
     /**
-     * 20 Lively Market Citizens:
-     * - 10 Merchants staffing all 10 themed stalls (West Row, East Row & South Promenade)
-     * - 10 Strolling Shoppers walking continuous cobblestone loops & browsing stalls and the fountain
+     * 24 Lively Market Citizens driven by `MarketplaceCitizenSim` (exact locked-village AI):
+     * - 10 Merchants staffing all 10 themed stalls (stepping along counters, glancing & greeting passersby)
+     * - 14 Strolling Shoppers walking organically across Outer Stall Avenue (0), Fountain Promenade (1) & Arcade Cross-Loop (2)
      */
     fun buildMarketCitizenActors(): List<MarketCitizenActor> = listOf(
         // 10 Stall Merchants (every themed stall actively staffed!)
@@ -1532,16 +1776,20 @@ object WorldMarketplaceBuilder {
         MarketCitizenActor(MarketCitizenRole.MERCHANT, -5.8f, 13.7f, PI.toFloat(), 0.76f, 0.20f, 0.20f, 1.2f, 0, 0f),
         MarketCitizenActor(MarketCitizenRole.MERCHANT, 5.8f, 13.7f, PI.toFloat(), 0.24f, 0.34f, 0.54f, 2.9f, 0, 0f),
 
-        // 10 Strolling Shoppers browsing the stalls & promenading around the central fountain!
-        MarketCitizenActor(MarketCitizenRole.SHOPPER, -9.8f, -4.0f, 0f, 0.22f, 0.36f, 0.68f, 0.0f, 0, 1.48f),
-        MarketCitizenActor(MarketCitizenRole.SHOPPER, 9.8f, 4.0f, 0f, 0.76f, 0.24f, 0.26f, 1.4f, 0, 1.38f),
-        MarketCitizenActor(MarketCitizenRole.SHOPPER, -4.0f, 9.5f, 0f, 0.24f, 0.52f, 0.32f, 2.8f, 0, 1.44f),
-        MarketCitizenActor(MarketCitizenRole.SHOPPER, 4.0f, 9.5f, 0f, 0.64f, 0.32f, 0.18f, 4.2f, 0, 1.36f),
-        MarketCitizenActor(MarketCitizenRole.SHOPPER, -8.5f, 6.0f, 0f, 0.18f, 0.48f, 0.54f, 5.6f, 0, 1.42f),
-        MarketCitizenActor(MarketCitizenRole.SHOPPER, 8.5f, -3.5f, 0f, 0.72f, 0.52f, 0.22f, 7.1f, 0, 1.40f),
-        MarketCitizenActor(MarketCitizenRole.SHOPPER, 5.0f, -6.0f, 0f, 0.78f, 0.58f, 0.20f, 0.7f, 1, 1.36f),
-        MarketCitizenActor(MarketCitizenRole.SHOPPER, -6.0f, 7.0f, 0f, 0.48f, 0.26f, 0.56f, 2.2f, 1, 1.42f),
-        MarketCitizenActor(MarketCitizenRole.SHOPPER, 0.0f, -5.0f, 0f, 0.28f, 0.48f, 0.54f, 3.6f, 1, 1.32f),
-        MarketCitizenActor(MarketCitizenRole.SHOPPER, 6.0f, 2.0f, 0f, 0.56f, 0.20f, 0.34f, 5.1f, 1, 1.46f)
+        // 14 Strolling Shoppers distributed across all 3 curated marketplace promenade loops!
+        MarketCitizenActor(MarketCitizenRole.SHOPPER, -10.4f, -4.2f, 0f, 0.22f, 0.36f, 0.68f, 0.0f, 0, 1.24f),
+        MarketCitizenActor(MarketCitizenRole.SHOPPER, 10.4f, 4.0f, 0f, 0.76f, 0.24f, 0.26f, 1.4f, 0, 1.16f),
+        MarketCitizenActor(MarketCitizenRole.SHOPPER, -4.4f, 10.8f, 0f, 0.24f, 0.52f, 0.32f, 2.8f, 0, 1.22f),
+        MarketCitizenActor(MarketCitizenRole.SHOPPER, 4.4f, 10.8f, 0f, 0.64f, 0.32f, 0.18f, 4.2f, 0, 1.14f),
+        MarketCitizenActor(MarketCitizenRole.SHOPPER, -10.2f, 6.4f, 0f, 0.18f, 0.48f, 0.54f, 5.6f, 0, 1.20f),
+        MarketCitizenActor(MarketCitizenRole.SHOPPER, 10.2f, -3.5f, 0f, 0.72f, 0.52f, 0.22f, 7.1f, 0, 1.18f),
+        MarketCitizenActor(MarketCitizenRole.SHOPPER, 4.2f, -3.2f, 0f, 0.78f, 0.58f, 0.20f, 0.7f, 1, 1.15f),
+        MarketCitizenActor(MarketCitizenRole.SHOPPER, -4.2f, 5.6f, 0f, 0.48f, 0.26f, 0.56f, 2.2f, 1, 1.22f),
+        MarketCitizenActor(MarketCitizenRole.SHOPPER, 0.0f, -4.4f, 0f, 0.28f, 0.48f, 0.54f, 3.6f, 1, 1.12f),
+        MarketCitizenActor(MarketCitizenRole.SHOPPER, 5.6f, 1.2f, 0f, 0.56f, 0.20f, 0.34f, 5.1f, 1, 1.25f),
+        MarketCitizenActor(MarketCitizenRole.SHOPPER, -5.2f, -6.4f, 0f, 0.34f, 0.44f, 0.66f, 1.1f, 2, 1.18f),
+        MarketCitizenActor(MarketCitizenRole.SHOPPER, 5.2f, -6.4f, 0f, 0.68f, 0.30f, 0.24f, 2.6f, 2, 1.24f),
+        MarketCitizenActor(MarketCitizenRole.SHOPPER, 0.0f, 7.4f, 0f, 0.26f, 0.56f, 0.36f, 4.0f, 2, 1.16f),
+        MarketCitizenActor(MarketCitizenRole.SHOPPER, -9.8f, 1.5f, 0f, 0.62f, 0.44f, 0.20f, 5.4f, 2, 1.20f)
     )
 }

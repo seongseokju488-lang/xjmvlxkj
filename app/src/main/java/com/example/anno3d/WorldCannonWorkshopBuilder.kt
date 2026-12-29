@@ -25,37 +25,37 @@ data class CannonWorkerActor(
 )
 
 /**
- * Ultra-Precision Anno 1800 Royal Bronze Cannon Foundry & Artillery Works ("아노 대포 제작소").
+ * Distinct Architectural Form #4: Domed Cylindrical Brick Bronze-Casting Rotunda, 15m Blast-Furnace
+ * Smokestack, Vertical Cannon-Boring Derrick Tower & Fortress Proving Gun-Bastion ("아노 대포 제작소").
  *
- * Sited on the North-East Arsenal Terrace at (CANNON_WORKSHOP_X = 98, CANNON_WORKSHOP_Z = -198),
- * directly east of the North Arsenal Crossroads (16, -198) and north of the Garment Workshop &
- * Cavalry Quarter, strictly outside the locked ±72 x ±62 village and well inside the Royal Citadel Wall:
- *  - Terrain-conforming cobblestone & fortress-ashlar foundry yard with iron-railed stone walls,
- *    grand West/South arched foundry gates crowned by sculpted crossed bronze cannons & black iron
- *    cannonball finials
- *  - NW Sector: Monumental 2-story Victorian Brick & Fortress-Stone Royal Cannon Foundry Hall
- *    with realistic 6-pane casement windows (ZERO SMELTER_MOLTEN!), twin towering iron-banded brick
- *    foundry chimneys, raised smoke-monitor cupola, and heavy timber A-frame gantry hoist lifting
- *    a newly cast gleaming bronze cannon barrel
- *  - SW Sector: Open-air Bronze Reverberatory Casting Furnace (molten glow strictly inside hearth),
- *    vertical casting mold pit, horizontal oak barrel-boring lathe turning a massive bronze cannon
- *    tube, stacked gleaming bronze ingots, and live stone cooling water trough
- *  - NE Sector: Royal Proving Battery & Carriage Assembly Terrace featuring 3 ultra-detailed 3D
- *    Anno 1800 Naval/Field Bronze Cannons mounted on 4-wheeled spoked oak-and-iron gun carriages,
- *    stacked iron cannonball pyramids, powder kegs, and imperial crimson-gold striped awning
- *  - SE Sector: Heavy 4-wheeled spoked European Artillery Munitions Wagon loaded with a strapped
- *    spare bronze cannon barrel, cannonball pyramids, powder casks, spare spoked carriage wheels
- *    + 4 living alpha-cutout oak trees (exact locked-village wind-sway foliage)
+ * Designed specifically for heavy 18th-century bronze ordnance founding & artillery proving:
+ *  - Perimeter: Heavy soot-dark fortress masonry walls, cast-iron cannonball-finial piers, and
+ *    West & South arched foundry gates crowned with sculpted crossed bronze cannons
+ *  - NW Hero Landmark (-10.4, -7.8): Monumental Cylindrical Soot-Weathered Brick Bronze-Casting
+ *    Rotunda (r = 5.6m) braced by 8 exterior brick buttresses & iron tension hoops, realistic
+ *    6-pane arched foundry windows (ZERO SMELTER_MOLTEN), Oxidized Verdigris-Copper Ribbed Dome
+ *    with circular steam cupola, plus a colossal 15.2-meter Tapered Octagonal Iron-Banded Blast
+ *    Furnace Smokestack at (-16.4, -12.0)
+ *  - SW Sector (-10.8, +8.4): Exposed 8.4-meter 2-Tier Heavy Oak Vertical Cannon-Boring Mill
+ *    Derrick Tower suspending a gleaming bronze cannon barrel VERTICALLY over a circular sunken
+ *    molten-bronze casting pit + reverberatory furnace hearth + gleaming bronze ingot stacks
+ *    + live stone cooling water trough
+ *  - NE Sector (+10.8, -7.8): Raised Trapezoidal Fortress-Stone Proving Gun-Bastion Rampart
+ *    (h = 1.48m, sloped escarpment, embrasured brick parapet, cobbled artillery ramp — NO shed roof!)
+ *    mounting 3 ultra-detailed 3D Bronze Cannons on 4-wheeled spoked oak carriages + iron
+ *    cannonball pyramids + powder kegs + tall imperial crimson-gold artillery flagstaff
+ *  - SE Sector (+10.4, +8.6): Heavy Artillery Munitions Wagon carrying a strapped spare bronze
+ *    cannon barrel, spare spoked carriage wheel rack, cannonball supply depot + 4 living Oaks
  */
 object WorldCannonWorkshopBuilder {
 
     fun buildCannonWorkshop(): WorldArsenalMeshData {
         val m = ArsenalMeshBuilder(WorldGeography.CANNON_WORKSHOP_X, WorldGeography.CANNON_WORKSHOP_Z)
-        buildCourtyardAndPerimeter(m)
-        buildCannonFoundryHall(m)
-        buildBronzeCastingAndBoringShed(m)
-        buildProvingBatteryPavilion(m)
-        buildArtilleryYardAndTrees(m)
+        buildFoundryYardAndBastionWalls(m)
+        buildDomedBronzeCastingRotunda(m)
+        buildVerticalBoringTowerAndCastingPit(m)
+        buildFortressProvingGunBastion(m)
+        buildArtilleryMunitionsYardAndTrees(m)
         return m.build()
     }
 
@@ -117,7 +117,6 @@ object WorldCannonWorkshopBuilder {
         val axleY = y0 + wheelR + 0.02f
         val cheekHalfSep = 0.34f
 
-        // Front & rear heavy iron-capped oak axles + 4 real spoked carriage wheels (hubs along X -> alongZAxis = false)
         for (azOff in floatArrayOf(-0.62f, 0.56f)) {
             val az = cz + azOff * fz
             m.addBeam(MatId.TIMBER_DARK, cx - 0.68f, axleY, az, cx + 0.68f, axleY, az, 0.075f, 0.075f, 6, 0.38f, 0.24f, 0.14f, capEnds = true)
@@ -125,7 +124,6 @@ object WorldCannonWorkshopBuilder {
             m.addSpokedWheel(cx + 0.56f, axleY, az, radius = wheelR, alongZAxis = false, spokes = 8)
         }
 
-        // Carriage oak bed transom & twin stepped naval carriage cheeks with wrought-iron capsquare straps
         m.addBox(MatId.TIMBER_DARK, cx, axleY + 0.04f, cz, cheekHalfSep * 2f + 0.14f, 0.16f, 1.56f, 0.42f, 0.27f, 0.16f, 0.65f)
         for (side in floatArrayOf(-1f, 1f)) {
             val sx = cx + side * cheekHalfSep
@@ -135,7 +133,6 @@ object WorldCannonWorkshopBuilder {
             m.addBox(MatId.CANVAS_COLOR, sx, axleY + 0.94f, cz + 0.34f * fz, 0.18f, 0.10f, 0.34f, 0.24f, 0.27f, 0.32f, 0.85f, CustomWorldMat.SMELTER_IRON)
             m.addBox(MatId.CANVAS_COLOR, sx + side * 0.09f, axleY + 0.42f, cz + 0.34f * fz, 0.04f, 0.52f, 0.10f, 0.24f, 0.27f, 0.32f, 0.85f, CustomWorldMat.SMELTER_IRON)
         }
-        // Wooden elevation quoin wedge + side bronze trunnions
         m.addBox(MatId.TIMBER_DARK, cx, axleY + 0.22f, cz - 0.52f * fz, 0.36f, 0.34f, 0.44f, 0.34f, 0.22f, 0.13f, 0.7f)
         val trunnionY = axleY + 0.96f
         val trunnionZ = cz + 0.34f * fz
@@ -155,296 +152,354 @@ object WorldCannonWorkshopBuilder {
         m.addShadowQuad(cx, cz + 0.15f * fz, 1.05f, 1.55f, 0.48f)
     }
 
-    private fun buildCourtyardAndPerimeter(m: ArsenalMeshBuilder) {
-        // Terrain-conforming dressed cobblestone yard, proving battery apron & ashlar ordnance haulage lanes
-        m.addTerrainPavingQuad(MatId.STONE_LIGHT, -20.4f, -16.4f, 20.4f, 16.4f, 0.055f, 0.25f, 0.86f, 0.84f, 0.82f, CustomWorldMat.MARKET_COBBLESTONE, subX = 8, subZ = 7)
-        m.addTerrainPavingQuad(MatId.STONE_LIGHT, 2.2f, -13.6f, 17.6f, -1.6f, 0.095f, 0.20f, 0.95f, 0.93f, 0.89f, CustomWorldMat.RALLY_PARADE_MOSAIC, subX = 4, subZ = 4)
-        m.addTerrainPavingQuad(MatId.STONE_LIGHT, -20.5f, -2.6f, 2.6f, 2.6f, 0.085f, 0.28f, 0.90f, 0.88f, 0.84f, CustomWorldMat.FORTRESS_ASHLAR, subX = 5, subZ = 2)
-        m.addTerrainPavingQuad(MatId.STONE_LIGHT, -2.6f, -2.6f, 2.6f, 16.4f, 0.085f, 0.28f, 0.90f, 0.88f, 0.84f, CustomWorldMat.FORTRESS_ASHLAR, subX = 2, subZ = 5)
+    private fun buildFoundryYardAndBastionWalls(m: ArsenalMeshBuilder) {
+        // Soot-dark industrial cobblestone foundry yard + heavy iron-tracked ordnance haulage lanes
+        m.addTerrainPavingQuad(MatId.STONE_LIGHT, -20.4f, -16.4f, 20.4f, 16.4f, 0.055f, 0.25f, 0.80f, 0.79f, 0.77f, CustomWorldMat.MARKET_COBBLESTONE, subX = 8, subZ = 7)
+        m.addTerrainPavingQuad(MatId.STONE_LIGHT, -20.5f, -2.5f, 3.2f, 2.8f, 0.085f, 0.28f, 0.86f, 0.84f, 0.80f, CustomWorldMat.FORTRESS_ASHLAR, subX = 5, subZ = 2)
+        m.addTerrainPavingQuad(MatId.STONE_LIGHT, -2.8f, -2.5f, 2.8f, 16.4f, 0.085f, 0.28f, 0.86f, 0.84f, 0.80f, CustomWorldMat.FORTRESS_ASHLAR, subX = 2, subZ = 5)
 
-        // Central Royal Ordnance octagonal turntable plaza
-        val cy0 = m.gy(0f, 0f)
-        m.addCylinder(MatId.STONE_LIGHT, 0f, cy0 + 0.05f, 0f, 2.70f, 2.62f, 0.09f, 8, 0.84f, 0.82f, 0.78f, CustomWorldMat.PALACE_LIMESTONE)
-        m.addCylinder(MatId.CANVAS_COLOR, 0f, cy0 + 0.12f, 0f, 2.15f, 2.15f, 0.04f, 12, 0.28f, 0.30f, 0.34f, CustomWorldMat.SMELTER_IRON)
-        m.addCylinder(MatId.CANVAS_COLOR, 0f, cy0 + 0.15f, 0f, 0.70f, 0.64f, 0.05f, 8, 0.78f, 0.16f, 0.18f, CustomWorldMat.RALLY_VELVET_DAMASK)
+        // Central Iron-Ringed Artillery Turntable Plaza (0, 0.4)
+        val cy0 = m.gy(0f, 0.4f)
+        m.addCylinder(MatId.STONE_LIGHT, 0f, cy0 + 0.05f, 0.4f, 2.75f, 2.66f, 0.09f, 12, 0.82f, 0.80f, 0.77f, CustomWorldMat.FORTRESS_ASHLAR)
+        m.addCylinder(MatId.CANVAS_COLOR, 0f, cy0 + 0.13f, 0.4f, 2.22f, 2.22f, 0.045f, 16, 0.24f, 0.26f, 0.30f, CustomWorldMat.SMELTER_IRON)
+        m.addCylinder(MatId.CANVAS_COLOR, 0f, cy0 + 0.16f, 0.4f, 0.72f, 0.66f, 0.05f, 12, 0.78f, 0.16f, 0.18f, CustomWorldMat.RALLY_VELVET_DAMASK)
 
-        fun addWallSegZ(x0: Float, x1: Float, lz: Float) {
+        fun addHeavyWallSegZ(x0: Float, x1: Float, lz: Float) {
             val len = x1 - x0
             if (len < 0.8f) return
             val cx = (x0 + x1) * 0.5f
             val y = m.gy(cx, lz)
-            m.addBox(MatId.STONE_LIGHT, cx, y - 0.12f, lz, len, 1.08f, 0.56f, 0.86f, 0.84f, 0.80f, 0.45f, CustomWorldMat.FORTRESS_ASHLAR)
-            m.addBox(MatId.STONE_LIGHT, cx, y + 0.96f, lz, len + 0.08f, 0.14f, 0.66f, 0.94f, 0.92f, 0.88f, 0.50f, CustomWorldMat.PALACE_LIMESTONE)
-            m.addBox(MatId.CANVAS_COLOR, cx, y + 1.66f, lz, len, 0.058f, 0.058f, 0.22f, 0.24f, 0.28f, 0.8f, CustomWorldMat.SMELTER_IRON)
-            val pickets = (len / 0.95f).toInt().coerceAtLeast(2)
+            m.addBox(MatId.STONE_LIGHT, cx, y - 0.14f, lz, len, 1.24f, 0.66f, 0.74f, 0.72f, 0.70f, 0.45f, CustomWorldMat.FORTRESS_ASHLAR)
+            m.addBox(MatId.WALL_BRICK, cx, y + 1.10f, lz, len + 0.06f, 0.18f, 0.74f, 0.70f, 0.36f, 0.28f, 0.50f, CustomWorldMat.SMELTER_BRICK)
+            m.addBox(MatId.CANVAS_COLOR, cx, y + 1.80f, lz, len, 0.06f, 0.06f, 0.20f, 0.22f, 0.26f, 0.8f, CustomWorldMat.SMELTER_IRON)
+            val pickets = (len / 1.0f).toInt().coerceAtLeast(2)
             for (i in 1 until pickets) {
                 val px = x0 + len * (i.toFloat() / pickets)
                 val py = m.gy(px, lz)
-                m.addCylinder(MatId.CANVAS_COLOR, px, py + 1.08f, lz, 0.022f, 0.018f, 0.72f, 4, 0.22f, 0.24f, 0.28f, CustomWorldMat.SMELTER_IRON)
+                m.addCylinder(MatId.CANVAS_COLOR, px, py + 1.26f, lz, 0.024f, 0.020f, 0.64f, 4, 0.20f, 0.22f, 0.26f, CustomWorldMat.SMELTER_IRON)
             }
         }
 
-        fun addWallSegX(lx: Float, z0: Float, z1: Float) {
+        fun addHeavyWallSegX(lx: Float, z0: Float, z1: Float) {
             val len = z1 - z0
             if (len < 0.8f) return
             val cz = (z0 + z1) * 0.5f
             val y = m.gy(lx, cz)
-            m.addBox(MatId.STONE_LIGHT, lx, y - 0.12f, cz, 0.56f, 1.08f, len, 0.86f, 0.84f, 0.80f, 0.45f, CustomWorldMat.FORTRESS_ASHLAR)
-            m.addBox(MatId.STONE_LIGHT, lx, y + 0.96f, cz, 0.66f, 0.14f, len + 0.08f, 0.94f, 0.92f, 0.88f, 0.50f, CustomWorldMat.PALACE_LIMESTONE)
-            m.addBox(MatId.CANVAS_COLOR, lx, y + 1.66f, cz, 0.058f, 0.058f, len, 0.22f, 0.24f, 0.28f, 0.8f, CustomWorldMat.SMELTER_IRON)
-            val pickets = (len / 0.95f).toInt().coerceAtLeast(2)
+            m.addBox(MatId.STONE_LIGHT, lx, y - 0.14f, cz, 0.66f, 1.24f, len, 0.74f, 0.72f, 0.70f, 0.45f, CustomWorldMat.FORTRESS_ASHLAR)
+            m.addBox(MatId.WALL_BRICK, lx, y + 1.10f, cz, 0.74f, 0.18f, len + 0.06f, 0.70f, 0.36f, 0.28f, 0.50f, CustomWorldMat.SMELTER_BRICK)
+            m.addBox(MatId.CANVAS_COLOR, lx, y + 1.80f, cz, 0.06f, 0.06f, len, 0.20f, 0.22f, 0.26f, 0.8f, CustomWorldMat.SMELTER_IRON)
+            val pickets = (len / 1.0f).toInt().coerceAtLeast(2)
             for (i in 1 until pickets) {
                 val pz = z0 + len * (i.toFloat() / pickets)
                 val py = m.gy(lx, pz)
-                m.addCylinder(MatId.CANVAS_COLOR, lx, py + 1.08f, pz, 0.022f, 0.018f, 0.72f, 4, 0.22f, 0.24f, 0.28f, CustomWorldMat.SMELTER_IRON)
+                m.addCylinder(MatId.CANVAS_COLOR, lx, py + 1.26f, pz, 0.024f, 0.020f, 0.64f, 4, 0.20f, 0.22f, 0.26f, CustomWorldMat.SMELTER_IRON)
             }
         }
 
-        // North & East continuous perimeter walls; West & South wide Artillery Foundry Gate openings
-        addWallSegZ(-20.4f, 20.4f, -16.4f)
-        addWallSegX(20.4f, -16.4f, 16.4f)
-        addWallSegX(-20.4f, -16.4f, -3.1f); addWallSegX(-20.4f, 3.1f, 16.4f)
-        addWallSegZ(-20.4f, -3.1f, 16.4f); addWallSegZ(3.1f, 20.4f, 16.4f)
+        // North & East continuous heavy bastion walls; West & South Ordnance Gateways
+        addHeavyWallSegZ(-20.4f, 20.4f, -16.4f)
+        addHeavyWallSegX(20.4f, -16.4f, 16.4f)
+        addHeavyWallSegZ(-20.4f, -3.1f, 16.4f); addHeavyWallSegZ(3.1f, 20.4f, 16.4f)
+        addHeavyWallSegX(-20.4f, -16.4f, -3.1f); addHeavyWallSegX(-20.4f, 3.1f, 16.4f)
 
-        // Corner stone piers crowned with matte-black iron cannonball finials + warm lanterns
+        // Corner Piers topped with Oversized Matte-Black Iron Cannonball Finials & Lanterns
         for (px in floatArrayOf(-20.4f, 20.4f)) {
             for (pz in floatArrayOf(-16.4f, 16.4f)) {
                 val y = m.gy(px, pz)
-                m.addBox(MatId.STONE_LIGHT, px, y - 0.12f, pz, 1.08f, 2.18f, 1.08f, 0.88f, 0.86f, 0.83f, 0.5f, CustomWorldMat.FORTRESS_ASHLAR)
-                m.addBox(MatId.STONE_LIGHT, px, y + 2.06f, pz, 1.22f, 0.20f, 1.22f, 0.96f, 0.94f, 0.90f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
-                m.addSphere(MatId.CANVAS_COLOR, px, y + 2.48f, pz, 0.26f, 0.26f, 0.26f, 4, 8, 0.20f, 0.22f, 0.26f, CustomWorldMat.SMELTER_IRON)
+                m.addBox(MatId.STONE_LIGHT, px, y - 0.14f, pz, 1.20f, 2.38f, 1.20f, 0.76f, 0.74f, 0.71f, 0.5f, CustomWorldMat.FORTRESS_ASHLAR)
+                m.addTaperedBox(MatId.WALL_BRICK, px, y + 2.24f, pz, 1.32f, 1.32f, 0.94f, 0.94f, 0.26f, 0.72f, 0.36f, 0.28f, 0.5f, CustomWorldMat.SMELTER_BRICK)
+                m.addSphere(MatId.CANVAS_COLOR, px, y + 2.78f, pz, 0.36f, 0.36f, 0.36f, 5, 10, 0.18f, 0.20f, 0.24f, CustomWorldMat.SMELTER_IRON)
             }
         }
 
-        // West Grand Royal Cannon Foundry Gatehouse Arch (connects straight to North Arsenal Crossroads)
+        // West Main Imperial Foundry Gatehouse (x = -20.4, z = 0) crowned by Sculpted Crossed Bronze Cannons!
         val gyW = m.gy(-20.4f, 0f)
         for (side in floatArrayOf(-3.10f, 3.10f)) {
             val py = m.gy(-20.4f, side)
-            m.addBox(MatId.STONE_LIGHT, -20.4f, py - 0.14f, side, 1.22f, 3.65f, 1.22f, 0.88f, 0.86f, 0.82f, 0.45f, CustomWorldMat.FORTRESS_ASHLAR)
-            m.addBox(MatId.STONE_LIGHT, -20.4f, py + 3.51f, side, 1.38f, 0.22f, 1.38f, 0.96f, 0.94f, 0.90f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
-            m.addSphere(MatId.CANVAS_COLOR, -20.4f, py + 4.02f, side, 0.32f, 0.32f, 0.32f, 4, 8, 0.20f, 0.22f, 0.26f, CustomWorldMat.SMELTER_IRON)
-            m.addWroughtIronLantern(-20.98f, py + 2.68f, side, scale = 0.88f, warmTint = true)
+            m.addBox(MatId.STONE_LIGHT, -20.4f, py - 0.14f, side, 1.32f, 3.95f, 1.32f, 0.76f, 0.74f, 0.71f, 0.45f, CustomWorldMat.FORTRESS_ASHLAR)
+            m.addBox(MatId.WALL_BRICK, -20.4f, py + 3.80f, side, 1.46f, 0.26f, 1.46f, 0.72f, 0.36f, 0.28f, 0.5f, CustomWorldMat.SMELTER_BRICK)
+            m.addSphere(MatId.CANVAS_COLOR, -20.4f, py + 4.34f, side, 0.34f, 0.34f, 0.34f, 5, 10, 0.18f, 0.20f, 0.24f, CustomWorldMat.SMELTER_IRON)
+            m.addWroughtIronLantern(-20.4f + 0.72f, py + 3.10f, side, scale = 0.84f, warmTint = true)
         }
-        m.addBeam(MatId.CANVAS_COLOR, -20.4f, gyW + 3.60f, -2.75f, -20.4f, gyW + 4.62f, 0f, 0.075f, 0.075f, 6, 0.22f, 0.24f, 0.28f, CustomWorldMat.SMELTER_IRON)
-        m.addBeam(MatId.CANVAS_COLOR, -20.4f, gyW + 4.62f, 0f, -20.4f, gyW + 3.60f, 2.75f, 0.075f, 0.075f, 6, 0.22f, 0.24f, 0.28f, CustomWorldMat.SMELTER_IRON)
-        // Sculpted crossed gleaming bronze cannon barrels emblem over West Gate!
-        m.addBeam(MatId.CANVAS_COLOR, -20.46f, gyW + 3.85f, -1.15f, -20.46f, gyW + 5.10f, 1.15f, 0.11f, 0.075f, 8, 0.88f, 0.70f, 0.28f, CustomWorldMat.PALACE_GOLD, capEnds = true)
-        m.addBeam(MatId.CANVAS_COLOR, -20.46f, gyW + 3.85f, 1.15f, -20.46f, gyW + 5.10f, -1.15f, 0.11f, 0.075f, 8, 0.88f, 0.70f, 0.28f, CustomWorldMat.PALACE_GOLD, capEnds = true)
+        m.addBox(MatId.CANVAS_COLOR, -20.4f, gyW + 3.92f, 0f, 0.54f, 0.42f, 6.80f, 0.22f, 0.24f, 0.28f, 0.85f, CustomWorldMat.SMELTER_IRON)
+        addBronzeCannonBarrel(m, -20.65f, gyW + 4.25f, -1.65f, 0f, 0.56f, 0.83f, length = 2.60f, breechR = 0.16f, muzzleR = 0.11f)
+        addBronzeCannonBarrel(m, -20.65f, gyW + 4.25f, 1.65f, 0f, 0.56f, -0.83f, length = 2.60f, breechR = 0.16f, muzzleR = 0.11f)
 
-        // South Artillery Supply Gatehouse Arch (connects down to Garment Workshop & East Spine)
+        // South Ordnance Gatehouse (x = 0, z = +16.4)
         val gyS = m.gy(0f, 16.4f)
         for (side in floatArrayOf(-3.10f, 3.10f)) {
             val py = m.gy(side, 16.4f)
-            m.addBox(MatId.STONE_LIGHT, side, py - 0.14f, 16.4f, 1.18f, 3.45f, 1.18f, 0.88f, 0.86f, 0.82f, 0.45f, CustomWorldMat.FORTRESS_ASHLAR)
-            m.addBox(MatId.STONE_LIGHT, side, py + 3.31f, 16.4f, 1.32f, 0.20f, 1.32f, 0.96f, 0.94f, 0.90f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
-            m.addSphere(MatId.CANVAS_COLOR, side, py + 3.80f, 16.4f, 0.30f, 0.30f, 0.30f, 4, 8, 0.20f, 0.22f, 0.26f, CustomWorldMat.SMELTER_IRON)
-            m.addWroughtIronLantern(side, py + 2.58f, 16.96f, scale = 0.86f, warmTint = true)
+            m.addBox(MatId.STONE_LIGHT, side, py - 0.14f, 16.4f, 1.32f, 3.85f, 1.32f, 0.76f, 0.74f, 0.71f, 0.45f, CustomWorldMat.FORTRESS_ASHLAR)
+            m.addBox(MatId.WALL_BRICK, side, py + 3.70f, 16.4f, 1.44f, 0.26f, 1.44f, 0.72f, 0.36f, 0.28f, 0.5f, CustomWorldMat.SMELTER_BRICK)
+            m.addSphere(MatId.CANVAS_COLOR, side, py + 4.22f, 16.4f, 0.32f, 0.32f, 0.32f, 5, 10, 0.18f, 0.20f, 0.24f, CustomWorldMat.SMELTER_IRON)
         }
-        m.addBeam(MatId.CANVAS_COLOR, -2.75f, gyS + 3.42f, 16.4f, 0f, gyS + 4.38f, 16.4f, 0.072f, 0.072f, 6, 0.22f, 0.24f, 0.28f, CustomWorldMat.SMELTER_IRON)
-        m.addBeam(MatId.CANVAS_COLOR, 0f, gyS + 4.38f, 16.4f, 2.75f, gyS + 3.42f, 16.4f, 0.072f, 0.072f, 6, 0.22f, 0.24f, 0.28f, CustomWorldMat.SMELTER_IRON)
-        m.addBeam(MatId.CANVAS_COLOR, -1.10f, gyS + 3.68f, 16.46f, 1.10f, gyS + 4.88f, 16.46f, 0.105f, 0.070f, 8, 0.88f, 0.70f, 0.28f, CustomWorldMat.PALACE_GOLD, capEnds = true)
-        m.addBeam(MatId.CANVAS_COLOR, 1.10f, gyS + 3.68f, 16.46f, -1.10f, gyS + 4.88f, 16.46f, 0.105f, 0.070f, 8, 0.88f, 0.70f, 0.28f, CustomWorldMat.PALACE_GOLD, capEnds = true)
+        m.addBox(MatId.CANVAS_COLOR, 0f, gyS + 3.82f, 16.4f, 6.80f, 0.42f, 0.54f, 0.22f, 0.24f, 0.28f, 0.85f, CustomWorldMat.SMELTER_IRON)
+        m.addHeraldicShield(0f, gyS + 4.02f, 16.75f, 0f, 0.78f, 0.15f, 0.17f)
     }
 
-    private fun buildCannonFoundryHall(m: ArsenalMeshBuilder) {
-        val bx = -10.8f; val bz = -8.2f
-        val hw = 6.9f; val hd = 4.6f
-        val by = m.gy(bx, bz)
-        val wallH = 7.0f
-        val roofY = by + wallH
+    /**
+     * NW HERO LANDMARK (-10.0, -8.2): Monumental Cylindrical Soot-Brick Bronze-Casting Rotunda with
+     * Oxidized Verdigris-Copper Ribbed Dome, Steam Cupola & Colossal 15.2-Meter Tapered Octagonal
+     * Iron-Banded Blast-Furnace Smokestack!
+     */
+    private fun buildDomedBronzeCastingRotunda(m: ArsenalMeshBuilder) {
+        val rx = -10.0f
+        val rz = -8.2f
+        val ry = m.gy(rx, rz)
+        val rotR = 5.45f
+        val plinthH = 1.05f
+        val drumH = 5.65f
+        val eaveY = ry + plinthH + drumH
 
-        // Heavy rusticated fortress plinth + 2-story Victorian red-brick foundry hall + limestone cornices
-        m.addTaperedBox(MatId.STONE_LIGHT, bx, by - 0.30f, bz, hw * 2f + 0.65f, hd * 2f + 0.65f, hw * 2f + 0.25f, hd * 2f + 0.25f, 1.25f, 0.82f, 0.80f, 0.76f, 0.45f, CustomWorldMat.FORTRESS_PLINTH)
-        m.addBox(MatId.CHIMNEY_BRICK, bx, by + 0.95f, bz, hw * 2f, wallH - 0.95f, hd * 2f, 0.92f, 0.84f, 0.78f, 0.42f, CustomWorldMat.SMELTER_BRICK)
-        m.addBox(MatId.STONE_LIGHT, bx, by + 3.85f, bz, hw * 2f + 0.34f, 0.26f, hd * 2f + 0.34f, 0.94f, 0.92f, 0.88f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
-        m.addBox(MatId.STONE_LIGHT, bx, roofY - 0.22f, bz, hw * 2f + 0.44f, 0.30f, hd * 2f + 0.44f, 0.96f, 0.94f, 0.90f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
-        for (sx in floatArrayOf(-1f, 1f)) {
-            for (sz in floatArrayOf(-1f, 1f)) {
-                m.addBox(MatId.STONE_LIGHT, bx + sx * (hw - 0.14f), by + 0.95f, bz + sz * (hd - 0.14f), 0.62f, wallH - 0.95f, 0.62f, 0.92f, 0.90f, 0.86f, 0.5f, CustomWorldMat.FORTRESS_ASHLAR)
-            }
+        // Heavy circular fortress-ashlar foundation ring + soot-weathered cylindrical brick rotunda drum
+        m.addCylinder(MatId.STONE_LIGHT, rx, ry - 0.18f, rz, rotR + 0.52f, rotR + 0.38f, plinthH + 0.18f, 16, 0.76f, 0.74f, 0.71f, CustomWorldMat.FORTRESS_ASHLAR)
+        m.addCylinder(MatId.WALL_BRICK, rx, ry + plinthH, rz, rotR, rotR - 0.10f, drumH, 16, 0.72f, 0.36f, 0.28f, CustomWorldMat.SMELTER_BRICK)
+
+        // 3 heavy wrought-iron circumferential tension hoops banding the cylindrical foundry drum
+        for (hy in floatArrayOf(ry + plinthH + 1.35f, ry + plinthH + 3.35f, eaveY - 0.45f)) {
+            m.addCylinder(MatId.CANVAS_COLOR, rx, hy, rz, rotR + 0.10f, rotR + 0.10f, 0.16f, 16, 0.20f, 0.22f, 0.26f, CustomWorldMat.SMELTER_IRON, capTop = false)
+        }
+        // Heavy corbeled stone cornice crown ring
+        m.addCylinder(MatId.STONE_LIGHT, rx, eaveY - 0.15f, rz, rotR + 0.42f, rotR + 0.24f, 0.38f, 16, 0.84f, 0.82f, 0.78f, CustomWorldMat.FORTRESS_ASHLAR)
+
+        // 8 heavy radial brick buttress piers around the rotunda drum (skip South-East portal face at +45 deg)
+        for (i in 0 until 8) {
+            val a = i * (2f * PI.toFloat() / 8f)
+            val bx = rx + cos(a) * (rotR + 0.20f)
+            val bz = rz + sin(a) * (rotR + 0.20f)
+            m.addBox(MatId.WALL_BRICK, bx, ry + plinthH, bz, 0.82f, drumH - 0.10f, 0.82f, 0.68f, 0.34f, 0.26f, 0.5f, CustomWorldMat.SMELTER_BRICK)
+            m.addTaperedBox(MatId.STONE_LIGHT, bx, eaveY + 0.10f, bz, 0.94f, 0.94f, 0.52f, 0.52f, 0.48f, 0.86f, 0.84f, 0.80f, 0.5f, CustomWorldMat.FORTRESS_ASHLAR)
         }
 
-        // Steep Charcoal Slate Roof + Full-Length Raised Clerestory Smoke-Monitor Cupola!
-        val rHW = hw + 0.70f; val rHD = hd + 0.68f; val topY = roofY + 3.95f
-        m.addQuad(MatId.ROOF_SLATE, bx - rHW, roofY, bz + rHD, bx + rHW, roofY, bz + rHD, bx + rHW, topY, bz, bx - rHW, topY, bz, 0f, 0f, 6.0f, 3.0f, 0.84f, 0.86f, 0.92f, CustomWorldMat.PALACE_MANSARD)
-        m.addQuad(MatId.ROOF_SLATE, bx + rHW, roofY, bz - rHD, bx - rHW, roofY, bz - rHD, bx - rHW, topY, bz, bx + rHW, topY, bz, 0f, 0f, 6.0f, 3.0f, 0.76f, 0.78f, 0.84f, CustomWorldMat.PALACE_MANSARD)
-        for (side in floatArrayOf(-1f, 1f)) {
-            val gx = bx + side * hw
-            m.addQuad(MatId.CHIMNEY_BRICK, gx, roofY, bz - hd, gx, roofY, bz + hd, gx, topY, bz, gx, topY, bz, 0f, 0f, 2.5f, 2.0f, 0.90f, 0.82f, 0.76f, CustomWorldMat.SMELTER_BRICK)
-        }
-        val monY = topY - 0.45f
-        m.addBox(MatId.TIMBER_DARK, bx, monY, bz, 8.4f, 1.25f, 2.15f, 0.30f, 0.26f, 0.24f, 0.7f)
-        m.addTaperedBox(MatId.ROOF_SLATE, bx, monY + 1.22f, bz, 9.0f, 2.55f, 7.6f, 0.35f, 0.95f, 0.82f, 0.84f, 0.90f, 0.6f, CustomWorldMat.PALACE_MANSARD)
+        // Realistic 6-pane Casement Foundry Windows on Cardinal Faces (North, South, East, West — ZERO SMELTER_MOLTEN!)
+        m.addCasementWindowZ(rx, ry + plinthH + 2.92f, rz - rotR - 0.04f, 1.80f, 2.55f, facingSouth = false, ironGrille = true, withShutters = false)
+        m.addCasementWindowX(rx - rotR - 0.04f, ry + plinthH + 2.92f, rz, 1.80f, 2.55f, facingEast = false, ironGrille = true)
+        // Grand East Foundry Arched Haulage Portal facing central turntable plaza
+        m.addBox(MatId.STONE_LIGHT, rx + rotR + 0.18f, ry + plinthH, rz, 0.88f, 4.10f, 3.40f, 0.82f, 0.80f, 0.76f, 0.5f, CustomWorldMat.FORTRESS_ASHLAR)
+        m.addBox(MatId.TIMBER_DARK, rx + rotR + 0.32f, ry + plinthH, rz, 0.62f, 3.25f, 2.35f, 0.30f, 0.20f, 0.14f, 0.7f)
+        m.addWroughtIronLantern(rx + rotR + 0.68f, ry + plinthH + 2.85f, rz - 1.48f, scale = 0.82f, warmTint = true)
+        m.addWroughtIronLantern(rx + rotR + 0.68f, ry + plinthH + 2.85f, rz + 1.48f, scale = 0.82f, warmTint = true)
+        // South Upper Foundry Window
+        m.addCasementWindowZ(rx, ry + plinthH + 2.92f, rz + rotR + 0.04f, 1.80f, 2.55f, facingSouth = true, ironGrille = true, withShutters = false)
 
-        // Twin Towering Iron-Banded Brick Foundry Chimneys on North Foundry Wall!
-        for (chX in floatArrayOf(bx - 4.6f, bx + 4.6f)) {
-            val chZ = bz - hd - 0.55f
-            val cy = m.gy(chX, chZ)
-            m.addTaperedBox(MatId.CHIMNEY_BRICK, chX, cy - 0.15f, chZ, 2.35f, 2.35f, 1.72f, 1.72f, 4.6f, 0.92f, 0.85f, 0.80f, 0.45f, CustomWorldMat.SMELTER_BRICK)
-            m.addTaperedBox(MatId.CHIMNEY_BRICK, chX, cy + 4.45f, chZ, 1.65f, 1.65f, 1.18f, 1.18f, 8.2f, 0.90f, 0.84f, 0.78f, 0.45f, CustomWorldMat.SMELTER_BRICK)
-            for (bandY in floatArrayOf(6.2f, 8.8f, 11.4f)) {
-                val bw = 1.62f - (bandY - 4.5f) * 0.052f
-                m.addBox(MatId.CANVAS_COLOR, chX, cy + bandY, chZ, bw, 0.18f, bw, 0.22f, 0.24f, 0.28f, 0.85f, CustomWorldMat.SMELTER_IRON)
-            }
-            m.addBox(MatId.STONE_LIGHT, chX, cy + 12.65f, chZ, 1.54f, 0.30f, 1.54f, 0.94f, 0.92f, 0.88f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
-        }
-
-        // Wide Foundry Delivery Doors (South) + Imperial Crimson-Gold Artillery Banners
-        val doorZ = bz + hd + 0.06f
-        m.addBox(MatId.STONE_LIGHT, bx - 1.3f, by + 0.40f, doorZ + 0.08f, 3.25f, 3.15f, 0.34f, 0.94f, 0.92f, 0.88f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
-        m.addBox(MatId.TIMBER_DARK, bx - 1.3f, by + 0.40f, doorZ + 0.10f, 2.55f, 2.85f, 0.24f, 0.32f, 0.22f, 0.14f, 0.7f)
-        for (side in floatArrayOf(-1f, 1f)) {
-            val bnrX = bx - 1.3f + side * 2.15f
-            m.addBox(MatId.CANVAS_COLOR, bnrX, by + 4.35f, doorZ + 0.28f, 0.78f, 2.02f, 0.06f, 0.78f, 0.15f, 0.17f, 0.8f, CustomWorldMat.RALLY_VELVET_DAMASK)
-            m.addBox(MatId.CANVAS_COLOR, bnrX, by + 4.42f, doorZ + 0.32f, 0.16f, 1.84f, 0.04f, 0.94f, 0.78f, 0.30f, 0.85f, CustomWorldMat.PALACE_GOLD)
-            m.addWroughtIronLantern(bx - 1.3f + side * 1.92f, by + 2.65f, doorZ + 0.32f, scale = 0.78f, warmTint = true)
-        }
-
-        // Heavy Timber A-Frame Gantry Hoist Crane beside the Foundry Door suspending a newly cast Bronze Cannon Barrel!
-        val gx = bx + 3.95f; val gz = bz + hd + 1.55f
-        val gyG = m.gy(gx, gz)
-        for (side in floatArrayOf(-1.62f, 1.62f)) {
-            m.addBeam(MatId.TIMBER_DARK, gx + side, gyG + 0.04f, gz - 0.85f, gx + side, gyG + 3.65f, gz, 0.13f, 0.11f, 6, 0.40f, 0.26f, 0.16f)
-            m.addBeam(MatId.TIMBER_DARK, gx + side, gyG + 0.04f, gz + 0.85f, gx + side, gyG + 3.65f, gz, 0.13f, 0.11f, 6, 0.40f, 0.26f, 0.16f)
-        }
-        m.addBeam(MatId.TIMBER_DARK, gx - 2.05f, gyG + 3.65f, gz, gx + 2.05f, gyG + 3.65f, gz, 0.15f, 0.15f, 6, 0.44f, 0.29f, 0.18f, capEnds = true)
-        for (cxOff in floatArrayOf(-0.62f, 0.62f)) {
-            m.addBeam(MatId.CANVAS_COLOR, gx + cxOff, gyG + 3.60f, gz, gx + cxOff, gyG + 1.58f, gz, 0.032f, 0.032f, 5, 0.24f, 0.26f, 0.30f, CustomWorldMat.SMELTER_IRON)
-        }
-        addBronzeCannonBarrel(m, gx - 1.32f, gyG + 1.58f, gz, 1f, 0f, 0f, length = 2.64f, breechR = 0.24f, muzzleR = 0.155f)
-
-        // Photorealistic 6-Pane Industrial Casement Windows with wrought-iron forge grilles (ZERO SMELTER_MOLTEN!)
-        for (wx in floatArrayOf(bx - 5.0f, bx + 2.6f, bx + 5.1f)) {
-            m.addCasementWindowZ(wx, by + 2.25f, bz + hd, 1.38f, 1.52f, facingSouth = true, ironGrille = true, withShutters = false)
-        }
-        for (wx in floatArrayOf(bx - 4.8f, bx - 1.6f, bx + 1.6f, bx + 4.8f)) {
-            m.addCasementWindowZ(wx, by + 5.25f, bz + hd, 1.32f, 1.48f, facingSouth = true, ironGrille = true, withShutters = false)
-            m.addCasementWindowZ(wx, by + 5.25f, bz - hd, 1.32f, 1.48f, facingSouth = false, ironGrille = true, withShutters = false)
-            m.addCasementWindowZ(wx, by + 2.25f, bz - hd, 1.32f, 1.48f, facingSouth = false, ironGrille = true, withShutters = false)
-        }
-        for (wz in floatArrayOf(bz - 2.0f, bz + 2.0f)) {
-            m.addCasementWindowX(bx + hw, by + 2.25f, wz, 1.28f, 1.48f, facingEast = true, ironGrille = true)
-            m.addCasementWindowX(bx + hw, by + 5.25f, wz, 1.28f, 1.48f, facingEast = true, ironGrille = true)
-            m.addCasementWindowX(bx - hw, by + 5.25f, wz, 1.28f, 1.48f, facingEast = false, ironGrille = true)
-        }
-        m.addShadowQuad(bx, bz, hw + 1.5f, hd + 1.5f, 0.56f)
-    }
-
-    private fun buildBronzeCastingAndBoringShed(m: ArsenalMeshBuilder) {
-        val sx = -10.8f; val sz = 8.6f
-        val hw = 6.9f; val hd = 4.6f
-        val sy = m.gy(sx, sz)
-        val postH = 3.85f
-
-        // Heavy stone casting shed floor + oak posts + dark slate roof
-        m.addBox(MatId.STONE_LIGHT, sx, sy - 0.14f, sz, hw * 2f + 0.4f, 0.38f, hd * 2f + 0.4f, 0.84f, 0.82f, 0.78f, 0.45f, CustomWorldMat.FORTRESS_ASHLAR)
-        for (px in floatArrayOf(sx - hw + 0.3f, sx - 2.3f, sx + 2.3f, sx + hw - 0.3f)) {
-            for (pz in floatArrayOf(sz - hd + 0.3f, sz + hd - 0.3f)) {
-                m.addBox(MatId.STONE_LIGHT, px, sy + 0.24f, pz, 0.54f, 0.45f, 0.54f, 0.90f, 0.88f, 0.84f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
-                m.addBox(MatId.TIMBER_DARK, px, sy + 0.69f, pz, 0.34f, postH - 0.45f, 0.34f, 0.36f, 0.23f, 0.14f, 0.7f)
-            }
-        }
-        val rY = sy + postH + 0.24f
-        val topY = rY + 2.80f
-        m.addQuad(MatId.ROOF_SLATE, sx - hw - 0.68f, rY, sz + hd + 0.68f, sx + hw + 0.68f, rY, sz + hd + 0.68f, sx + hw + 0.68f, topY, sz, sx - hw - 0.68f, topY, sz, 0f, 0f, 5.5f, 2.5f, 0.84f, 0.86f, 0.92f, CustomWorldMat.PALACE_MANSARD)
-        m.addQuad(MatId.ROOF_SLATE, sx + hw + 0.68f, rY, sz - hd - 0.68f, sx - hw - 0.68f, rY, sz - hd - 0.68f, sx - hw - 0.68f, topY, sz, sx + hw + 0.68f, topY, sz, 0f, 0f, 5.5f, 2.5f, 0.76f, 0.78f, 0.84f, CustomWorldMat.PALACE_MANSARD)
-        m.addShadowQuad(sx, sz, hw + 1.2f, hd + 1.2f, 0.50f)
-
-        // Brick Reverberatory Bronze Smelting Furnace (West end — molten bronze strictly inside hearth!)
-        val fx = sx - 4.7f; val fz = sz + 0.2f
-        m.addBox(MatId.CHIMNEY_BRICK, fx, sy + 0.24f, fz, 2.95f, 2.35f, 2.75f, 0.92f, 0.84f, 0.78f, 0.5f, CustomWorldMat.SMELTER_BRICK)
-        m.addBox(MatId.CANVAS_COLOR, fx + 1.48f, sy + 0.72f, fz, 0.14f, 1.05f, 1.25f, 1.0f, 0.60f, 0.16f, 0.95f, CustomWorldMat.SMELTER_MOLTEN)
-        m.addBox(MatId.CANVAS_COLOR, fx, sy + 1.85f, fz, 3.08f, 0.18f, 2.88f, 0.22f, 0.24f, 0.28f, 0.85f, CustomWorldMat.SMELTER_IRON)
-        m.addTaperedBox(MatId.CHIMNEY_BRICK, fx - 0.15f, sy + 2.58f, fz, 2.35f, 2.15f, 1.18f, 1.18f, 2.10f, 0.90f, 0.83f, 0.78f, 0.5f, CustomWorldMat.SMELTER_BRICK)
-        m.addBox(MatId.CHIMNEY_BRICK, fx - 0.15f, sy + 4.68f, fz, 1.16f, 3.90f, 1.16f, 0.90f, 0.83f, 0.78f, 0.5f, CustomWorldMat.SMELTER_BRICK)
-        m.addBox(MatId.STONE_LIGHT, fx - 0.15f, sy + 8.56f, fz, 1.38f, 0.24f, 1.38f, 0.94f, 0.92f, 0.88f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
-
-        // Circular Earthen Vertical Bronze Casting Pit + Iron-Banded Mold + Molten Bronze Top
-        val pitX = sx - 1.2f; val pitZ = sz + 0.3f
-        m.addCylinder(MatId.STONE_LIGHT, pitX, sy + 0.24f, pitZ, 1.45f, 1.40f, 0.42f, 12, 0.84f, 0.82f, 0.78f, CustomWorldMat.FORTRESS_ASHLAR)
-        m.addCylinder(MatId.CANVAS_COLOR, pitX, sy + 0.54f, pitZ, 0.56f, 0.48f, 1.18f, 10, 0.46f, 0.38f, 0.32f, CustomWorldMat.SMELTER_IRON)
-        m.addCylinder(MatId.CANVAS_COLOR, pitX, sy + 1.70f, pitZ, 0.40f, 0.40f, 0.08f, 10, 1.0f, 0.62f, 0.18f, CustomWorldMat.SMELTER_MOLTEN)
-
-        // Horizontal Heavy Oak Cannon-Barrel Boring Lathe (East side of casting shed!)
-        val lx = sx + 3.2f; val lz = sz - 1.1f
-        m.addBox(MatId.TIMBER_DARK, lx, sy + 0.24f, lz - 0.46f, 5.20f, 0.84f, 0.26f, 0.38f, 0.25f, 0.15f, 0.7f)
-        m.addBox(MatId.TIMBER_DARK, lx, sy + 0.24f, lz + 0.46f, 5.20f, 0.84f, 0.26f, 0.38f, 0.25f, 0.15f, 0.7f)
-        m.addBox(MatId.TIMBER_DARK, lx - 2.25f, sy + 0.24f, lz, 0.55f, 1.72f, 1.30f, 0.36f, 0.23f, 0.14f, 0.7f)
-        m.addBox(MatId.TIMBER_DARK, lx + 2.25f, sy + 0.24f, lz, 0.55f, 1.72f, 1.30f, 0.36f, 0.23f, 0.14f, 0.7f)
-        addBronzeCannonBarrel(m, lx - 1.95f, sy + 1.46f, lz, 1f, 0f, 0f, length = 2.55f, breechR = 0.24f, muzzleR = 0.16f)
-        m.addBeam(MatId.CANVAS_COLOR, lx + 0.55f, sy + 1.46f, lz, lx + 2.65f, sy + 1.46f, lz, 0.075f, 0.075f, 8, 0.34f, 0.38f, 0.44f, CustomWorldMat.SMELTER_IRON)
-        m.addSpokedWheel(lx + 2.68f, sy + 1.46f, lz, radius = 0.72f, alongZAxis = false, spokes = 8)
-
-        // Stone Cooling Water Trough (live animated water quad!) + Gleaming Bronze Ingots Stack
-        val qx = sx + 2.6f; val qz = sz + 2.3f
-        m.addBox(MatId.STONE_LIGHT, qx, sy + 0.24f, qz, 2.45f, 0.86f, 1.38f, 0.84f, 0.82f, 0.78f, 0.5f, CustomWorldMat.FORTRESS_ASHLAR)
-        m.addWaterQuad(qx, sy + 1.02f, qz, 1.02f, 0.48f)
-        for (row in 0..2) {
-            for (col in 0..(2 - row)) {
-                val ix = sx + 5.05f + (col - (2 - row) * 0.5f) * 0.38f
-                val iy = sy + 0.26f + row * 0.20f
-                m.addBox(MatId.CANVAS_COLOR, ix, iy, sz + 2.35f, 0.32f, 0.18f, 0.88f, 0.86f, 0.68f, 0.26f, 0.85f, CustomWorldMat.PALACE_GOLD)
-            }
-        }
-    }
-
-    private fun buildProvingBatteryPavilion(m: ArsenalMeshBuilder) {
-        val px = 10.6f; val pz = -8.2f
-        val hw = 6.8f; val hd = 4.6f
-        val py = m.gy(px, pz)
-        val postH = 4.15f
-
-        // Raised fortress-stone Artillery Carriage Assembly & Proving Terrace
-        m.addBox(MatId.STONE_LIGHT, px, py - 0.14f, pz, hw * 2f + 0.5f, 0.48f, hd * 2f + 0.5f, 0.88f, 0.86f, 0.82f, 0.45f, CustomWorldMat.FORTRESS_ASHLAR)
-        m.addBox(MatId.CHIMNEY_BRICK, px, py + 0.34f, pz - hd + 0.26f, hw * 2f, postH, 0.46f, 0.92f, 0.84f, 0.78f, 0.5f, CustomWorldMat.SMELTER_BRICK)
-        m.addBox(MatId.CANVAS_COLOR, px, py + 1.55f, pz - hd + 0.54f, 5.4f, 2.35f, 0.08f, 0.78f, 0.15f, 0.17f, 0.8f, CustomWorldMat.RALLY_VELVET_DAMASK)
-        m.addBox(MatId.CANVAS_COLOR, px, py + 1.65f, pz - hd + 0.59f, 5.1f, 0.14f, 0.06f, 0.95f, 0.79f, 0.30f, 0.85f, CustomWorldMat.PALACE_GOLD)
-        m.addBox(MatId.CANVAS_COLOR, px, py + 3.68f, pz - hd + 0.59f, 5.1f, 0.14f, 0.06f, 0.95f, 0.79f, 0.30f, 0.85f, CustomWorldMat.PALACE_GOLD)
-        for (sx in floatArrayOf(px - 4.5f, px, px + 4.5f)) {
-            m.addHeraldicShield(sx, py + 2.32f, pz - hd + 0.60f, 0f, 0.78f, 0.15f, 0.17f)
-        }
-
-        // Open timber arcade posts + charcoal slate roof + imperial crimson & ivory striped awning valance
-        for (cx in floatArrayOf(px - hw + 0.3f, px - 2.3f, px + 2.3f, px + hw - 0.3f)) {
-            m.addBox(MatId.TIMBER_DARK, cx, py + 0.34f, pz + hd - 0.3f, 0.34f, postH, 0.34f, 0.36f, 0.23f, 0.14f, 0.7f)
-        }
-        val rY = py + postH + 0.34f
-        val topY = rY + 2.85f
-        m.addQuad(MatId.ROOF_SLATE, px - hw - 0.68f, rY, pz + hd + 0.68f, px + hw + 0.68f, rY, pz + hd + 0.68f, px + hw + 0.68f, topY, pz, px - hw - 0.68f, topY, pz, 0f, 0f, 5.5f, 2.5f, 0.84f, 0.86f, 0.92f, CustomWorldMat.PALACE_MANSARD)
-        m.addQuad(MatId.ROOF_SLATE, px + hw + 0.68f, rY, pz - hd - 0.68f, px - hw - 0.68f, rY, pz - hd - 0.68f, px - hw - 0.68f, topY, pz, px + hw + 0.68f, topY, pz, 0f, 0f, 5.5f, 2.5f, 0.76f, 0.78f, 0.84f, CustomWorldMat.PALACE_MANSARD)
-        for (s in 0 until 10) {
-            val sx = px - hw + 0.68f + s * 1.36f
-            val isCrimson = s % 2 == 0
-            m.addBox(
-                MatId.CANVAS_COLOR, sx, py + postH - 0.24f, pz + hd + 0.38f, 1.34f, 0.58f, 0.14f,
-                if (isCrimson) 0.78f else 0.96f, if (isCrimson) 0.16f else 0.92f, if (isCrimson) 0.18f else 0.84f, 0.75f
+        // OXIDIZED VERDIGRIS-COPPER RIBBED FOUNDRY DOME (completely distinct from Armor's dark charcoal slate dome!)
+        val domeBaseY = eaveY + 0.22f
+        val domeRadii = floatArrayOf(5.30f, 4.95f, 4.15f, 2.95f, 1.65f)
+        val domeHeights = floatArrayOf(0.82f, 1.05f, 1.02f, 0.88f)
+        var curY = domeBaseY
+        for (tier in 0 until 4) {
+            val shade = 0.90f + tier * 0.04f
+            m.addCylinder(
+                MatId.ROOF_SLATE, rx, curY, rz,
+                domeRadii[tier], domeRadii[tier + 1], domeHeights[tier], 16,
+                0.32f * shade, 0.66f * shade, 0.58f * shade, CustomWorldMat.PALACE_MANSARD, capTop = false
             )
+            curY += domeHeights[tier]
         }
-        for (lx in floatArrayOf(px - 3.2f, px + 3.2f)) {
-            m.addWroughtIronLantern(lx, rY - 0.62f, pz + hd - 0.42f, scale = 0.74f, warmTint = true)
+        // 8 raised dark-bronze dome ribs curving from cornice to steam cupola
+        for (i in 0 until 8) {
+            val a = i * (2f * PI.toFloat() / 8f)
+            val ca = cos(a); val sa = sin(a)
+            m.addBeam(MatId.CANVAS_COLOR, rx + ca * 5.32f, domeBaseY, rz + sa * 5.32f, rx + ca * 3.00f, domeBaseY + 2.85f, rz + sa * 3.00f, 0.09f, 0.08f, 5, 0.22f, 0.44f, 0.39f, CustomWorldMat.SMELTER_IRON)
+            m.addBeam(MatId.CANVAS_COLOR, rx + ca * 3.00f, domeBaseY + 2.85f, rz + sa * 3.00f, rx + ca * 1.65f, curY, rz + sa * 1.65f, 0.08f, 0.07f, 5, 0.22f, 0.44f, 0.39f, CustomWorldMat.SMELTER_IRON)
         }
-        m.addShadowQuad(px, pz, hw + 1.2f, hd + 1.2f, 0.48f)
+        // Circular Louvered Iron-and-Copper Steam Vent Cupola + Golden Cannon Finial
+        m.addCylinder(MatId.CANVAS_COLOR, rx, curY, rz, 1.72f, 1.66f, 1.45f, 12, 0.24f, 0.26f, 0.30f, CustomWorldMat.SMELTER_IRON)
+        m.addCone(MatId.ROOF_SLATE, rx, curY + 1.42f, rz, 1.98f, 1.48f, 12, 0.30f, 0.64f, 0.56f, CustomWorldMat.PALACE_MANSARD)
+        m.addSphere(MatId.CANVAS_COLOR, rx, curY + 3.08f, rz, 0.28f, 0.28f, 0.28f, 5, 10, 0.95f, 0.78f, 0.28f, CustomWorldMat.PALACE_GOLD)
 
-        // 3 ULTRA-DETAILED FINISHED ANNO 1800 BRONZE CANNONS ON 4-WHEELED SPOKED OAK CARRIAGES!
-        for (cx in floatArrayOf(px - 4.2f, px, px + 4.2f)) {
-            addDetailedBronzeCannonOnCarriage(m, cx, py + 0.34f, pz + 0.85f, facingSouth = true)
+        // COLOSSAL 15.2-METER TAPERED OCTAGONAL BLAST-FURNACE SMOKESTACK (-16.2, -12.2) linked by a brick flue arch!
+        val sx = -16.2f
+        val sz = -12.2f
+        val sy = m.gy(sx, sz)
+        // Brick flue duct connecting Rotunda to Blast-Furnace Smokestack
+        m.addBeam(MatId.WALL_BRICK, rx - 3.6f, ry + 3.2f, rz - 2.6f, sx + 0.4f, sy + 3.2f, sz + 0.4f, 0.92f, 0.92f, 6, 0.70f, 0.35f, 0.27f, CustomWorldMat.SMELTER_BRICK)
+        // Massive square stone chimney base + 15.2m tapered octagonal iron-banded brick stack
+        m.addBox(MatId.STONE_LIGHT, sx, sy - 0.18f, sz, 3.10f, 3.40f, 3.10f, 0.74f, 0.72f, 0.69f, 0.5f, CustomWorldMat.FORTRESS_ASHLAR)
+        m.addCylinder(MatId.WALL_BRICK, sx, sy + 3.20f, sz, 1.46f, 0.86f, 11.40f, 8, 0.72f, 0.36f, 0.28f, CustomWorldMat.SMELTER_BRICK)
+        for (bandFrac in floatArrayOf(0.22f, 0.46f, 0.70f, 0.92f)) {
+            val byBand = sy + 3.20f + 11.40f * bandFrac
+            val brBand = 1.48f - 0.60f * bandFrac
+            m.addCylinder(MatId.CANVAS_COLOR, sx, byBand, sz, brBand + 0.06f, brBand + 0.06f, 0.22f, 8, 0.20f, 0.22f, 0.26f, CustomWorldMat.SMELTER_IRON, capTop = false)
         }
+        // Corbeled cast-iron smokestack crown collar
+        m.addCylinder(MatId.STONE_LIGHT, sx, sy + 14.55f, sz, 1.12f, 1.24f, 0.52f, 8, 0.80f, 0.78f, 0.74f, CustomWorldMat.FORTRESS_ASHLAR)
+        m.addCylinder(MatId.CANVAS_COLOR, sx, sy + 15.05f, sz, 1.02f, 0.94f, 0.32f, 8, 0.16f, 0.18f, 0.22f, CustomWorldMat.SMELTER_IRON)
 
-        // Stacked Matte-Black Iron Cannonball Pyramids + Banded Gunpowder Kegs & Artillery Rammer Racks!
-        addCannonballPyramid(m, px - 2.15f, py + 0.34f, pz + 2.35f, ballR = 0.155f)
-        addCannonballPyramid(m, px + 2.15f, py + 0.34f, pz + 2.35f, ballR = 0.155f)
-        for (kx in floatArrayOf(px - 5.85f, px + 5.85f)) {
-            m.addCylinder(MatId.TIMBER_DARK, kx, py + 0.34f, pz + 2.35f, 0.32f, 0.32f, 0.86f, 10, 0.38f, 0.25f, 0.15f)
-            m.addCylinder(MatId.CANVAS_COLOR, kx, py + 0.50f, pz + 2.35f, 0.335f, 0.335f, 0.06f, 10, 0.76f, 0.16f, 0.16f, CustomWorldMat.RALLY_VELVET_DAMASK, capTop = false)
-            m.addCylinder(MatId.CANVAS_COLOR, kx, py + 1.00f, pz + 2.35f, 0.335f, 0.335f, 0.06f, 10, 0.24f, 0.26f, 0.30f, CustomWorldMat.SMELTER_IRON, capTop = false)
-            m.addBeam(MatId.TIMBER_BARN, kx, py + 0.34f, pz + 1.55f, kx, py + 2.65f, pz + 1.25f, 0.030f, 0.028f, 5, 0.78f, 0.60f, 0.36f)
-            m.addCylinder(MatId.CANVAS_COLOR, kx, py + 2.48f, pz + 1.26f, 0.11f, 0.11f, 0.28f, 8, 0.90f, 0.86f, 0.76f)
+        m.addShadowQuad(rx, rz, rotR + 1.5f, rotR + 1.5f, 0.52f)
+    }
+
+    /**
+     * SW SECTOR (-10.8, +8.4): Exposed 8.4-Meter 2-Tier Heavy Oak Vertical Cannon-Boring Mill Derrick Tower
+     * suspending a gleaming 3.2m bronze cannon barrel VERTICALLY inside a timber boring rig over a circular
+     * sunken molten-bronze casting pit + reverberatory hearth + stacked bronze ingots + live cooling trough!
+     */
+    private fun buildVerticalBoringTowerAndCastingPit(m: ArsenalMeshBuilder) {
+        val bx = -10.8f
+        val bz = 8.4f
+        val by = m.gy(bx, bz)
+
+        // Heavy stone industrial casting apron
+        m.addBox(MatId.STONE_LIGHT, bx, by - 0.14f, bz, 12.6f, 0.30f, 10.2f, 0.78f, 0.76f, 0.73f, 0.45f, CustomWorldMat.FORTRESS_ASHLAR)
+        val floorY = by + 0.16f
+
+        // 1. CIRCULAR SUNKEN MOLTEN-BRONZE CASTING PIT (centered at x = -11.4, z = 8.2)
+        val tx = -11.4f
+        val tz = 8.2f
+        m.addCylinder(MatId.STONE_LIGHT, tx, floorY, tz, 2.30f, 2.22f, 0.46f, 12, 0.80f, 0.78f, 0.74f, CustomWorldMat.FORTRESS_ASHLAR)
+        // Molten glowing bronze strictly recessed inside the circular stone pit ring!
+        m.addCylinder(MatId.CANVAS_COLOR, tx, floorY + 0.14f, tz, 1.52f, 1.52f, 0.22f, 12, 1.0f, 0.54f, 0.14f, CustomWorldMat.SMELTER_MOLTEN)
+
+        // 2. EXPOSED 8.4m-TALL 2-TIER HEAVY OAK VERTICAL CANNON-BORING DERRICK TOWER directly straddling the pit!
+        val colOff = 2.45f
+        val tier1Y = floorY + 4.05f
+        val tier2Y = floorY + 7.55f
+        for (sx in floatArrayOf(-colOff, colOff)) {
+            for (sz in floatArrayOf(-colOff, colOff)) {
+                // Slightly battered heavy timber corner leg rising 7.6m to hoist head
+                m.addBeam(MatId.TIMBER_DARK, tx + sx, floorY, tz + sz, tx + sx * 0.74f, tier2Y, tz + sz * 0.74f, 0.22f, 0.18f, 6, 0.38f, 0.24f, 0.14f, capEnds = true)
+            }
+        }
+        // Mid-tier timber catwalk deck & diagonal X-bracing
+        m.addBox(MatId.TIMBER_BARN, tx, tier1Y, tz - colOff * 0.86f, colOff * 1.95f, 0.24f, 0.34f, 0.54f, 0.36f, 0.20f, 0.65f)
+        m.addBox(MatId.TIMBER_BARN, tx, tier1Y, tz + colOff * 0.86f, colOff * 1.95f, 0.24f, 0.34f, 0.54f, 0.36f, 0.20f, 0.65f)
+        m.addBox(MatId.TIMBER_BARN, tx - colOff * 0.86f, tier1Y, tz, 0.34f, 0.24f, colOff * 1.95f, 0.54f, 0.36f, 0.20f, 0.65f)
+        m.addBox(MatId.TIMBER_BARN, tx + colOff * 0.86f, tier1Y, tz, 0.34f, 0.24f, colOff * 1.95f, 0.54f, 0.36f, 0.20f, 0.65f)
+        // Diagonal timber X-braces on North & West faces of the derrick tower
+        m.addBeam(MatId.TIMBER_BARN, tx - colOff, floorY + 0.2f, tz - colOff, tx + colOff * 0.86f, tier1Y, tz - colOff * 0.86f, 0.10f, 0.10f, 5, 0.48f, 0.32f, 0.18f)
+        m.addBeam(MatId.TIMBER_BARN, tx + colOff, floorY + 0.2f, tz - colOff, tx - colOff * 0.86f, tier1Y, tz - colOff * 0.86f, 0.10f, 0.10f, 5, 0.48f, 0.32f, 0.18f)
+        m.addBeam(MatId.TIMBER_BARN, tx - colOff, floorY + 0.2f, tz - colOff, tx - colOff * 0.86f, tier1Y, tz + colOff * 0.86f, 0.10f, 0.10f, 5, 0.48f, 0.32f, 0.18f)
+        m.addBeam(MatId.TIMBER_BARN, tx - colOff, floorY + 0.2f, tz + colOff, tx - colOff * 0.86f, tier1Y, tz - colOff * 0.86f, 0.10f, 0.10f, 5, 0.48f, 0.32f, 0.18f)
+
+        // Upper Hoist Head Frame + Small Pyramidal Copper Cap Roof over the Windlass Gear!
+        m.addBox(MatId.TIMBER_DARK, tx, tier2Y - 0.15f, tz, colOff * 1.65f, 0.36f, colOff * 1.65f, 0.36f, 0.23f, 0.14f, 0.7f)
+        m.addCone(MatId.ROOF_SLATE, tx, tier2Y + 0.20f, tz, 2.85f, 1.35f, 4, 0.30f, 0.64f, 0.56f, CustomWorldMat.PALACE_MANSARD)
+        // Giant Iron Hoist Pulley Wheel + Heavy Vertical Chain suspending a GLEAMING 3.2m BRONZE CANNON BARREL VERTICALLY!
+        m.addCylinder(MatId.CANVAS_COLOR, tx, tier2Y - 0.65f, tz, 0.62f, 0.62f, 0.22f, 10, 0.22f, 0.24f, 0.28f, CustomWorldMat.SMELTER_IRON)
+        m.addBeam(MatId.CANVAS_COLOR, tx, tier2Y - 0.65f, tz, tx, floorY + 4.95f, tz, 0.048f, 0.048f, 6, 0.22f, 0.24f, 0.28f, CustomWorldMat.SMELTER_IRON)
+        // Vertically suspended gleaming cast-bronze cannon barrel (muzzle pointing straight up into the boring spindle!)
+        addBronzeCannonBarrel(
+            m,
+            breechX = tx, breechY = floorY + 1.55f, breechZ = tz,
+            dirX = 0f, dirY = 1f, dirZ = 0f,
+            length = 3.15f, breechR = 0.34f, muzzleR = 0.22f
+        )
+
+        // 3. COMPACT BRICK REVERBERATORY MELTING HEARTH (West side x = -15.4, z = 11.4) + Live Cooling Trough + Bronze Ingot Stacks!
+        val hx = -15.4f
+        val hz = 11.4f
+        m.addBox(MatId.WALL_BRICK, hx, floorY, hz, 2.40f, 1.50f, 2.20f, 0.74f, 0.36f, 0.28f, 0.5f, CustomWorldMat.SMELTER_BRICK)
+        m.addBox(MatId.CANVAS_COLOR, hx + 0.65f, floorY + 0.82f, hz, 1.15f, 0.45f, 1.15f, 1.0f, 0.52f, 0.14f, 0.9f, CustomWorldMat.SMELTER_MOLTEN)
+        m.addTaperedBox(MatId.WALL_BRICK, hx - 0.15f, floorY + 1.50f, hz, 2.15f, 2.00f, 0.95f, 0.95f, 2.25f, 0.72f, 0.36f, 0.28f, 0.5f, CustomWorldMat.SMELTER_BRICK)
+        m.addBox(MatId.WALL_BRICK, hx - 0.15f, floorY + 3.75f, hz, 0.92f, 2.40f, 0.92f, 0.70f, 0.35f, 0.27f, 0.5f, CustomWorldMat.SMELTER_BRICK)
+
+        // Live stone cooling water trough (East side of SW apron x = -6.6, z = 8.4)
+        m.addBox(MatId.STONE_LIGHT, -6.6f, floorY, 8.4f, 1.45f, 0.78f, 3.60f, 0.80f, 0.78f, 0.74f, 0.5f, CustomWorldMat.FORTRESS_ASHLAR)
+        m.addWaterQuad(-6.6f, floorY + 0.64f, 8.4f, 0.52f, 1.58f)
+
+        // Gleaming Stacked Cast-Bronze Ingot Bars ready for the furnace (x = -6.8, z = 11.8)
+        for (row in 0..2) {
+            for (col in 0..2) {
+                m.addTaperedBox(
+                    MatId.CANVAS_COLOR,
+                    -7.35f + col * 0.52f, floorY + row * 0.20f, 11.8f,
+                    0.44f, 0.92f, 0.36f, 0.84f, 0.19f,
+                    0.86f, 0.66f, 0.26f, 0.85f, CustomWorldMat.PALACE_GOLD
+                )
+            }
         }
     }
 
-    private fun buildArtilleryYardAndTrees(m: ArsenalMeshBuilder) {
+    /**
+     * NE SECTOR (+10.8, -8.2): OPEN-AIR RAISED TRAPEZOIDAL FORTRESS-STONE PROVING GUN-BASTION RAMPART!
+     * Sloped fortified ashlar escarpment (1.48m tall) + embrasured brick parapet + cobbled artillery ramp
+     * mounting 3 ULTRA-DETAILED BRONZE CANNONS ON 4-WHEELED SPOKED CARRIAGES aimed south, flanked by
+     * iron cannonball pyramids, powder kegs & a soaring imperial crimson-gold artillery flagstaff!
+     */
+    private fun buildFortressProvingGunBastion(m: ArsenalMeshBuilder) {
+        val px = 10.8f
+        val pz = -8.2f
+        val hw = 6.8f
+        val hd = 4.9f
+        val py = m.gy(px, pz)
+        val deckH = 1.48f
+        val deckY = py + deckH
+
+        // Sloped Battered Fortress-Stone Bastion Platform (trapezoidal fortress escarpment — ZERO rectangular shed roof!)
+        m.addTaperedBox(
+            MatId.STONE_LIGHT, px, py - 0.18f, pz,
+            hw * 2f + 1.20f, hd * 2f + 1.20f,
+            hw * 2f, hd * 2f,
+            deckH + 0.18f,
+            0.80f, 0.78f, 0.74f, 0.45f, CustomWorldMat.FORTRESS_ASHLAR
+        )
+        // Top paved stone gun-deck mosaic surface
+        m.addBox(MatId.STONE_LIGHT, px, deckY - 0.06f, pz, hw * 2f - 0.12f, 0.10f, hd * 2f - 0.12f, 0.90f, 0.88f, 0.84f, 0.35f, CustomWorldMat.RALLY_PARADE_MOSAIC)
+
+        // Wide Sloped Cobbled Artillery Access Ramp descending on the West side (x = px - hw - 1.5, z = pz)
+        m.addQuad(
+            MatId.STONE_LIGHT,
+            px - hw - 2.65f, py + 0.06f, pz - 1.85f,
+            px - hw, deckY + 0.04f, pz - 1.85f,
+            px - hw, deckY + 0.04f, pz + 1.85f,
+            px - hw - 2.65f, py + 0.06f, pz + 1.85f,
+            0f, 0f, 2.0f, 2.0f, 0.88f, 0.86f, 0.82f, CustomWorldMat.FORTRESS_ASHLAR
+        )
+        // Ramp side curb walls
+        for (rzOff in floatArrayOf(-1.95f, 1.95f)) {
+            m.addBeam(MatId.STONE_LIGHT, px - hw - 2.65f, py + 0.25f, pz + rzOff, px - hw, deckY + 0.25f, pz + rzOff, 0.22f, 0.22f, 5, 0.80f, 0.78f, 0.74f, CustomWorldMat.FORTRESS_ASHLAR)
+        }
+
+        // Embrasured Brick-and-Stone Artillery Parapet Merlons along South, North & East gun-deck edges!
+        // Rear North brick curtain parapet + 3 heraldic artillery shields
+        m.addBox(MatId.WALL_BRICK, px, deckY, pz - hd + 0.38f, hw * 2f, 1.18f, 0.76f, 0.74f, 0.38f, 0.28f, 0.5f, CustomWorldMat.SMELTER_BRICK)
+        m.addBox(MatId.STONE_LIGHT, px, deckY + 1.18f, pz - hd + 0.38f, hw * 2f + 0.14f, 0.16f, 0.88f, 0.92f, 0.90f, 0.86f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
+        // East parapet wall
+        m.addBox(MatId.WALL_BRICK, px + hw - 0.38f, deckY, pz, 0.76f, 1.18f, hd * 2f - 0.8f, 0.74f, 0.38f, 0.28f, 0.5f, CustomWorldMat.SMELTER_BRICK)
+        m.addBox(MatId.STONE_LIGHT, px + hw - 0.38f, deckY + 1.18f, pz, 0.88f, 0.16f, hd * 2f - 0.6f, 0.92f, 0.90f, 0.86f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
+        // South Front Gun-Embrasure Merlons (4 thick merlons framing 3 wide cannon embrasure openings!)
+        val merlonX = floatArrayOf(px - 6.05f, px - 2.05f, px + 2.05f, px + 6.05f)
+        for (mx in merlonX) {
+            m.addBox(MatId.WALL_BRICK, mx, deckY, pz + hd - 0.42f, 1.55f, 1.22f, 0.84f, 0.74f, 0.38f, 0.28f, 0.5f, CustomWorldMat.SMELTER_BRICK)
+            m.addBox(MatId.STONE_LIGHT, mx, deckY + 1.22f, pz + hd - 0.42f, 1.68f, 0.16f, 0.94f, 0.92f, 0.90f, 0.86f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
+        }
+        // Corner bastion watch-lanterns & heraldic crimson shields along the North parapet
+        for (sx in floatArrayOf(px - 4.1f, px, px + 4.1f)) {
+            m.addHeraldicShield(sx, deckY + 0.62f, pz - hd + 0.82f, 0f, 0.78f, 0.15f, 0.17f)
+        }
+        m.addWroughtIronLantern(px - 6.05f, deckY + 1.42f, pz + hd - 0.42f, scale = 0.82f, warmTint = true)
+        m.addWroughtIronLantern(px + 6.05f, deckY + 1.42f, pz + hd - 0.42f, scale = 0.82f, warmTint = true)
+
+        // Soaring 7.6m Imperial Artillery Flagstaff on the NE corner of the Proving Bastion!
+        val fx = px + hw - 0.75f
+        val fz = pz - hd + 0.75f
+        m.addCylinder(MatId.TIMBER_DARK, fx, deckY + 1.20f, fz, 0.11f, 0.065f, 6.40f, 8, 0.36f, 0.23f, 0.14f)
+        m.addSphere(MatId.CANVAS_COLOR, fx, deckY + 7.66f, fz, 0.18f, 0.18f, 0.18f, 4, 8, 0.95f, 0.79f, 0.28f, CustomWorldMat.PALACE_GOLD)
+        // Imperial Crimson & Gold Swallows-Tail Artillery Pennant
+        m.addBox(MatId.CANVAS_COLOR, fx - 1.35f, deckY + 6.15f, fz, 2.65f, 1.20f, 0.06f, 0.80f, 0.15f, 0.17f, 0.85f, CustomWorldMat.RALLY_VELVET_DAMASK)
+        m.addBox(MatId.CANVAS_COLOR, fx - 1.35f, deckY + 6.66f, fz, 2.65f, 0.22f, 0.08f, 0.95f, 0.79f, 0.30f, 0.85f, CustomWorldMat.PALACE_GOLD)
+
+        // 3 ULTRA-DETAILED FINISHED ANNO 1800 BRONZE CANNONS ON 4-WHEELED SPOKED OAK CARRIAGES aiming through the embrasures!
+        for (cx in floatArrayOf(px - 4.05f, px, px + 4.05f)) {
+            addDetailedBronzeCannonOnCarriage(m, cx, deckY + 0.04f, pz + 1.25f, facingSouth = true)
+        }
+
+        // Stacked Matte-Black Iron Cannonball Pyramids + Banded Gunpowder Kegs & Artillery Rammer Racks on the Gun Deck!
+        addCannonballPyramid(m, px - 2.05f, deckY + 0.04f, pz + 2.35f, ballR = 0.155f)
+        addCannonballPyramid(m, px + 2.05f, deckY + 0.04f, pz + 2.35f, ballR = 0.155f)
+        for (kx in floatArrayOf(px - 5.45f, px + 5.45f)) {
+            m.addCylinder(MatId.TIMBER_DARK, kx, deckY + 0.04f, pz - 2.35f, 0.32f, 0.32f, 0.86f, 10, 0.38f, 0.25f, 0.15f)
+            m.addCylinder(MatId.CANVAS_COLOR, kx, deckY + 0.20f, pz - 2.35f, 0.335f, 0.335f, 0.06f, 10, 0.76f, 0.16f, 0.16f, CustomWorldMat.RALLY_VELVET_DAMASK, capTop = false)
+            m.addCylinder(MatId.CANVAS_COLOR, kx, deckY + 0.70f, pz - 2.35f, 0.335f, 0.335f, 0.06f, 10, 0.24f, 0.26f, 0.30f, CustomWorldMat.SMELTER_IRON, capTop = false)
+            m.addBeam(MatId.TIMBER_BARN, kx, deckY + 0.04f, pz - 3.35f, kx, deckY + 2.35f, pz - 3.55f, 0.030f, 0.028f, 5, 0.78f, 0.60f, 0.36f)
+            m.addCylinder(MatId.CANVAS_COLOR, kx, deckY + 2.18f, pz - 3.54f, 0.11f, 0.11f, 0.28f, 8, 0.90f, 0.86f, 0.76f)
+        }
+        m.addShadowQuad(px, pz, hw + 1.4f, hd + 1.4f, 0.48f)
+    }
+
+    private fun buildArtilleryMunitionsYardAndTrees(m: ArsenalMeshBuilder) {
         // Heavy 4-Wheeled Spoked European Artillery Munitions Wagon carrying a strapped spare bronze cannon barrel!
-        val wx = 9.4f; val wz = 8.4f
+        val wx = 10.2f; val wz = 8.4f
         val wy = m.gy(wx, wz)
         val deckY = m.addEuropeanCargoWagonChassis(wx, wz, blanketR = 0.78f, blanketG = 0.16f, blanketB = 0.18f)
         m.addBox(MatId.TIMBER_DARK, wx - 0.65f, deckY + 0.02f, wz, 0.24f, 0.28f, 1.10f, 0.42f, 0.28f, 0.16f, 0.7f)
@@ -467,55 +522,59 @@ object WorldCannonWorkshopBuilder {
         }
 
         // 4 Living Alpha-Cutout Oak Trees (MatId.TREE_LEAVES + CustomWorldMat.NONE — ZERO clay spheres!)
-        m.addLivingOakTree(-17.8f, -13.8f, scale = 0.94f, seed = 6201)
-        m.addLivingOakTree(17.8f, -13.6f, scale = 0.94f, seed = 6202)
+        m.addLivingOakTree(-17.8f, -13.8f, scale = 0.90f, seed = 6201)
+        m.addLivingOakTree(18.0f, -13.8f, scale = 0.92f, seed = 6202)
         m.addLivingOakTree(17.6f, 13.4f, scale = 0.98f, seed = 6203)
         m.addLivingOakTree(-17.8f, 13.8f, scale = 0.90f, seed = 6204)
     }
 
-    /** 60fps Animated Royal Bronze Cannon Founder (11-float WorkerVertBuf carrying bronze rammer/ladle & iron cannonball!). */
+    /** 60fps Animated Royal Bronze Cannon Founder with explicit skeletal bone IDs (0=legs, 1=torso/head, 2/3=arms, 4=rigid carried ladle & cannonball!). */
     fun buildCannonWorkerUnitMesh(): CannonWorkerUnitMesh {
         val body = WorldTextileCommon.WorkerVertBuf()
         val coat = WorldTextileCommon.WorkerVertBuf()
-        val prop = WorldTextileCommon.WorkerVertBuf()
+        val prop = WorldTextileCommon.WorkerVertBuf(defaultBone = 4)
 
-        // Heavy foundry boots, dark trousers, fireproof charcoal leather apron & cap
-        body.addBox(-0.11f, 0.00f, 0.02f, 0.14f, 0.24f, 0.23f, 0.20f, 0.16f, 0.13f)
-        body.addBox(0.11f, 0.00f, 0.02f, 0.14f, 0.24f, 0.23f, 0.20f, 0.16f, 0.13f)
-        body.addBox(-0.11f, 0.24f, 0.0f, 0.15f, 0.54f, 0.17f, 0.26f, 0.24f, 0.24f)
-        body.addBox(0.11f, 0.24f, 0.0f, 0.15f, 0.54f, 0.17f, 0.26f, 0.24f, 0.24f)
-        body.addBox(0.0f, 0.38f, 0.145f, 0.35f, 0.82f, 0.055f, 0.28f, 0.22f, 0.18f)
-        body.addBox(0.0f, 0.74f, 0.0f, 0.44f, 0.09f, 0.30f, 0.22f, 0.16f, 0.12f)
-        body.addBox(-0.24f, 0.88f, 0.14f, 0.10f, 0.10f, 0.26f, 0.90f, 0.72f, 0.58f)
-        body.addBox(0.24f, 0.92f, 0.16f, 0.10f, 0.10f, 0.28f, 0.90f, 0.72f, 0.58f)
-        body.addBox(0.0f, 1.38f, 0.0f, 0.13f, 0.09f, 0.13f, 0.90f, 0.72f, 0.58f)
-        body.addBox(0.0f, 1.46f, 0.0f, 0.22f, 0.23f, 0.22f, 0.92f, 0.74f, 0.60f)
-        body.addBox(0.0f, 1.66f, -0.01f, 0.26f, 0.10f, 0.26f, 0.24f, 0.20f, 0.20f)
+        // Bone 0: Heavy foundry boots & dark trousers (strictly left/right separated around x = 0)
+        body.addBox(-0.11f, 0.00f, 0.02f, 0.14f, 0.24f, 0.23f, 0.20f, 0.16f, 0.13f, bone = 0)
+        body.addBox(0.11f, 0.00f, 0.02f, 0.14f, 0.24f, 0.23f, 0.20f, 0.16f, 0.13f, bone = 0)
+        body.addBox(-0.11f, 0.24f, 0.0f, 0.15f, 0.54f, 0.17f, 0.26f, 0.24f, 0.24f, bone = 0)
+        body.addBox(0.11f, 0.24f, 0.0f, 0.15f, 0.54f, 0.17f, 0.26f, 0.24f, 0.24f, bone = 0)
 
-        // Dynamically tinted imperial artillery founder tunic & sleeves
-        coat.addBox(0.0f, 0.80f, 0.0f, 0.42f, 0.58f, 0.28f, 1.0f, 1.0f, 1.0f)
-        coat.addBox(-0.26f, 0.96f, 0.02f, 0.13f, 0.36f, 0.15f, 0.94f, 0.94f, 0.94f)
-        coat.addBox(0.26f, 0.96f, 0.02f, 0.13f, 0.36f, 0.15f, 0.94f, 0.94f, 0.94f)
+        // Bone 1: Fireproof charcoal leather apron, belt, neck, head & founder cap
+        body.addBox(0.0f, 0.38f, 0.145f, 0.35f, 0.82f, 0.055f, 0.28f, 0.22f, 0.18f, bone = 1)
+        body.addBox(0.0f, 0.74f, 0.0f, 0.44f, 0.09f, 0.30f, 0.22f, 0.16f, 0.12f, bone = 1)
+        body.addBox(0.0f, 1.38f, 0.0f, 0.13f, 0.09f, 0.13f, 0.90f, 0.72f, 0.58f, bone = 1)
+        body.addBox(0.0f, 1.46f, 0.0f, 0.22f, 0.23f, 0.22f, 0.92f, 0.74f, 0.60f, bone = 1)
+        body.addBox(0.0f, 1.66f, -0.01f, 0.26f, 0.10f, 0.26f, 0.24f, 0.20f, 0.20f, bone = 1)
 
-        // Right hand long bronze casting ladle/rammer + left hand heavy matte-black iron cannonball!
-        prop.addBox(0.28f, 0.20f, 0.20f, 0.055f, 1.72f, 0.055f, 0.66f, 0.48f, 0.28f)
-        prop.addBox(0.28f, 1.88f, 0.20f, 0.16f, 0.16f, 0.16f, 0.88f, 0.70f, 0.28f)
-        prop.addBox(-0.24f, 0.80f, 0.30f, 0.22f, 0.22f, 0.22f, 0.20f, 0.22f, 0.26f)
+        // Bone 2 (Left forearm/hand) & Bone 3 (Right forearm/hand)
+        body.addBox(0.24f, 0.92f, 0.16f, 0.10f, 0.10f, 0.28f, 0.90f, 0.72f, 0.58f, bone = 2)
+        body.addBox(-0.24f, 0.88f, 0.14f, 0.10f, 0.10f, 0.26f, 0.90f, 0.72f, 0.58f, bone = 3)
+
+        // Dynamically tinted imperial artillery founder tunic (bone 1) & sleeves (bone 2/3)
+        coat.addBox(0.0f, 0.80f, 0.0f, 0.42f, 0.58f, 0.28f, 1.0f, 1.0f, 1.0f, bone = 1)
+        coat.addBox(0.26f, 0.96f, 0.02f, 0.13f, 0.36f, 0.15f, 0.94f, 0.94f, 0.94f, bone = 2)
+        coat.addBox(-0.26f, 0.96f, 0.02f, 0.13f, 0.36f, 0.15f, 0.94f, 0.94f, 0.94f, bone = 3)
+
+        // Bone 4 (Rigid Carried Prop): Long bronze casting ladle/rammer + matte-black iron cannonball (never bends or stretches!)
+        prop.addBox(0.28f, 0.20f, 0.20f, 0.055f, 1.72f, 0.055f, 0.66f, 0.48f, 0.28f, bone = 4)
+        prop.addBox(0.28f, 1.88f, 0.20f, 0.16f, 0.16f, 0.16f, 0.88f, 0.70f, 0.28f, bone = 4)
+        prop.addBox(-0.24f, 0.80f, 0.30f, 0.22f, 0.22f, 0.22f, 0.20f, 0.22f, 0.26f, bone = 4)
 
         return CannonWorkerUnitMesh(body.toArray(), coat.toArray(), prop.toArray())
     }
 
     fun buildCannonWorkerActors(): List<CannonWorkerActor> = listOf(
-        // 2 Bronze Founders tending the SW Reverberatory Furnace & Vertical Casting Mold Pit
-        CannonWorkerActor(CannonWorkerRole.BRONZE_FOUNDER, -12.6f, 9.2f, 1.55f, 0.78f, 0.22f, 0.20f, 0.3f, 0),
-        CannonWorkerActor(CannonWorkerRole.BRONZE_FOUNDER, -10.8f, 10.6f, 3.10f, 0.84f, 0.78f, 0.66f, 1.9f, 0),
-        // 2 Barrel Borers operating the Horizontal Oak Boring Lathe & Cooling Water Trough
-        CannonWorkerActor(CannonWorkerRole.BARREL_BORER, -7.6f, 6.2f, 0.05f, 0.72f, 0.24f, 0.24f, 0.9f, 0),
-        CannonWorkerActor(CannonWorkerRole.BARREL_BORER, -7.2f, 10.2f, 1.50f, 0.44f, 0.38f, 0.34f, 3.1f, 0),
-        // 2 Master Artillerymen inspecting the 3 Bronze Cannons on the NE Proving Battery & SE Wagon
-        CannonWorkerActor(CannonWorkerRole.BARREL_BORER, 9.2f, -4.6f, 3.14f, 0.78f, 0.18f, 0.20f, 4.2f, 0),
-        CannonWorkerActor(CannonWorkerRole.BARREL_BORER, 12.2f, 6.2f, 1.60f, 0.26f, 0.38f, 0.56f, 5.0f, 0),
-        // 2 Ordnance Porters patrolling between Foundry Gantry, Casting Shed, Proving Battery & Wagon
+        // 2 Bronze Founders tending the SW Reverberatory Furnace & Vertical Casting Pit
+        CannonWorkerActor(CannonWorkerRole.BRONZE_FOUNDER, -13.2f, 11.4f, 4.70f, 0.78f, 0.22f, 0.20f, 0.3f, 0),
+        CannonWorkerActor(CannonWorkerRole.BRONZE_FOUNDER, -11.4f, 11.6f, 3.14f, 0.84f, 0.78f, 0.66f, 1.9f, 0),
+        // 2 Barrel Borers operating the Vertical Boring Derrick & Cooling Water Trough
+        CannonWorkerActor(CannonWorkerRole.BARREL_BORER, -8.2f, 5.2f, 2.35f, 0.72f, 0.24f, 0.24f, 0.9f, 0),
+        CannonWorkerActor(CannonWorkerRole.BARREL_BORER, -7.8f, 9.6f, 1.55f, 0.44f, 0.38f, 0.34f, 3.1f, 0),
+        // 2 Master Artillerymen inspecting the Rotunda Portal & SE Artillery Munitions Wagon
+        CannonWorkerActor(CannonWorkerRole.BARREL_BORER, -3.4f, -8.2f, 4.71f, 0.78f, 0.18f, 0.20f, 4.2f, 0),
+        CannonWorkerActor(CannonWorkerRole.BARREL_BORER, 12.6f, 6.2f, 1.60f, 0.26f, 0.38f, 0.56f, 5.0f, 0),
+        // 2 Ordnance Porters patrolling cleanly around the Central Turntable Plaza
         CannonWorkerActor(CannonWorkerRole.ORDNANCE_PORTER, 0f, 0f, 0f, 0.76f, 0.20f, 0.20f, 0.0f, 0),
         CannonWorkerActor(CannonWorkerRole.ORDNANCE_PORTER, 0f, 0f, 0f, 0.48f, 0.32f, 0.24f, 2.5f, 1)
     )

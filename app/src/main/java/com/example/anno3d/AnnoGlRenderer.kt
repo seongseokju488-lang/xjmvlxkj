@@ -77,22 +77,26 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private var expansionShadersReady = false
 
     // Anno 1800 elevated 3/4 isometric camera matching original diorama framing
-    @Volatile var desiredTargetX = 2.5f
-    @Volatile var desiredTargetZ = 8.5f
-    @Volatile var desiredDistance = 102f
+    private val initialTargetX = if (WorldGeography.isCentralSeaMode) CentralSeaSpec.SPAWN_X else 2.5f
+    private val initialTargetZ = if (WorldGeography.isCentralSeaMode) CentralSeaSpec.SPAWN_Z else 8.5f
+    private val initialDistance = if (WorldGeography.isCentralSeaMode) CentralSeaSpec.SPAWN_DISTANCE else 102f
+
+    @Volatile var desiredTargetX = initialTargetX
+    @Volatile var desiredTargetZ = initialTargetZ
+    @Volatile var desiredDistance = initialDistance
     @Volatile var desiredYaw = 0f
 
-    @Volatile var currentTargetX = 2.5f
+    @Volatile var currentTargetX = initialTargetX
         private set
-    @Volatile var currentTargetZ = 8.5f
+    @Volatile var currentTargetZ = initialTargetZ
         private set
-    @Volatile var currentDistance = 102f
+    @Volatile var currentDistance = initialDistance
         private set
 
-    private var targetX = 2.5f
+    private var targetX = initialTargetX
     private var targetY = 0f
-    private var targetZ = 8.5f
-    private var distance = 102f
+    private var targetZ = initialTargetZ
+    private var distance = initialDistance
     private var yaw = 0f
     private val pitch = 0.84f
     private val cosPitch = cos(pitch)
@@ -264,6 +268,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     // Live swinging dark-brown double citadel gate doors, external spear guards & gate-passing traffic
     private val citadelGateSystem = CitadelGateSystem()
     private var citadelGateMapMode: WorldMapMode? = null
+    private var citadelGateHeightsSynced = false
     private var gateDoorWoodVbo = 0; private var gateDoorWoodCount = 0
     private var gateDoorMetalVbo = 0; private var gateDoorMetalCount = 0
     private val gateRotScratch = FloatArray(2)
@@ -345,6 +350,15 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private var cannonWorkBodyVbo = 0; private var cannonWorkBodyCount = 0
     private var cannonWorkCoatVbo = 0; private var cannonWorkCoatCount = 0
     private var cannonWorkPropVbo = 0; private var cannonWorkPropCount = 0
+    private var universityWorkBodyVbo = 0; private var universityWorkBodyCount = 0
+    private var universityWorkCoatVbo = 0; private var universityWorkCoatCount = 0
+    private var universityWorkPropVbo = 0; private var universityWorkPropCount = 0
+    private var researchWorkBodyVbo = 0; private var researchWorkBodyCount = 0
+    private var researchWorkCoatVbo = 0; private var researchWorkCoatCount = 0
+    private var researchWorkPropVbo = 0; private var researchWorkPropCount = 0
+    private var sanctuaryWorkBodyVbo = 0; private var sanctuaryWorkBodyCount = 0
+    private var sanctuaryWorkCoatVbo = 0; private var sanctuaryWorkCoatCount = 0
+    private var sanctuaryWorkPropVbo = 0; private var sanctuaryWorkPropCount = 0
     private var tradingPostWorkBodyVbo = 0; private var tradingPostWorkBodyCount = 0
     private var tradingPostWorkCoatVbo = 0; private var tradingPostWorkCoatCount = 0
     private var tradingPostWorkMetalVbo = 0; private var tradingPostWorkMetalCount = 0
@@ -363,6 +377,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private var trebuchetActors: List<TrebuchetActor> = emptyList()
     private var siegeEngineerActors: List<SiegeEngineerActor> = emptyList()
     private var marketCitizenActors: List<MarketCitizenActor> = emptyList()
+    private val marketCitizenSim = MarketplaceCitizenSim()
     private var smelterWorkerActors: List<SmelterWorkerActor> = emptyList()
     private var orchardPickerActors: List<OrchardPickerActor> = emptyList()
     private var sawmillWorkerActors: List<SawmillWorkerActor> = emptyList()
@@ -383,6 +398,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private var arrowWorkerActors: List<ArrowWorkerActor> = emptyList()
     private var pikeWorkerActors: List<PikeWorkerActor> = emptyList()
     private var cannonWorkerActors: List<CannonWorkerActor> = emptyList()
+    private var universityScholarActors: List<UniversityScholarActor> = emptyList()
+    private var researchScientistActors: List<ResearchScientistActor> = emptyList()
+    private var sanctuaryClergyActors: List<SanctuaryClergyActor> = emptyList()
     private var tradingPostWorkerActors: List<TradingPostWorkerActor> = emptyList()
     private var pollinatorSwarms: List<PollinatorSwarm> = emptyList()
     private var fishSchools: List<FishSchool> = emptyList()
@@ -557,14 +575,20 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private val vineyardLoop1 = arrayOf(floatArrayOf(2.2f, -11.8f), floatArrayOf(2.2f, 12.6f), floatArrayOf(-3.4f, 12.6f), floatArrayOf(-3.4f, -11.8f))
     private val wineryLoop0 = arrayOf(floatArrayOf(-5.0f, -2.5f), floatArrayOf(5.0f, -2.5f), floatArrayOf(5.0f, 6.2f), floatArrayOf(-5.0f, 6.2f))
     private val wineryLoop1 = arrayOf(floatArrayOf(-8.2f, 0.2f), floatArrayOf(7.2f, 0.2f), floatArrayOf(7.2f, 5.2f), floatArrayOf(-8.2f, 5.2f))
-    private val armorLoop0 = arrayOf(floatArrayOf(-3.2f, 3.2f), floatArrayOf(5.2f, 3.2f), floatArrayOf(5.2f, -1.8f), floatArrayOf(-3.2f, -1.8f))
-    private val armorLoop1 = arrayOf(floatArrayOf(-2.4f, 6.8f), floatArrayOf(6.2f, 6.8f), floatArrayOf(6.2f, -1.2f), floatArrayOf(-2.4f, -1.2f))
+    private val armorLoop0 = arrayOf(floatArrayOf(-3.2f, 3.0f), floatArrayOf(3.8f, 3.0f), floatArrayOf(3.8f, -1.6f), floatArrayOf(-3.2f, -1.6f))
+    private val armorLoop1 = arrayOf(floatArrayOf(-2.4f, 6.0f), floatArrayOf(4.6f, 6.0f), floatArrayOf(4.6f, -0.6f), floatArrayOf(-2.4f, -0.6f))
     private val arrowLoop0 = arrayOf(floatArrayOf(-3.2f, 3.2f), floatArrayOf(4.2f, 3.2f), floatArrayOf(4.2f, -2.0f), floatArrayOf(-3.2f, -2.0f))
     private val arrowLoop1 = arrayOf(floatArrayOf(-2.2f, 6.2f), floatArrayOf(5.4f, 6.2f), floatArrayOf(5.4f, -2.2f), floatArrayOf(-2.2f, -2.2f))
-    private val pikeLoop0 = arrayOf(floatArrayOf(-3.2f, 3.2f), floatArrayOf(5.0f, 3.2f), floatArrayOf(5.0f, -1.8f), floatArrayOf(-3.2f, -1.8f))
-    private val pikeLoop1 = arrayOf(floatArrayOf(-2.2f, 6.4f), floatArrayOf(6.0f, 6.4f), floatArrayOf(6.0f, -1.6f), floatArrayOf(-2.2f, -1.6f))
-    private val cannonLoop0 = arrayOf(floatArrayOf(-3.2f, 3.4f), floatArrayOf(5.2f, 3.4f), floatArrayOf(5.2f, -1.8f), floatArrayOf(-3.2f, -1.8f))
-    private val cannonLoop1 = arrayOf(floatArrayOf(-2.4f, 6.6f), floatArrayOf(6.0f, 6.6f), floatArrayOf(6.0f, -1.6f), floatArrayOf(-2.4f, -1.6f))
+    private val pikeLoop0 = arrayOf(floatArrayOf(-9.5f, 1.8f), floatArrayOf(9.5f, 1.8f), floatArrayOf(9.5f, -3.0f), floatArrayOf(-9.5f, -3.0f))
+    private val pikeLoop1 = arrayOf(floatArrayOf(-3.2f, 5.2f), floatArrayOf(4.4f, 5.2f), floatArrayOf(4.4f, -2.2f), floatArrayOf(-3.2f, -2.2f))
+    private val cannonLoop0 = arrayOf(floatArrayOf(-3.4f, 2.8f), floatArrayOf(3.6f, 2.8f), floatArrayOf(3.6f, -1.8f), floatArrayOf(-3.4f, -1.8f))
+    private val cannonLoop1 = arrayOf(floatArrayOf(-2.6f, 5.8f), floatArrayOf(4.8f, 5.8f), floatArrayOf(4.8f, -1.2f), floatArrayOf(-2.6f, -1.2f))
+    private val universityLoop0 = arrayOf(floatArrayOf(-8.2f, 8.8f), floatArrayOf(8.2f, 8.8f), floatArrayOf(8.2f, -4.0f), floatArrayOf(-8.2f, -4.0f))
+    private val universityLoop1 = arrayOf(floatArrayOf(-10.2f, 9.4f), floatArrayOf(9.8f, 9.4f), floatArrayOf(9.8f, 6.8f), floatArrayOf(-10.2f, 6.8f))
+    private val researchLoop0 = arrayOf(floatArrayOf(-6.8f, 8.4f), floatArrayOf(6.8f, 8.4f), floatArrayOf(6.8f, 4.8f), floatArrayOf(-6.8f, 4.8f))
+    private val researchLoop1 = arrayOf(floatArrayOf(-16.5f, 8.8f), floatArrayOf(5.8f, 8.8f), floatArrayOf(5.8f, 6.2f), floatArrayOf(-16.5f, 6.2f))
+    private val sanctuaryLoop0 = arrayOf(floatArrayOf(-6.4f, 10.6f), floatArrayOf(6.4f, 10.6f), floatArrayOf(6.4f, 5.2f), floatArrayOf(-6.4f, 5.2f))
+    private val sanctuaryLoop1 = arrayOf(floatArrayOf(-12.2f, 8.8f), floatArrayOf(12.2f, 8.8f), floatArrayOf(12.2f, 6.8f), floatArrayOf(-12.2f, 6.8f))
 
     // Reused callback for worldExpansion.drawSettlements (eliminates per-frame lambda allocation)
     private val settlementMaterialBinder: (MaterialGl, Float, Float) -> Unit = { mat, windAmt, mode ->
@@ -844,13 +868,14 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private fun currentMaxDistance(): Float = when (WorldGeography.currentMapMode) {
         WorldMapMode.REAL_EARTH -> EARTH_MAX_DISTANCE
         WorldMapMode.SUPERCONTINENT -> SUPER_MAX_DISTANCE
+        WorldMapMode.CENTRAL_SEA -> CENTRAL_SEA_MAX_DISTANCE
         WorldMapMode.NINE_CONTINENTS -> MAX_DISTANCE
     }
 
     private fun terrainSurfaceY(x: Float, z: Float): Float {
         if (!x.isFinite() || !z.isFinite()) return 0f
-        // Preserve the locked flat central village plateau at y = 0
-        if (abs(x) <= 72f && abs(z) <= 62f) return 0f
+        // Preserve the locked flat central village plateau at y = 0 (not present in Central Sea mode where (0,0) is open sea)
+        if (!WorldGeography.isCentralSeaMode && abs(x) <= 72f && abs(z) <= 62f) return 0f
         val rawMeshY = WorldGeography.renderedTerrainY(x, z)
         val meshY = if (rawMeshY.isFinite()) rawMeshY else 0f
         if (expansionUploaded) {
@@ -861,7 +886,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         return max(0f, max(meshY, exactY))
     }
 
-    private fun nearClipForDistance(d: Float): Float = max(1.0f, d * 0.025f)
+    private fun nearClipForDistance(d: Float): Float = computeNearClip(d)
 
     /**
      * Returns > 0f if the camera eye, its near-clip plane corners, or the immediate
@@ -891,7 +916,8 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         // Lowest Y of the near-clip frustum plane relative to camY
         val nearBottomY = camY - nearClip * (sinPitch + cosPitch * TAN_HALF_FOV)
 
-        val inFlatVillage = abs(tx) <= 72f && abs(tz) <= 62f && abs(camX) <= 72f && abs(camZ) <= 62f
+        val inFlatVillage = !WorldGeography.isCentralSeaMode &&
+            abs(tx) <= 72f && abs(tz) <= 62f && abs(camX) <= 72f && abs(camZ) <= 62f
         val clearance = if (inFlatVillage) 3.5f else max(8.5f, nearClip * 0.75f + 6.0f)
 
         // Horizontal camera right & forward unit vectors
@@ -1008,9 +1034,15 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     }
 
     fun resetView() {
-        desiredTargetX = 2.5f
-        desiredTargetZ = 8.5f
-        desiredDistance = 102f
+        if (WorldGeography.isCentralSeaMode) {
+            desiredTargetX = CentralSeaSpec.SPAWN_X
+            desiredTargetZ = CentralSeaSpec.SPAWN_Z
+            desiredDistance = CentralSeaSpec.SPAWN_DISTANCE
+        } else {
+            desiredTargetX = 2.5f
+            desiredTargetZ = 8.5f
+            desiredDistance = 102f
+        }
         desiredYaw = 0f
     }
 
@@ -1112,6 +1144,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         gateDoorWoodVbo = 0; gateDoorWoodCount = 0
         gateDoorMetalVbo = 0; gateDoorMetalCount = 0
         citadelGateMapMode = null
+        citadelGateHeightsSynced = false
         cavHorseVbo = 0; cavHorseCount = 0
         cavDetailVbo = 0; cavDetailCount = 0
         cavCoatVbo = 0; cavCoatCount = 0
@@ -1565,9 +1598,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         currentTargetZ = targetZ
         currentDistance = distance
 
-        // Altitude-adaptive perspective clip planes ensure razor-sharp depth from village street level to 10,000x orbit
-        val nearClip = nearClipForDistance(distance)
-        val farClip = max(7200f, distance * 4.0f + 14000f)
+        // Altitude-adaptive perspective clip planes ensure razor-sharp depth from village street level to planetary orbit
+        val nearClip = computeNearClip(distance)
+        val farClip = computeFarClip(distance)
         val aspect = viewWidth.toFloat() / max(1, viewHeight).toFloat()
         Matrix.perspectiveM(projMat, 0, FOV_DEG, aspect, nearClip, farClip)
 
@@ -1816,8 +1849,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         val stage2Ready = worldStageUploaded >= 3 || (worldStageFailMask and (1 shl 2)) != 0
         val worldInitialReady = expansionUploaded && stage1Ready && stage2Ready
         val syncSceneReady = villageReady && (worldInitialReady || worldFatalFail)
-        val nearVillage = syncSceneReady && distance < 460f && abs(targetX) < 520f && abs(targetZ) < 520f
-        val nearAurelia = syncSceneReady && abs(targetX) < 1050f && abs(targetZ) < 1050f
+        val hasLockedCentralVillage = !WorldGeography.isCentralSeaMode
+        val nearVillage = hasLockedCentralVillage && syncSceneReady && distance < 460f && abs(targetX) < 520f && abs(targetZ) < 520f
+        val nearAurelia = hasLockedCentralVillage && syncSceneReady && abs(targetX) < 1050f && abs(targetZ) < 1050f
 
         // Release startup direct ByteBuffer once initial village + unit VBO uploads complete
         if (uploadScratch != null && villageUploaded && worldStageUploaded >= 1 && !worldExpansion.isUploading) {
@@ -1871,8 +1905,8 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
 
             enableMainAttribs()
 
-            // Skip all 25 central village batches instantly when camera is exploring other continents!
-            if (worldExpansion.isSphereVisible(0f, 4f, 4f, 98f)) {
+            // Skip all 25 central village batches instantly when exploring other continents or in Central Sea mode (where (0,0) is open ocean)!
+            if (hasLockedCentralVillage && worldExpansion.isSphereVisible(0f, 4f, 4f, 98f)) {
                 var stateMode = 0 // 0=opaque, 1=road/junction blend, 2=feathered ground blend
                 for (i in staticBatches.indices) {
                     val batch = staticBatches[i]
@@ -1976,7 +2010,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             // 2d. Real-time 60fps Archers (with flying arrows), Spearmen, Galloping Cavalry, Swinging Citadel Gates, Fish & Ocean Whales/Sharks!
             if (expansionUploaded && militaryUnitsUploaded) {
                 setWindStrength(0f)
-                renderSpecializedMilitaryUnits(elapsed, nearAurelia)
+                renderSpecializedMilitaryUnits(dt, elapsed, nearAurelia)
                 if (nearAurelia) {
                     renderCitadelGatesAndGuards(dt, elapsed)
                 }
@@ -2788,6 +2822,21 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         if (cannonMesh.coatVerts.isNotEmpty()) { cannonWorkCoatVbo = uploadFloatBuffer(cannonMesh.coatVerts); cannonWorkCoatCount = cannonMesh.coatVerts.size / 11 }
         if (cannonMesh.propVerts.isNotEmpty()) { cannonWorkPropVbo = uploadFloatBuffer(cannonMesh.propVerts); cannonWorkPropCount = cannonMesh.propVerts.size / 11 }
 
+        val universityMesh = WorldUniversityBuilder.buildUniversityScholarUnitMesh()
+        if (universityMesh.bodyVerts.isNotEmpty()) { universityWorkBodyVbo = uploadFloatBuffer(universityMesh.bodyVerts); universityWorkBodyCount = universityMesh.bodyVerts.size / 11 }
+        if (universityMesh.coatVerts.isNotEmpty()) { universityWorkCoatVbo = uploadFloatBuffer(universityMesh.coatVerts); universityWorkCoatCount = universityMesh.coatVerts.size / 11 }
+        if (universityMesh.propVerts.isNotEmpty()) { universityWorkPropVbo = uploadFloatBuffer(universityMesh.propVerts); universityWorkPropCount = universityMesh.propVerts.size / 11 }
+
+        val researchMesh = WorldResearchInstituteBuilder.buildResearchScientistUnitMesh()
+        if (researchMesh.bodyVerts.isNotEmpty()) { researchWorkBodyVbo = uploadFloatBuffer(researchMesh.bodyVerts); researchWorkBodyCount = researchMesh.bodyVerts.size / 11 }
+        if (researchMesh.coatVerts.isNotEmpty()) { researchWorkCoatVbo = uploadFloatBuffer(researchMesh.coatVerts); researchWorkCoatCount = researchMesh.coatVerts.size / 11 }
+        if (researchMesh.propVerts.isNotEmpty()) { researchWorkPropVbo = uploadFloatBuffer(researchMesh.propVerts); researchWorkPropCount = researchMesh.propVerts.size / 11 }
+
+        val sanctuaryMesh = WorldSanctuaryBuilder.buildSanctuaryClergyUnitMesh()
+        if (sanctuaryMesh.bodyVerts.isNotEmpty()) { sanctuaryWorkBodyVbo = uploadFloatBuffer(sanctuaryMesh.bodyVerts); sanctuaryWorkBodyCount = sanctuaryMesh.bodyVerts.size / 11 }
+        if (sanctuaryMesh.coatVerts.isNotEmpty()) { sanctuaryWorkCoatVbo = uploadFloatBuffer(sanctuaryMesh.coatVerts); sanctuaryWorkCoatCount = sanctuaryMesh.coatVerts.size / 11 }
+        if (sanctuaryMesh.propVerts.isNotEmpty()) { sanctuaryWorkPropVbo = uploadFloatBuffer(sanctuaryMesh.propVerts); sanctuaryWorkPropCount = sanctuaryMesh.propVerts.size / 11 }
+
         val tradingPostMesh = WorldTradingPostBuilder.buildTradingPostWorkerUnitMesh()
         if (tradingPostMesh.bodyVerts.isNotEmpty()) { tradingPostWorkBodyVbo = uploadFloatBuffer(tradingPostMesh.bodyVerts); tradingPostWorkBodyCount = tradingPostMesh.bodyVerts.size / 11 }
         if (tradingPostMesh.coatVerts.isNotEmpty()) { tradingPostWorkCoatVbo = uploadFloatBuffer(tradingPostMesh.coatVerts); tradingPostWorkCoatCount = tradingPostMesh.coatVerts.size / 11 }
@@ -2812,6 +2861,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         trebuchetActors = WorldMilitaryUnitsBuilder.buildTrebuchetActors()
         siegeEngineerActors = WorldMilitaryUnitsBuilder.buildSiegeEngineerActors()
         marketCitizenActors = WorldMarketplaceBuilder.buildMarketCitizenActors()
+        marketCitizenSim.init(marketCitizenActors)
         smelterWorkerActors = WorldSmelterBuilder.buildSmelterWorkerActors()
         orchardPickerActors = WorldOrchardBuilder.buildOrchardPickerActors()
         sawmillWorkerActors = WorldSawmillBuilder.buildSawmillWorkerActors()
@@ -2832,6 +2882,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         arrowWorkerActors = WorldArrowWorkshopBuilder.buildArrowWorkerActors()
         pikeWorkerActors = WorldPikeWorkshopBuilder.buildPikeWorkerActors()
         cannonWorkerActors = WorldCannonWorkshopBuilder.buildCannonWorkerActors()
+        universityScholarActors = WorldUniversityBuilder.buildUniversityScholarActors()
+        researchScientistActors = WorldResearchInstituteBuilder.buildResearchScientistActors()
+        sanctuaryClergyActors = WorldSanctuaryBuilder.buildSanctuaryClergyActors()
         tradingPostWorkerActors = WorldTradingPostBuilder.buildTradingPostWorkerActors()
         pollinatorSwarms = WorldFlowerMeadowsBuilder.buildPollinatorSwarms()
         fishSchools = WorldAquaticLifeBuilder.buildFishSchools()
@@ -2852,7 +2905,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         militaryUnitsUploaded = true
     }
 
-    private fun renderSpecializedMilitaryUnits(elapsed: Float, nearAurelia: Boolean) {
+    private fun renderSpecializedMilitaryUnits(dt: Float, elapsed: Float, nearAurelia: Boolean) {
         if (distance > 740f) return
         val canvasMat = materials[MatId.CANVAS_COLOR] ?: return
         if (distance <= 580f) {
@@ -2862,7 +2915,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 renderCavalryBarracksUnits(elapsed, canvasMat)
                 renderHorseStableHorses(elapsed, canvasMat)
                 renderSiegeWorkshopUnits(elapsed, canvasMat)
-                renderMarketplaceCrowd(elapsed, canvasMat)
+                renderMarketplaceCrowd(dt, canvasMat)
                 renderSmelterFoundryCrew(elapsed, canvasMat)
                 renderOrchardPickers(elapsed, canvasMat)
                 renderSawmillCrewAndWheel(elapsed, canvasMat)
@@ -2895,13 +2948,15 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
      *  - Pass D: Walking travelers passing through the gates on foot, triggering smooth door open/close motion
      */
     private fun renderCitadelGatesAndGuards(dt: Float, elapsed: Float) {
-        if (citadelGateMapMode != WorldGeography.currentMapMode || citadelGateSystem.gates.isEmpty()) {
+        if (citadelGateMapMode != WorldGeography.currentMapMode || !citadelGateHeightsSynced || citadelGateSystem.gates.isEmpty()) {
             citadelGateSystem.init()
             citadelGateMapMode = WorldGeography.currentMapMode
+            citadelGateHeightsSynced = true
         }
         citadelGateSystem.step(dt, carriageSim, creatureSim)
         val gates = citadelGateSystem.gates
-        if (gates.isEmpty()) return
+        val wallArchers = citadelGateSystem.wallArchers
+        if (gates.isEmpty() && wallArchers.isEmpty()) return
 
         val canvasMat = materials[MatId.CANVAS_COLOR] ?: return
         val timberDark = materials[MatId.TIMBER_DARK] ?: canvasMat
@@ -3311,6 +3366,136 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                             GLES20.glUniform4f(uActorLook, sin(tr.breathPhase), sin(tr.breathPhase * 0.5f) * 0.14f, 0f, 0f)
                             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, marketCitMetalCount)
                         }
+                    }
+                }
+            }
+
+            // Pass E: Royal Citadel Wall Rampart Archers stationed at uniform intervals atop the battlements
+            if (wallArchers.isNotEmpty() && archerBodyVbo != 0 && archerBodyCount > 0) {
+                val nArch = wallArchers.size
+                ensureActorScratch(nArch)
+                val visArr = actB0
+                val drawArr = actF0
+                val pitchArr = actF1
+                val breathArr = actF2
+                val lookYawArr = actF3
+                val cosArr = actF4
+                val sinArr = actF5
+
+                val wallArcherScale = 1.18f
+                val cycleLen = 11.5f
+                var visCount = 0
+                for (i in 0 until nArch) {
+                    val a = wallArchers[i]
+                    val vis = worldExpansion.isSphereVisible(a.x, a.y + 1.15f, a.z, 2.8f)
+                    visArr[i] = vis
+                    if (!vis) continue
+                    visCount++
+
+                    cosArr[i] = cos(a.yaw) * wallArcherScale
+                    sinArr[i] = sin(a.yaw) * wallArcherScale
+                    val breath = sin(elapsed * 2.0f + a.phase * 1.45f)
+                    breathArr[i] = breath
+                    val baseScan = sin(elapsed * 0.52f + a.phase * 1.65f) * 0.38f
+
+                    // Alert sentry watch with staggered, unhurried horizon bow-sighting checks
+                    val u = (((elapsed + a.phase * 2.1f) % cycleLen) + cycleLen) % cycleLen / cycleLen
+                    when {
+                        u < 0.72f -> {
+                            drawArr[i] = 0.05f
+                            pitchArr[i] = 0.22f + breath * 0.024f
+                            lookYawArr[i] = baseScan
+                        }
+                        u < 0.81f -> {
+                            val t = ((u - 0.72f) / 0.09f).coerceIn(0f, 1f)
+                            val k = t * t * (3f - 2f * t)
+                            drawArr[i] = 0.05f + 0.50f * k
+                            pitchArr[i] = 0.22f * (1f - k) - 0.04f * k
+                            lookYawArr[i] = baseScan * (1f - k)
+                        }
+                        u < 0.92f -> {
+                            drawArr[i] = 0.55f
+                            pitchArr[i] = -0.04f + breath * 0.012f
+                            lookYawArr[i] = 0f
+                        }
+                        else -> {
+                            val t = ((u - 0.92f) / 0.08f).coerceIn(0f, 1f)
+                            val k = t * t * (3f - 2f * t)
+                            drawArr[i] = 0.55f * (1f - k) + 0.05f * k
+                            pitchArr[i] = -0.04f * (1f - k) + 0.22f * k
+                            lookYawArr[i] = baseScan * k
+                        }
+                    }
+                }
+
+                if (visCount > 0) {
+                    if (villagerShadowVbo != 0 && distance < 340f) {
+                        GLES20.glEnable(GLES20.GL_BLEND)
+                        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+                        GLES20.glDepthMask(false)
+                        setIsGround(-6f)
+                        GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+                        GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+                        GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+                        bindMainVboPointers(villagerShadowVbo)
+                        for (i in 0 until nArch) {
+                            if (!visArr[i]) continue
+                            val a = wallArchers[i]
+                            GLES20.glUniform3f(uActorPos, a.x + 0.06f, a.y + 0.02f, a.z + 0.05f)
+                            GLES20.glUniform2f(uActorRot, 1.28f * wallArcherScale, 0f)
+                            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
+                        }
+                        GLES20.glDepthMask(true)
+                        GLES20.glDisable(GLES20.GL_BLEND)
+                    }
+
+                    bindMaterial(canvasMat)
+                    setIsGround(0f)
+                    GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+                    bindMainVboPointers(archerBodyVbo)
+                    for (i in 0 until nArch) {
+                        if (!visArr[i]) continue
+                        val a = wallArchers[i]
+                        GLES20.glUniform3f(uActorPos, a.x, a.y, a.z)
+                        GLES20.glUniform2f(uActorRot, cosArr[i], sinArr[i])
+                        GLES20.glUniform4f(uActorAnim, drawArr[i], pitchArr[i], 0f, 21.0f)
+                        GLES20.glUniform4f(uActorLook, breathArr[i], lookYawArr[i], 1.0f, 0f)
+                        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, archerBodyCount)
+                    }
+
+                    if (archerCoatVbo != 0 && archerCoatCount > 0) {
+                        bindMainVboPointers(archerCoatVbo)
+                        for (i in 0 until nArch) {
+                            if (!visArr[i]) continue
+                            val a = wallArchers[i]
+                            when (a.style) {
+                                0 -> GLES20.glUniform3f(uActorTint, 0.14f, 0.42f, 0.25f) // Royal Garrison Emerald Sergeant
+                                1 -> GLES20.glUniform3f(uActorTint, 0.20f, 0.50f, 0.26f) // Sherwood Forest Green
+                                2 -> GLES20.glUniform3f(uActorTint, 0.24f, 0.46f, 0.22f) // Ranger Moss Olive
+                                else -> GLES20.glUniform3f(uActorTint, 0.17f, 0.44f, 0.27f) // Deep Pine Green
+                            }
+                            GLES20.glUniform3f(uActorPos, a.x, a.y, a.z)
+                            GLES20.glUniform2f(uActorRot, cosArr[i], sinArr[i])
+                            GLES20.glUniform4f(uActorAnim, drawArr[i], pitchArr[i], 0f, 21.0f)
+                            GLES20.glUniform4f(uActorLook, breathArr[i], lookYawArr[i], 1.0f, 0f)
+                            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, archerCoatCount)
+                        }
+                    }
+
+                    if (archerMetalVbo != 0 && archerMetalCount > 0) {
+                        setIsGround(-9f)
+                        GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+                        bindMainVboPointers(archerMetalVbo)
+                        for (i in 0 until nArch) {
+                            if (!visArr[i]) continue
+                            val a = wallArchers[i]
+                            GLES20.glUniform3f(uActorPos, a.x, a.y, a.z)
+                            GLES20.glUniform2f(uActorRot, cosArr[i], sinArr[i])
+                            GLES20.glUniform4f(uActorAnim, drawArr[i], pitchArr[i], 0f, 21.0f)
+                            GLES20.glUniform4f(uActorLook, breathArr[i], lookYawArr[i], 1.0f, 0f)
+                            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, archerMetalCount)
+                        }
+                        setIsGround(0f)
                     }
                 }
             }
@@ -4326,89 +4511,32 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         }
     }
 
-    private fun renderMarketplaceCrowd(elapsed: Float, canvasMat: MaterialGl) {
-        val actors = marketCitizenActors
-        if (actors.isEmpty() || marketCitBodyVbo == 0) return
+    private fun renderMarketplaceCrowd(dt: Float, canvasMat: MaterialGl) {
+        if (marketCitizenSim.count == 0 || marketCitBodyVbo == 0) return
         val mx = WorldGeography.MARKETPLACE_X
         val mz = WorldGeography.MARKETPLACE_Z
         val my = WorldMarketplaceBuilder.renderedTerrainY(mx, mz)
-        if (!worldExpansion.isSphereVisible(mx, my + 2.5f, mz, 32f)) return
+        if (!worldExpansion.isSphereVisible(mx, my + 2.5f, mz, 34f)) return
 
-        val outerLoop = marketOuterLoop
-        val innerLoop = marketInnerLoop
-
-        val n = actors.size
-        ensureActorScratch(n)
-        val pxArr = actF0; val pyArr = actF1; val pzArr = actF2
-        val cArr = actF3; val sArr = actF4
-        val phiArr = actF5; val walkArr = actF6; val gestArr = actF7
-        val breathArr = actF8; val yawArr = actF9; val pitchArr = actF10
-
+        // Step exact locked-village-style stateful human AI & distance-integrated bipedal locomotion!
+        marketCitizenSim.step(dt)
+        val n = marketCitizenSim.count
+        val pxArr = marketCitizenSim.visX
+        val pyArr = marketCitizenSim.visY
+        val pzArr = marketCitizenSim.visZ
+        val cArr = marketCitizenSim.visCosY
+        val sArr = marketCitizenSim.visSinY
+        val phiArr = marketCitizenSim.visGait
+        val walkArr = marketCitizenSim.visWalk
+        val gestArr = marketCitizenSim.visGest
+        val breathArr = marketCitizenSim.visBreath
+        val yawArr = marketCitizenSim.visHeadYaw
+        val pitchArr = marketCitizenSim.visHeadPitch
+        val bankArr = marketCitizenSim.visBank
+        val coatR = marketCitizenSim.visCoatR
+        val coatG = marketCitizenSim.visCoatG
+        val coatB = marketCitizenSim.visCoatB
         val ls = WorldGeography.OUTER_LANDMARK_SCALE
-        for (i in 0 until n) {
-            val a = actors[i]
-            val breath = sin(elapsed * 2.0f + a.phaseOffset * 1.7f)
-            breathArr[i] = breath
-            if (a.role == MarketCitizenRole.MERCHANT) {
-                val wx = mx + a.homeLx * ls
-                val wz = mz + a.homeLz * ls
-                pxArr[i] = wx
-                pyArr[i] = WorldMarketplaceBuilder.renderedTerrainY(wx, wz) + 0.065f * ls
-                pzArr[i] = wz
-                val lookSweep = sin(elapsed * 0.72f + a.phaseOffset * 2.1f)
-                val yaw = a.faceYaw + lookSweep * 0.14f
-                cArr[i] = cos(yaw) * ls; sArr[i] = sin(yaw) * ls
-                phiArr[i] = 0f
-                walkArr[i] = 0f
-                // Friendly merchant gesturing periodically to greet shoppers & showcase goods!
-                val waveGate = smoothstepF(0.25f, 0.85f, sin(elapsed * 0.58f + a.phaseOffset * 1.9f))
-                gestArr[i] = waveGate * (0.65f + 0.35f * sin(elapsed * 3.4f + a.phaseOffset))
-                yawArr[i] = lookSweep * 0.34f
-                pitchArr[i] = -0.04f + 0.08f * sin(elapsed * 1.1f + a.phaseOffset)
-            } else {
-                val loop = if (a.loopIndex == 0) outerLoop else innerLoop
-                val segCount = loop.size
-                val segDur = if (a.loopIndex == 0) 6.2f else 6.8f
-                val totalT = ((elapsed * (a.walkSpeed / 1.4f) + a.phaseOffset * segDur * 1.3f) % (segCount * segDur))
-                val segIdx = (totalT / segDur).toInt().coerceIn(0, segCount - 1)
-                val segU = (totalT - segIdx * segDur) / segDur
-                // Walk briskly for 0..0.78 of segment, then pause gently 0.78..1.0 to browse stalls/fountain!
-                val moveU = (segU / 0.78f).coerceIn(0f, 1f)
-                val easedU = moveU * moveU * (3f - 2f * moveU)
-                val p0 = loop[segIdx]
-                val p1 = loop[(segIdx + 1) % segCount]
-                val lx = p0[0] + (p1[0] - p0[0]) * easedU
-                val lz = p0[1] + (p1[1] - p0[1]) * easedU
-                val wx = mx + lx * ls
-                val wz = mz + lz * ls
-                pxArr[i] = wx
-                pyArr[i] = WorldMarketplaceBuilder.renderedTerrainY(wx, wz) + 0.068f * ls
-                pzArr[i] = wz
-                val dx = p1[0] - p0[0]; val dz = p1[1] - p0[1]
-                val moveYaw = kotlin.math.atan2(dx.toDouble(), dz.toDouble()).toFloat()
-                val walking = if (segU < 0.76f) {
-                    smoothstepF(0.0f, 0.08f, segU) * (1f - smoothstepF(0.68f, 0.76f, segU))
-                } else 0f
-                // When paused, turn gently toward the nearest stall or central fountain!
-                val browseYaw = if (a.loopIndex == 0) {
-                    if (abs(lx) > 8.5f) (if (lx < 0f) (-PI * 0.5).toFloat() else (PI * 0.5).toFloat())
-                    else if (lz > 8.5f) 0f else PI.toFloat()
-                } else {
-                    kotlin.math.atan2((0f - lx).toDouble(), (1.2f - lz).toDouble()).toFloat()
-                }
-                var dYaw = browseYaw - moveYaw
-                while (dYaw > PI.toFloat()) dYaw -= (PI * 2.0).toFloat()
-                while (dYaw < -PI.toFloat()) dYaw += (PI * 2.0).toFloat()
-                val pauseBlend = 1f - walking
-                val finalYaw = moveYaw + dYaw * pauseBlend * 0.65f
-                cArr[i] = cos(finalYaw) * ls; sArr[i] = sin(finalYaw) * ls
-                phiArr[i] = elapsed * 5.6f * (a.walkSpeed / 1.4f) + a.phaseOffset * 3.1f
-                walkArr[i] = walking
-                gestArr[i] = pauseBlend * 0.28f * (0.5f + 0.5f * sin(elapsed * 2.1f + a.phaseOffset))
-                yawArr[i] = sin(elapsed * 1.15f + a.phaseOffset * 2.3f) * (0.16f + 0.24f * pauseBlend)
-                pitchArr[i] = 0.06f * pauseBlend * sin(elapsed * 1.4f + a.phaseOffset)
-            }
-        }
 
         // Crisp ground contact shadows beneath every merchant & shopper
         if (villagerShadowVbo != 0 && distance < 260f) {
@@ -4421,7 +4549,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
             bindMainVboPointers(villagerShadowVbo)
             for (i in 0 until n) {
-                GLES20.glUniform3f(uActorPos, pxArr[i] + 0.07f, pyArr[i] + 0.015f, pzArr[i] + 0.05f)
+                GLES20.glUniform3f(uActorPos, pxArr[i] + 0.07f * ls, pyArr[i] + 0.015f * ls, pzArr[i] + 0.05f * ls)
                 GLES20.glUniform2f(uActorRot, 1.24f * ls, 0f)
                 GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
             }
@@ -4429,7 +4557,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             GLES20.glDisable(GLES20.GL_BLEND)
         }
 
-        // 1. Body pass (skin, face, trousers, boots, linen apron & collar)
+        // 1. Body pass (skin, face, articulated legs/boots, linen apron & collar)
         bindMaterial(canvasMat)
         setIsGround(0f)
         GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
@@ -4438,7 +4566,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             GLES20.glUniform3f(uActorPos, pxArr[i], pyArr[i], pzArr[i])
             GLES20.glUniform2f(uActorRot, cArr[i], sArr[i])
             GLES20.glUniform4f(uActorAnim, phiArr[i], walkArr[i], gestArr[i], 26.0f)
-            GLES20.glUniform4f(uActorLook, breathArr[i], yawArr[i], pitchArr[i], 0f)
+            GLES20.glUniform4f(uActorLook, sin(breathArr[i]), yawArr[i], pitchArr[i], bankArr[i])
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, marketCitBodyCount)
         }
 
@@ -4446,17 +4574,16 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         if (marketCitCoatVbo != 0 && marketCitCoatCount > 0) {
             bindMainVboPointers(marketCitCoatVbo)
             for (i in 0 until n) {
-                val a = actors[i]
-                GLES20.glUniform3f(uActorTint, a.coatR, a.coatG, a.coatB)
+                GLES20.glUniform3f(uActorTint, coatR[i], coatG[i], coatB[i])
                 GLES20.glUniform3f(uActorPos, pxArr[i], pyArr[i], pzArr[i])
                 GLES20.glUniform2f(uActorRot, cArr[i], sArr[i])
                 GLES20.glUniform4f(uActorAnim, phiArr[i], walkArr[i], gestArr[i], 26.0f)
-                GLES20.glUniform4f(uActorLook, breathArr[i], yawArr[i], pitchArr[i], 0f)
+                GLES20.glUniform4f(uActorLook, sin(breathArr[i]), yawArr[i], pitchArr[i], bankArr[i])
                 GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, marketCitCoatCount)
             }
         }
 
-        // 3. Glossy eyes & gilded brass belt buckle pass
+        // 3. Glossy eyes & gilded brass belt buckle/buttons pass
         if (marketCitMetalVbo != 0 && marketCitMetalCount > 0) {
             setIsGround(-9f)
             GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
@@ -4465,7 +4592,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 GLES20.glUniform3f(uActorPos, pxArr[i], pyArr[i], pzArr[i])
                 GLES20.glUniform2f(uActorRot, cArr[i], sArr[i])
                 GLES20.glUniform4f(uActorAnim, phiArr[i], walkArr[i], gestArr[i], 26.0f)
-                GLES20.glUniform4f(uActorLook, breathArr[i], yawArr[i], pitchArr[i], 0f)
+                GLES20.glUniform4f(uActorLook, sin(breathArr[i]), yawArr[i], pitchArr[i], bankArr[i])
                 GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, marketCitMetalCount)
             }
         }
@@ -6251,6 +6378,39 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             { it.homeLx }, { it.homeLz }, { it.faceYaw },
             { it.shirtR }, { it.shirtG }, { it.shirtB }, { it.phaseOffset }, { it.loopIndex }
         )
+
+        // 12. Royal Grand University Crew ("아노 대학교" — 8 Professors, Librarians & Strolling Scholars)
+        drawEstateCrewList(
+            elapsed, canvasMat, ls,
+            WorldGeography.UNIVERSITY_X, WorldGeography.UNIVERSITY_Z,
+            universityWorkBodyVbo, universityWorkBodyCount, universityWorkCoatVbo, universityWorkCoatCount, universityWorkPropVbo, universityWorkPropCount,
+            universityScholarActors, universityLoop0, universityLoop1,
+            { it.role == UniversityScholarRole.STUDENT_STROLLER },
+            { it.homeLx }, { it.homeLz }, { it.faceYaw },
+            { it.robeR }, { it.robeG }, { it.robeB }, { it.phaseOffset }, { it.loopIndex }
+        )
+
+        // 13. Imperial Research Institute Crew ("아노 연구소" — 8 Astronomers, Alchemists & Research Scientists)
+        drawEstateCrewList(
+            elapsed, canvasMat, ls,
+            WorldGeography.RESEARCH_INSTITUTE_X, WorldGeography.RESEARCH_INSTITUTE_Z,
+            researchWorkBodyVbo, researchWorkBodyCount, researchWorkCoatVbo, researchWorkCoatCount, researchWorkPropVbo, researchWorkPropCount,
+            researchScientistActors, researchLoop0, researchLoop1,
+            { it.role == ResearchScientistRole.RESEARCH_STROLLER },
+            { it.homeLx }, { it.homeLz }, { it.faceYaw },
+            { it.coatR }, { it.coatG }, { it.coatB }, { it.phaseOffset }, { it.loopIndex }
+        )
+
+        // 14. Grand Imperial Sanctuary Crew ("아노 성소" — 8 High Priests, Acolytes & Strolling Pilgrims)
+        drawEstateCrewList(
+            elapsed, canvasMat, ls,
+            WorldGeography.SANCTUARY_X, WorldGeography.SANCTUARY_Z,
+            sanctuaryWorkBodyVbo, sanctuaryWorkBodyCount, sanctuaryWorkCoatVbo, sanctuaryWorkCoatCount, sanctuaryWorkPropVbo, sanctuaryWorkPropCount,
+            sanctuaryClergyActors, sanctuaryLoop0, sanctuaryLoop1,
+            { it.role == SanctuaryClergyRole.PILGRIM_STROLLER },
+            { it.homeLx }, { it.homeLz }, { it.faceYaw },
+            { it.vestmentR }, { it.vestmentG }, { it.vestmentB }, { it.phaseOffset }, { it.loopIndex }
+        )
     }
 
     /**
@@ -7207,10 +7367,33 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     companion object {
         private const val MIN_DISTANCE = 20f
         private const val MAX_DISTANCE = 66000f
+        private const val CENTRAL_SEA_MAX_DISTANCE = 68000f
         private const val SUPER_MAX_DISTANCE = 195000f
-        private const val EARTH_MAX_DISTANCE = 860000f
+        internal const val EARTH_MAX_DISTANCE = 860000f
         private const val FOV_DEG = 36f
         private val TAN_HALF_FOV = tan((FOV_DEG * 0.5 * PI / 180.0)).toFloat()
+
+        /**
+         * Altitude-adaptive perspective clip planes:
+         * - Keeps identical ground/village/regional behavior for d <= 25,000
+         * - Smoothly tightens far/near ratio from ~160 down to ~10.3 at planetary orbit (d = 860,000),
+         *   delivering ~15.5x sharper depth precision and eliminating coastal Z-fighting noise.
+         */
+        internal fun computeNearClip(d: Float): Float {
+            if (d <= 25000f) return max(1.0f, d * 0.025f)
+            val t = ((d - 25000f) / 140000f).coerceIn(0f, 1f)
+            val s = t * t * (3f - 2f * t)
+            val coeff = 0.025f + (0.22f - 0.025f) * s
+            return max(1.0f, d * coeff)
+        }
+
+        internal fun computeFarClip(d: Float): Float {
+            if (d <= 25000f) return max(7200f, d * 4.0f + 14000f)
+            val t = ((d - 25000f) / 140000f).coerceIn(0f, 1f)
+            val s = t * t * (3f - 2f * t)
+            val mult = 4.0f + (2.25f - 4.0f) * s
+            return max(7200f, d * mult + 14000f + 6000f * s)
+        }
 
         // Early app-launch parallel prewarmer: starts village, World PBR textures & selected world geometry
         // immediately in MainActivity.onCreate() and MapSelectionScreen at full foreground priority!
@@ -8898,7 +9081,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                             tRel = rotX(tRel, torsoLean); ln = rotX(ln, torsoLean);
                             tRel = rotY(tRel, torsoTwist); ln = rotY(ln, torsoTwist);
                             lp = hipPiv + tRel + vec3(0.0, dipY, shiftZ);
-                        } else {
+                        } else if (bone < 3.5) {
                             // Bone 3: Shoulder-anchored right arm — realistic Hammering wrist-snap/elbow flare OR Linear Sawing!
                             vec3 rShPiv = vec3(-0.215, 1.375, 0.005);
                             float armDist = length(lp - rShPiv);
@@ -8930,79 +9113,153 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                             tRel = rotX(tRel, torsoLean); ln = rotX(ln, torsoLean);
                             tRel = rotY(tRel, torsoTwist); ln = rotY(ln, torsoTwist);
                             lp = hipPiv + tRel + vec3(0.0, dipY, shiftZ);
+                        } else {
+                            // Bone 4: Rigid carried prop (pikes, ladles, baskets, trays, kegs) moving cleanly with torso!
+                            vec3 tRel = lp - hipPiv;
+                            tRel = rotX(tRel, torsoLean); ln = rotX(ln, torsoLean);
+                            tRel = rotY(tRel, torsoTwist); ln = rotY(ln, torsoTwist);
+                            lp = hipPiv + tRel + vec3(0.0, dipY, shiftZ);
                         }
                     } else if (uActorAnim.w < 26.5) {
                         // Photorealistic 1.72m Grand Marketplace Citizens & Welcoming Merchants (26.0):
-                        // Smooth bipedal walking stride with knee flexion, torso counter-twist, breathing,
-                        // curious browsing head glances & warm merchant greeting gestures!
+                        // Authentic locked-village biomechanical human gait:
+                        //  - True 3-joint hip + swing-through knee flexion + heel-strike/toe-off ankle pitch (zero skating!)
+                        //  - Inverted-pendulum double-frequency pelvis bob + lateral stance-foot weight transfer
+                        //  - Counter-rotating shoulders vs. pelvis + speed-proportional forward lean + turn banking
+                        //  - Natural elbow-flexed counter-phase arm swing smoothly blending into merchant greeting gestures
+                        //  - Subtle chest breathing, coat-hem stride billowing & independent damped head glances!
                         float bone = floor(aUv.y * 0.1 + 0.05);
                         float phi = uActorAnim.x;
                         float walk = uActorAnim.y;
                         float gest = uActorAnim.z;
-                        float breath = uActorLook.x;
+                        float breathW = uActorLook.x;
                         float headYawIn = uActorLook.y;
                         float headPitchIn = uActorLook.z;
+                        float bank = uActorLook.w;
 
+                        float sway = sin(phi);
+                        float strideC = cos(phi);
+                        // Authentic inverted-pendulum human gait: highest at mid-stance, gentle dip at double-support
+                        float gaitBounce = (0.5 + 0.5 * cos(phi * 2.0)) * 0.036 * walk;
+                        // Natural lateral center-of-mass transfer onto the planted stance foot
+                        float hipShiftX = -strideC * 0.022 * walk;
                         vec3 hipPiv = vec3(0.0, 0.86, 0.0);
                         vec3 neckPiv = vec3(0.0, 1.46, 0.008);
-                        float stride = sin(phi) * walk;
-                        float gaitBounce = abs(cos(phi)) * 0.028 * walk + breath * 0.005;
-                        float torsoTwist = -stride * 0.11 + gest * 0.08;
-                        float torsoLean = 0.04 * walk + gest * 0.05;
 
                         if (bone < 0.5) {
-                            // Bone 0: Left (lp.x > 0) & Right (lp.x < 0) swinging legs with natural knee bend!
-                            float side = (aPos.x >= 0.0) ? 1.0 : -1.0;
-                            float legPhase = phi + ((side > 0.0) ? 0.0 : 3.14159);
-                            float hipAng = -sin(legPhase) * 0.44 * walk;
-                            float kneeAng = max(0.0, -cos(legPhase)) * 0.52 * walk;
-                            float wKnee = smoothstep(0.54, 0.40, aPos.y);
-                            vec3 kneePiv = vec3(side * 0.105, 0.48, 0.0);
-                            lp = mix(lp, kneePiv + rotX(lp - kneePiv, kneeAng), wKnee);
-                            ln = normalize(mix(ln, rotX(ln, kneeAng), wKnee));
-                            vec3 lHip = vec3(side * 0.105, 0.86, 0.0);
-                            lp = lHip + rotX(lp - lHip, hipAng);
-                            ln = rotX(ln, hipAng);
-                            lp.y += gaitBounce * smoothstep(0.05, 0.86, aPos.y);
+                            // Bone 0: True 3-joint anatomical human legs (hip + swing-through knee bend + heel-strike/toe-off ankle!)
+                            float legSide = (aPos.x >= 0.0) ? 1.0 : -1.0;
+                            float legPhi = phi + ((legSide > 0.0) ? 0.0 : 3.14159265);
+                            vec3 lHip = vec3(legSide * 0.102, 0.88, 0.0);
+                            vec3 lKnee = vec3(legSide * 0.102, 0.48, 0.006);
+                            vec3 lAnkle = vec3(legSide * 0.102, 0.12, 0.002);
+
+                            float swingPhase = max(0.0, cos(legPhi));
+                            float trailPhase = max(0.0, -sin(legPhi));
+                            // Forward hip swing & smooth backward knee flexion during swing-through + push-off flex
+                            float hipPitch = -sin(legPhi) * 0.48 * walk;
+                            float kneeBend = (swingPhase * swingPhase * 0.72 + trailPhase * 0.24) * walk;
+                            // Realistic heel-strike toe-up (negative rotX) and toe-off plantarflexion (positive rotX)
+                            float anklePitch = -sin(legPhi) * 0.24 * walk;
+
+                            float ankleW = smoothstep(0.155, 0.095, aPos.y);
+                            if (ankleW > 0.001) {
+                                lp = lAnkle + rotX(lp - lAnkle, anklePitch * ankleW);
+                                ln = rotX(ln, anklePitch * ankleW);
+                            }
+                            float kneeW = smoothstep(0.54, 0.43, aPos.y);
+                            if (kneeW > 0.001) {
+                                lp = lKnee + rotX(lp - lKnee, kneeBend * kneeW);
+                                ln = rotX(ln, kneeBend * kneeW);
+                            }
+
+                            float tTop = clamp(aPos.y / 0.88, 0.0, 1.0);
+                            float footClear = swingPhase * swingPhase * 0.056 * walk * (1.0 - tTop);
+                            vec3 rel = rotX(lp - lHip, hipPitch);
+                            ln = rotX(ln, hipPitch);
+                            lp = lHip + rel + vec3(hipShiftX * (0.30 + 0.70 * tTop), gaitBounce * tTop + footClear, 0.0);
                             lp.y = max(lp.y, 0.0);
                         } else if (bone < 1.5) {
-                            // Bone 1: Torso breathing + independent curious head glances
-                            float wHead = smoothstep(1.43, 1.52, lp.y);
+                            // Bone 1: Coat-hem stride billowing, chest breathing, counter-rotating torso & living head/hat gaze
+                            float wHead = smoothstep(1.42, 1.52, aPos.y);
                             if (wHead > 0.001) {
+                                float hYawEff = (headYawIn - sway * 0.065 * walk) * wHead;
+                                float hPitchEff = (headPitchIn - 0.030 * walk + cos(phi * 2.0) * 0.014 * walk) * wHead;
+                                float hRollEff = (-headYawIn * 0.10) * wHead;
                                 vec3 hRel = lp - neckPiv;
-                                hRel = rotX(hRel, headPitchIn * wHead); ln = rotX(ln, headPitchIn * wHead);
-                                hRel = rotY(hRel, headYawIn * wHead); ln = rotY(ln, headYawIn * wHead);
+                                hRel = rotZ(hRel, hRollEff);  ln = rotZ(ln, hRollEff);
+                                hRel = rotX(hRel, hPitchEff); ln = rotX(ln, hPitchEff);
+                                hRel = rotY(hRel, hYawEff);   ln = rotY(ln, hYawEff);
                                 lp = neckPiv + hRel;
+                            } else {
+                                // Coat skirt / apron stride billowing around legs + subtle chest breathing expansion
+                                float hemMask = clamp((0.88 - aPos.y) / 0.24, 0.0, 1.0);
+                                float sideBias = clamp(aPos.x / 0.22, -1.0, 1.0);
+                                lp.z += sideBias * sway * 0.055 * walk * hemMask;
+                                lp.x += sideBias * abs(sway) * 0.012 * walk * hemMask;
+
+                                float chDy = (aPos.y - 1.20) / 0.18;
+                                float chestMask = exp(-chDy * chDy);
+                                lp.xz *= (1.0 + breathW * 0.017 * chestMask);
                             }
+
+                            float hT = clamp((aPos.y - 0.74) / 0.68, 0.0, 1.0);
+                            float torsoYaw = sway * 0.14 * walk * smoothstep(0.10, 0.88, hT) + gest * 0.09 * hT;
+                            float torsoPitch = (0.056 * walk + breathW * 0.010 + gest * 0.04) * hT;
+                            float torsoRoll = (strideC * 0.034 * walk + bank * 0.16) * hT;
+
                             vec3 tRel = lp - hipPiv;
-                            tRel = rotX(tRel, torsoLean); ln = rotX(ln, torsoLean);
-                            tRel = rotY(tRel, torsoTwist); ln = rotY(ln, torsoTwist);
-                            lp = hipPiv + tRel + vec3(0.0, gaitBounce, 0.0);
-                        } else if (bone < 2.5) {
-                            // Bone 2: Left arm counter-swinging during walk or resting naturally
-                            vec3 lShPiv = vec3(0.222, 1.355, 0.004);
-                            float wArm = smoothstep(0.04, 0.18, length(lp - lShPiv));
-                            float lAng = (stride * 0.46 - gest * 0.14) * wArm;
-                            lp = lShPiv + rotX(lp - lShPiv, lAng);
-                            ln = rotX(ln, lAng);
+                            tRel = rotZ(tRel, torsoRoll);  ln = rotZ(ln, torsoRoll);
+                            tRel = rotX(tRel, torsoPitch); ln = rotX(ln, torsoPitch);
+                            tRel = rotY(tRel, torsoYaw);   ln = rotY(ln, torsoYaw);
+                            lp = hipPiv + tRel + vec3(hipShiftX, gaitBounce + breathW * 0.007 * hT, 0.0);
+                        } else if (bone < 3.5) {
+                            // Bones 2 (Left Arm) & 3 (Right Arm): Counter-phase shoulder swing + natural elbow flexion!
+                            float armSide = (bone < 2.5) ? 1.0 : -1.0;
+                            float armPhi = phi + ((armSide > 0.0) ? 3.14159265 : 0.0);
+                            vec3 shPiv = vec3(armSide * 0.220, 1.355, 0.004);
+                            vec3 elbowPiv = vec3(armSide * 0.233, 1.11, 0.014);
+                            float wArm = smoothstep(0.04, 0.16, length(aPos - shPiv));
+                            float ebW = smoothstep(1.14, 1.06, aPos.y) * wArm;
+
+                            // Natural forward elbow bend: subtle relaxed curve when standing, deeper flex on forward swing
+                            float walkElbow = -(0.07 + (0.14 + max(0.0, sin(armPhi)) * 0.44 + max(0.0, cos(armPhi)) * 0.08) * walk);
+                            float gestElbow = (armSide < 0.0) ? (-gest * 0.55) : (-gest * 0.12);
+                            float elbowFlex = (walkElbow + gestElbow) * ebW;
+                            if (ebW > 0.001) {
+                                lp = elbowPiv + rotX(lp - elbowPiv, elbowFlex);
+                                ln = rotX(ln, elbowFlex);
+                            }
+
+                            float shSwing = (-sin(armPhi) * 0.44 * walk + ((armSide < 0.0) ? (-gest * 0.82) : (-gest * 0.14))) * wArm;
+                            float shOut = armSide * (0.036 * walk + 0.016 + ((armSide < 0.0) ? (gest * 0.20) : 0.0)) * wArm;
+                            vec3 aRel = lp - shPiv;
+                            aRel = rotZ(aRel, shOut);   ln = rotZ(ln, shOut);
+                            aRel = rotX(aRel, shSwing); ln = rotX(ln, shSwing);
+                            lp = shPiv + aRel;
+
+                            float hT = 0.92;
+                            float torsoYaw = sway * 0.14 * walk + gest * 0.09;
+                            float torsoPitch = (0.056 * walk + breathW * 0.010 + gest * 0.04) * hT;
+                            float torsoRoll = (strideC * 0.034 * walk + bank * 0.16) * hT;
+
                             vec3 tRel = lp - hipPiv;
-                            tRel = rotX(tRel, torsoLean); ln = rotX(ln, torsoLean);
-                            tRel = rotY(tRel, torsoTwist); ln = rotY(ln, torsoTwist);
-                            lp = hipPiv + tRel + vec3(0.0, gaitBounce, 0.0);
+                            tRel = rotZ(tRel, torsoRoll);  ln = rotZ(ln, torsoRoll);
+                            tRel = rotX(tRel, torsoPitch); ln = rotX(ln, torsoPitch);
+                            tRel = rotY(tRel, torsoYaw);   ln = rotY(ln, torsoYaw);
+                            lp = hipPiv + tRel + vec3(hipShiftX, gaitBounce + breathW * 0.007 * hT, 0.0);
                         } else {
-                            // Bone 3: Right arm counter-swinging during walk OR welcoming merchant gesture!
-                            vec3 rShPiv = vec3(-0.222, 1.355, 0.004);
-                            float wArm = smoothstep(0.04, 0.18, length(lp - rShPiv));
-                            float rAng = (-stride * 0.46 - gest * 0.92) * wArm;
-                            float rFlare = -gest * 0.22 * wArm;
-                            vec3 aRel = lp - rShPiv;
-                            aRel = rotX(aRel, rAng); ln = rotX(ln, rAng);
-                            aRel = rotZ(aRel, rFlare); ln = rotZ(ln, rFlare);
-                            lp = rShPiv + aRel;
+                            // Bone 4: Rigid carried prop (pikes, ladles, bows, shields, grape baskets, crates) — zero bend/warp!
+                            float hT = 0.72;
+                            float torsoYaw = sway * 0.10 * walk + gest * 0.06;
+                            float torsoPitch = (0.048 * walk + breathW * 0.008 + gest * 0.03) * hT;
+                            float torsoRoll = (strideC * 0.028 * walk + bank * 0.14) * hT;
+
                             vec3 tRel = lp - hipPiv;
-                            tRel = rotX(tRel, torsoLean); ln = rotX(ln, torsoLean);
-                            tRel = rotY(tRel, torsoTwist); ln = rotY(ln, torsoTwist);
-                            lp = hipPiv + tRel + vec3(0.0, gaitBounce, 0.0);
+                            tRel = rotZ(tRel, torsoRoll);  ln = rotZ(ln, torsoRoll);
+                            tRel = rotX(tRel, torsoPitch); ln = rotX(ln, torsoPitch);
+                            tRel = rotY(tRel, torsoYaw);   ln = rotY(ln, torsoYaw);
+                            lp = hipPiv + tRel + vec3(hipShiftX, gaitBounce + breathW * 0.006 * hT, 0.0);
                         }
                     } else if (uActorAnim.w < 27.5) {
                         // Sculpted 3D Flying Butterflies (27.0): smooth expressive wing flaps + banking turns!
@@ -9564,15 +9821,17 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
 
                 vec3 hdr = hemiAmbient + envGlaze + diffuse + specular + sss + rim + clothSheen + grassSheen + lightningLight;
 
-                // Warm sunlit European aerial perspective haze matching sky horizon (+ unified dynamic weather fog)
+                // Warm sunlit European aerial perspective haze matching sky horizon (+ unified dynamic weather fog, cleared cleanly from planetary orbit)
+                float orbitalClear = smoothstep(8500.0, 68000.0, uCamPos.y);
                 float effFogScale = fogScale * (1.0 + wFogBoost * 2.55);
                 float fogDist = dist * effFogScale;
-                float maxFog = mix(0.36, 0.86, wFogBoost);
+                float maxFog = mix(0.36, 0.86, wFogBoost) * (1.0 - orbitalClear * 0.94);
                 float fogAmt = clamp(1.0 - exp(-(fogDist * fogDist)), 0.0, maxFog);
                 vec3 weatherFog = mix(vec3(0.64, 0.68, 0.72), vec3(0.34, 0.39, 0.46), clamp(wRain * 1.15, 0.0, 1.0));
                 weatherFog = mix(weatherFog, vec3(0.70, 0.75, 0.82), clamp(wSnowFall * 1.15, 0.0, 1.0));
                 weatherFog += vec3(0.34, 0.40, 0.54) * wFlash;
                 vec3 fogCol = mix(vec3(0.60, 0.58, 0.50), weatherFog, clamp(max(wOvercast, wFogBoost), 0.0, 1.0));
+                fogCol = mix(fogCol, vec3(0.36, 0.52, 0.76), orbitalClear * 0.65);
                 hdr = mix(hdr, fogCol, fogAmt);
 
                 vec3 mapped = acesFilm(hdr * 0.96);

@@ -578,7 +578,7 @@ object WorldTradingPostBuilder {
     fun buildTradingPostWorkerUnitMesh(): TradingPostWorkerUnitMesh {
         val body = WorldTextileCommon.WorkerVertBuf()
         val coat = WorldTextileCommon.WorkerVertBuf()
-        val metal = WorldTextileCommon.WorkerVertBuf()
+        val metal = WorldTextileCommon.WorkerVertBuf(defaultBone = 4)
 
         // Leather merchant boots & tailored trousers
         body.addBox(-0.11f, 0.00f, 0.0f, 0.13f, 0.24f, 0.20f, 0.24f, 0.18f, 0.14f)

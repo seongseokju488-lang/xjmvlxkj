@@ -291,7 +291,7 @@ object WorldWineryBuilder {
     fun buildWineryWorkerUnitMesh(): WineryWorkerUnitMesh {
         val body = WorldTextileCommon.WorkerVertBuf()
         val coat = WorldTextileCommon.WorkerVertBuf()
-        val prop = WorldTextileCommon.WorkerVertBuf()
+        val prop = WorldTextileCommon.WorkerVertBuf(defaultBone = 4)
 
         // Heavy cellar boots & dark trousers
         body.addBox(-0.11f, 0.00f, 0.0f, 0.13f, 0.24f, 0.20f, 0.28f, 0.20f, 0.14f)

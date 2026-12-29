@@ -349,7 +349,7 @@ object WorldGarmentWorkshopBuilder {
     fun buildGarmentWorkerUnitMesh(): GarmentWorkerUnitMesh {
         val body = WorldTextileCommon.WorkerVertBuf()
         val coat = WorldTextileCommon.WorkerVertBuf()
-        val prop = WorldTextileCommon.WorkerVertBuf()
+        val prop = WorldTextileCommon.WorkerVertBuf(defaultBone = 4)
 
         // Polished leather shoes & tailored dark trousers
         body.addBox(-0.11f, 0.00f, 0.0f, 0.13f, 0.22f, 0.21f, 0.22f, 0.17f, 0.14f)

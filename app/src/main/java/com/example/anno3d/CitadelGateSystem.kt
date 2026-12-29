@@ -292,6 +292,9 @@ class CitadelGateSystem {
     var gates: List<GateInstance> = emptyList()
         private set
 
+    var wallArchers: List<WallArcherPost> = emptyList()
+        private set
+
     fun init() {
         val plan = WorldGeography.citadelWallPlan
         val gateNodes = plan.drySpans.flatMap { it.nodes }.filter { it.isGate }
@@ -433,6 +436,7 @@ class CitadelGateSystem {
             )
         }
         gates = list
+        wallArchers = WorldFortressWallBuilder.buildWallArcherPosts(plan)
         step(0.016f, null, null)
     }
 

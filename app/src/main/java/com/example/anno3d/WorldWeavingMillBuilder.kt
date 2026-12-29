@@ -330,7 +330,7 @@ object WorldWeavingMillBuilder {
     fun buildWeavingWorkerUnitMesh(): WeavingWorkerUnitMesh {
         val body = WorldTextileCommon.WorkerVertBuf()
         val coat = WorldTextileCommon.WorkerVertBuf()
-        val prop = WorldTextileCommon.WorkerVertBuf()
+        val prop = WorldTextileCommon.WorkerVertBuf(defaultBone = 4)
 
         // Industrial work boots, dark trousers & rolled-sleeve forearms
         body.addBox(-0.11f, 0.00f, 0.0f, 0.13f, 0.22f, 0.21f, 0.26f, 0.20f, 0.15f)

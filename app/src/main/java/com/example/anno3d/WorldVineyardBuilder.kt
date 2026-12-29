@@ -91,7 +91,7 @@ object WorldVineyardBuilder {
     fun buildVineyardWorkerUnitMesh(): VineyardWorkerUnitMesh {
         val body = WorldTextileCommon.WorkerVertBuf()
         val coat = WorldTextileCommon.WorkerVertBuf()
-        val prop = WorldTextileCommon.WorkerVertBuf()
+        val prop = WorldTextileCommon.WorkerVertBuf(defaultBone = 4)
 
         // Sculpted leather work boots & tapered vineyard trousers
         body.addBox(-0.11f, 0.00f, 0.02f, 0.13f, 0.22f, 0.22f, 0.34f, 0.23f, 0.15f)

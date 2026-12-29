@@ -47,6 +47,7 @@ object SavedMapCatalog {
     const val NINE_CONTINENTS_ID = "nine_continents"
     const val SUPERCONTINENT_ID = "supercontinent"
     const val REAL_EARTH_ID = "real_earth"
+    const val CENTRAL_SEA_ID = "central_sea"
 
     private val cachedAtlasBitmaps = arrayOfNulls<Bitmap>(WorldMapMode.entries.size)
 
@@ -342,8 +343,105 @@ object SavedMapCatalog {
         )
     }
 
+    val centralSeaMap: SavedWorldMap by lazy {
+        SavedWorldMap(
+            id = CENTRAL_SEA_ID,
+            mapMode = WorldMapMode.CENTRAL_SEA,
+            nameKo = "중앙 내해 대륙",
+            subtitleEn = "CENTRAL INLAND SEA",
+            badgeKo = "환형 대륙 · 고정 구역 그래픽",
+            worldScaleKo = "9대륙 합산 육지 · 중앙 원형 바다",
+            summaryKo = "중앙에 동그란 내해가 자리하고 사방 전체가 비옥한 대륙으로 둘러싸인 3:2 환형 월드입니다. 9개 대륙을 합친 육지 면적에 고정 구역의 화창한 아노 1800 온대 그래픽과 16개 항구·내륙 도시, 8대 방사형 강을 그대로 담았습니다.",
+            highlightsKo = listOf(
+                "중앙 원형 바다 · 사방 연속 대륙",
+                "9개 대륙 합산 육지 면적 (39,600×26,400)",
+                "고정 구역 100% 아노 1800 온대 그래픽",
+                "16개 환형 항구·도시 · 8대 강 · 12개 호수"
+            ),
+            continents = listOf(
+                ContinentMarker(
+                    id = "central_sea_south_harbor",
+                    nameKo = "남부 왕립 대항구",
+                    climateKo = "수도 · 남부 내해 해안",
+                    x = CentralSeaSpec.SPAWN_X,
+                    z = CentralSeaSpec.SPAWN_Z,
+                    accentHex = 0xFFE5C17B,
+                    isCapital = true
+                ),
+                ContinentMarker(
+                    id = "central_sea_basin",
+                    nameKo = "중앙 원형 내해",
+                    climateKo = "원형 내해 · 산호초 · 고래",
+                    x = 0f,
+                    z = 0f,
+                    accentHex = 0xFF42A8C9
+                ),
+                ContinentMarker(
+                    id = "central_sea_north",
+                    nameKo = "북부 내해 평원",
+                    climateKo = "북부 왕관 항구 · 고원",
+                    x = 0f,
+                    z = -10560f,
+                    accentHex = 0xFF6BB56B
+                ),
+                ContinentMarker(
+                    id = "central_sea_west",
+                    nameKo = "서부 내해 대평원",
+                    climateKo = "서부 대항구 · 밀밭",
+                    x = -13860f,
+                    z = 0f,
+                    accentHex = 0xFFE3C05D
+                ),
+                ContinentMarker(
+                    id = "central_sea_east",
+                    nameKo = "동부 내해 대평원",
+                    climateKo = "동부 대항구 · 숲·호수",
+                    x = 13860f,
+                    z = 0f,
+                    accentHex = 0xFF5FB075
+                ),
+                ContinentMarker(
+                    id = "central_sea_nw",
+                    nameKo = "북서부 고원 지대",
+                    climateKo = "북서부 삼림 · 대호수",
+                    x = -14520f,
+                    z = -9240f,
+                    accentHex = 0xFF7FA87C
+                ),
+                ContinentMarker(
+                    id = "central_sea_ne",
+                    nameKo = "북동부 삼림 지대",
+                    climateKo = "북동부 고산 · 목초지",
+                    x = 14520f,
+                    z = -9240f,
+                    accentHex = 0xFF8AB568
+                ),
+                ContinentMarker(
+                    id = "central_sea_sw",
+                    nameKo = "남서부 곡창 지대",
+                    climateKo = "남서부 포도원 · 해안",
+                    x = -14520f,
+                    z = 9240f,
+                    accentHex = 0xFFD9B262
+                ),
+                ContinentMarker(
+                    id = "central_sea_se",
+                    nameKo = "남동부 화원 지대",
+                    climateKo = "남동부 라벤더 · 해안",
+                    x = 14520f,
+                    z = 9240f,
+                    accentHex = 0xFFC58FE0
+                )
+            ),
+            spawnX = CentralSeaSpec.SPAWN_X,
+            spawnZ = CentralSeaSpec.SPAWN_Z,
+            spawnDistance = CentralSeaSpec.SPAWN_DISTANCE,
+            defaultWeather = WeatherType.CLEAR
+        )
+    }
+
     val savedMaps: List<SavedWorldMap> by lazy {
-        listOf(nineContinentsMap, supercontinentMap, realEarthMap)
+        listOf(nineContinentsMap, supercontinentMap, realEarthMap, centralSeaMap)
     }
 
     fun findById(id: String): SavedWorldMap {

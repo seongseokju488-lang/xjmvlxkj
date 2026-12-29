@@ -954,9 +954,10 @@ object WorldTerrainZonesBuilder {
         includeOuter: Boolean
     ): () -> WorldTerrainZonesData {
         val partFutures = ArrayList<Future<ZonePartResult>>(32)
+        val buildAureliaCore = includeAurelia && !WorldGeography.isCentralSeaMode
 
         // 1. Locked 6 inner Aurelia zones
-        if (includeAurelia) {
+        if (buildAureliaCore) {
             partFutures.add(pool.submit(Callable {
                 val mesh = ZoneMeshBuilder()
                 val forest = WorldForestBuilder()
@@ -1169,15 +1170,15 @@ object WorldTerrainZonesBuilder {
             return out
         }
 
-        // 5. Landmark buildings (Aurelia only) & inland freshwater mesh concurrently — all scaled uniformly by OUTER_LANDMARK_SCALE
-        val cattleRanchF = if (includeAurelia) pool.submit(Callable {
+        // 5. Landmark buildings (Aurelia core only; coastal estates also build on Central Sea inner shore!)
+        val cattleRanchF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldCattleRanchBuilder.buildCattleRanch()
             val cx = WorldGeography.CATTLE_RANCH_X; val cz = WorldGeography.CATTLE_RANCH_Z
             WorldCattleRanchData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
         // Supreme Main Landmark: Grand Town Hall scaled cleanly by TOWN_HALL_SCALE (0.60f) so it stays
         // well-proportioned beside the village while remaining the #1 largest and tallest building in the world!
-        val townHallF = if (includeAurelia) pool.submit(Callable {
+        val townHallF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldTownHallBuilder.buildTownHall()
             val cx = WorldGeography.TOWN_HALL_X; val cz = WorldGeography.TOWN_HALL_Z
             val thScale = WorldGeography.TOWN_HALL_SCALE
@@ -1186,126 +1187,126 @@ object WorldTerrainZonesBuilder {
                 scaleLandmarkShadows(d.shadowVerts, cx, cz, thScale)
             )
         }) else null
-        val pigFarmF = if (includeAurelia) pool.submit(Callable {
+        val pigFarmF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldPigFarmBuilder.buildPigFarm()
             val cx = WorldGeography.PIG_FARM_X; val cz = WorldGeography.PIG_FARM_Z
             WorldPigFarmData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
-        val poultryFarmF = if (includeAurelia) pool.submit(Callable {
+        val poultryFarmF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldPoultryFarmBuilder.buildPoultryFarm()
             val cx = WorldGeography.POULTRY_FARM_X; val cz = WorldGeography.POULTRY_FARM_Z
             WorldPoultryFarmData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
-        val barracksF = if (includeAurelia) pool.submit(Callable {
+        val barracksF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldBarracksBuilder.buildBarracks()
             val cx = WorldGeography.BARRACKS_X; val cz = WorldGeography.BARRACKS_Z
             WorldBarracksData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz))
         }) else null
-        val archeryBarracksF = if (includeAurelia) pool.submit(Callable {
+        val archeryBarracksF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldMilitaryBarracksBuilder.buildArcheryBarracks()
             val cx = WorldGeography.ARCHERY_BARRACKS_X; val cz = WorldGeography.ARCHERY_BARRACKS_Z
             WorldBarracksData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz))
         }) else null
-        val spearBarracksF = if (includeAurelia) pool.submit(Callable {
+        val spearBarracksF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldMilitaryBarracksBuilder.buildSpearmanBarracks()
             val cx = WorldGeography.SPEAR_BARRACKS_X; val cz = WorldGeography.SPEAR_BARRACKS_Z
             WorldBarracksData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz))
         }) else null
-        val cavalryBarracksF = if (includeAurelia) pool.submit(Callable {
+        val cavalryBarracksF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldMilitaryBarracksBuilder.buildCavalryBarracks()
             val cx = WorldGeography.CAVALRY_BARRACKS_X; val cz = WorldGeography.CAVALRY_BARRACKS_Z
             WorldBarracksData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz))
         }) else null
-        val horseStableF = if (includeAurelia) pool.submit(Callable {
+        val horseStableF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldHorseStableBuilder.buildHorseStable()
             val cx = WorldGeography.HORSE_STABLE_X; val cz = WorldGeography.HORSE_STABLE_Z
             WorldHorseStableData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
-        val siegeWorkshopF = if (includeAurelia) pool.submit(Callable {
+        val siegeWorkshopF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldSiegeWorkshopBuilder.buildSiegeWorkshop()
             val cx = WorldGeography.SIEGE_WORKSHOP_X; val cz = WorldGeography.SIEGE_WORKSHOP_Z
             WorldSiegeWorkshopData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
-        val rallyPointF = if (includeAurelia) pool.submit(Callable {
+        val rallyPointF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldRallyPointBuilder.buildRallyPoint()
             val cx = WorldGeography.RALLY_POINT_X; val cz = WorldGeography.RALLY_POINT_Z
             WorldRallyPointData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
-        val marketplaceF = if (includeAurelia) pool.submit(Callable {
+        val marketplaceF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldMarketplaceBuilder.buildMarketplace()
             val cx = WorldGeography.MARKETPLACE_X; val cz = WorldGeography.MARKETPLACE_Z
             WorldMarketplaceData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
-        val smelterF = if (includeAurelia) pool.submit(Callable {
+        val smelterF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldSmelterBuilder.buildSmelter()
             val cx = WorldGeography.SMELTER_X; val cz = WorldGeography.SMELTER_Z
             WorldSmelterData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
-        val orchardF = if (includeAurelia) pool.submit(Callable {
+        val orchardF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldOrchardBuilder.buildOrchard()
             val cx = WorldGeography.ORCHARD_X; val cz = WorldGeography.ORCHARD_Z
             WorldOrchardData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
-        val sawmillF = if (includeAurelia) pool.submit(Callable {
+        val sawmillF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldSawmillBuilder.buildSawmill()
             val cx = WorldGeography.SAWMILL_X; val cz = WorldGeography.SAWMILL_Z
             WorldSawmillData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
-        val clinicF = if (includeAurelia) pool.submit(Callable {
+        val clinicF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldClinicBuilder.buildClinic()
             val cx = WorldGeography.CLINIC_X; val cz = WorldGeography.CLINIC_Z
             WorldClinicData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
-        val smallWarehouseF = if (includeAurelia) pool.submit(Callable {
+        val smallWarehouseF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldWarehouseBuilder.buildSmallWarehouse()
             val cx = WorldGeography.SMALL_WAREHOUSE_X; val cz = WorldGeography.SMALL_WAREHOUSE_Z
             WorldWarehouseData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
-        val mediumWarehouseF = if (includeAurelia) pool.submit(Callable {
+        val mediumWarehouseF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldWarehouseBuilder.buildMediumWarehouse()
             val cx = WorldGeography.MEDIUM_WAREHOUSE_X; val cz = WorldGeography.MEDIUM_WAREHOUSE_Z
             WorldWarehouseData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
-        val largeWarehouseF = if (includeAurelia) pool.submit(Callable {
+        val largeWarehouseF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldWarehouseBuilder.buildLargeWarehouse()
             val cx = WorldGeography.LARGE_WAREHOUSE_X; val cz = WorldGeography.LARGE_WAREHOUSE_Z
             WorldWarehouseData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
         // Trading Post, Harbor & Shipyard apply OUTER_LANDMARK_SCALE internally around exact flat waterY/quayY planes (no riverbed terrain re-projection)
-        val tradingPostF = if (includeAurelia) pool.submit(Callable { WorldTradingPostBuilder.buildTradingPost() }) else null
-        val harborF = if (includeAurelia) pool.submit(Callable { WorldHarborBuilder.buildHarbor() }) else null
-        val shipyardF = if (includeAurelia) pool.submit(Callable { WorldShipyardBuilder.buildShipyard() }) else null
-        val potteryF = if (includeAurelia) pool.submit(Callable {
+        val tradingPostF = if (buildAureliaCore) pool.submit(Callable { WorldTradingPostBuilder.buildTradingPost() }) else null
+        val harborF = if (buildAureliaCore) pool.submit(Callable { WorldHarborBuilder.buildHarbor() }) else null
+        val shipyardF = if (buildAureliaCore) pool.submit(Callable { WorldShipyardBuilder.buildShipyard() }) else null
+        val potteryF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldPotteryWorkshopBuilder.buildPotteryWorkshop()
             val cx = WorldGeography.POTTERY_X; val cz = WorldGeography.POTTERY_Z
             WorldPotteryData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
-        val mushroomFarmF = if (includeAurelia) pool.submit(Callable {
+        val mushroomFarmF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldMushroomFarmBuilder.buildMushroomFarm()
             val cx = WorldGeography.MUSHROOM_FARM_X; val cz = WorldGeography.MUSHROOM_FARM_Z
             WorldMushroomFarmData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
-        val silkwormFarmF = if (includeAurelia) pool.submit(Callable {
+        val silkwormFarmF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldSilkwormFarmBuilder.buildSilkwormFarm()
             val cx = WorldGeography.SILKWORM_FARM_X; val cz = WorldGeography.SILKWORM_FARM_Z
             WorldSilkwormFarmData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
-        val weavingMillF = if (includeAurelia) pool.submit(Callable {
+        val weavingMillF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldWeavingMillBuilder.buildWeavingMill()
             val cx = WorldGeography.WEAVING_MILL_X; val cz = WorldGeography.WEAVING_MILL_Z
             WorldWeavingMillData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
-        val garmentWorkshopF = if (includeAurelia) pool.submit(Callable {
+        val garmentWorkshopF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldGarmentWorkshopBuilder.buildGarmentWorkshop()
             val cx = WorldGeography.GARMENT_WORKSHOP_X; val cz = WorldGeography.GARMENT_WORKSHOP_Z
             WorldGarmentWorkshopData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
-        val vineyardF = if (includeAurelia) pool.submit(Callable {
+        val vineyardF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldVineyardBuilder.buildVineyard()
             val cx = WorldGeography.VINEYARD_X; val cz = WorldGeography.VINEYARD_Z
             WorldVineyardData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
-        val wineryF = if (includeAurelia) pool.submit(Callable {
+        val wineryF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldWineryBuilder.buildWinery()
             val cx = WorldGeography.WINERY_X; val cz = WorldGeography.WINERY_Z
             WorldWineryData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
@@ -1325,34 +1326,49 @@ object WorldTerrainZonesBuilder {
             val s = WorldGeography.sandQuarrySite
             WorldSandQuarryData(scaleLandmarkChunks(d.matChunks, s.centerX, s.centerZ), scaleLandmarkShadows(d.shadowVerts, s.centerX, s.centerZ), scaleLandmarkWater(d.waterVerts, s.centerX, s.centerZ))
         }) else null
-        val glassworksF = if (includeAurelia) pool.submit(Callable {
+        val glassworksF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldGlassworksBuilder.buildGlassworks()
             val cx = WorldGeography.GLASSWORKS_X; val cz = WorldGeography.GLASSWORKS_Z
             WorldGlassworksData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
-        val carriageWorkshopF = if (includeAurelia) pool.submit(Callable {
+        val carriageWorkshopF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldCarriageWorkshopBuilder.buildCarriageWorkshop()
             val cx = WorldGeography.CARRIAGE_WORKSHOP_X; val cz = WorldGeography.CARRIAGE_WORKSHOP_Z
             WorldCarriageWorkshopData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
-        val armorWorkshopF = if (includeAurelia) pool.submit(Callable {
+        val armorWorkshopF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldArmorWorkshopBuilder.buildArmorWorkshop()
             val cx = WorldGeography.ARMOR_WORKSHOP_X; val cz = WorldGeography.ARMOR_WORKSHOP_Z
             WorldArsenalMeshData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
-        val arrowWorkshopF = if (includeAurelia) pool.submit(Callable {
+        val arrowWorkshopF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldArrowWorkshopBuilder.buildArrowWorkshop()
             val cx = WorldGeography.ARROW_WORKSHOP_X; val cz = WorldGeography.ARROW_WORKSHOP_Z
             WorldArsenalMeshData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
-        val pikeWorkshopF = if (includeAurelia) pool.submit(Callable {
+        val pikeWorkshopF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldPikeWorkshopBuilder.buildPikeWorkshop()
             val cx = WorldGeography.PIKE_WORKSHOP_X; val cz = WorldGeography.PIKE_WORKSHOP_Z
             WorldArsenalMeshData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
-        val cannonWorkshopF = if (includeAurelia) pool.submit(Callable {
+        val cannonWorkshopF = if (buildAureliaCore) pool.submit(Callable {
             val d = WorldCannonWorkshopBuilder.buildCannonWorkshop()
             val cx = WorldGeography.CANNON_WORKSHOP_X; val cz = WorldGeography.CANNON_WORKSHOP_Z
+            WorldArsenalMeshData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        val universityF = if (buildAureliaCore) pool.submit(Callable {
+            val d = WorldUniversityBuilder.buildUniversity()
+            val cx = WorldGeography.UNIVERSITY_X; val cz = WorldGeography.UNIVERSITY_Z
+            WorldArsenalMeshData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        val researchInstituteF = if (buildAureliaCore) pool.submit(Callable {
+            val d = WorldResearchInstituteBuilder.buildResearchInstitute()
+            val cx = WorldGeography.RESEARCH_INSTITUTE_X; val cz = WorldGeography.RESEARCH_INSTITUTE_Z
+            WorldArsenalMeshData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        val sanctuaryF = if (buildAureliaCore) pool.submit(Callable {
+            val d = WorldSanctuaryBuilder.buildSanctuary()
+            val cx = WorldGeography.SANCTUARY_X; val cz = WorldGeography.SANCTUARY_Z
             WorldArsenalMeshData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
         val flowerMeadowsF = pool.submit(Callable {
@@ -1364,7 +1380,7 @@ object WorldTerrainZonesBuilder {
         val mudflatsF = pool.submit(Callable {
             WorldMudflatsBuilder.buildMudflats(includeAurelia, includeOuter)
         })
-        val citadelWallF = if (includeAurelia) pool.submit(Callable {
+        val citadelWallF = if (buildAureliaCore) pool.submit(Callable {
             WorldFortressWallBuilder.buildCitadelWall()
         }) else null
         val baseWaterF = pool.submit(Callable { buildInlandFreshwaterMesh(includeAurelia, includeOuter) })
@@ -1415,6 +1431,9 @@ object WorldTerrainZonesBuilder {
             val arrowWorkshop = arrowWorkshopF?.get()
             val pikeWorkshop = pikeWorkshopF?.get()
             val cannonWorkshop = cannonWorkshopF?.get()
+            val university = universityF?.get()
+            val researchInstitute = researchInstituteF?.get()
+            val sanctuary = sanctuaryF?.get()
             val flowerMeadows = flowerMeadowsF.get()
             val coralReefs = coralReefsF.get()
             val mudflats = mudflatsF.get()
@@ -1462,6 +1481,9 @@ object WorldTerrainZonesBuilder {
             arrowWorkshop?.let { allChunks.addAll(it.matChunks) }
             pikeWorkshop?.let { allChunks.addAll(it.matChunks) }
             cannonWorkshop?.let { allChunks.addAll(it.matChunks) }
+            university?.let { allChunks.addAll(it.matChunks) }
+            researchInstitute?.let { allChunks.addAll(it.matChunks) }
+            sanctuary?.let { allChunks.addAll(it.matChunks) }
             allChunks.addAll(flowerMeadows.matChunks)
             allChunks.addAll(coralReefs.matChunks)
             allChunks.addAll(mudflats.matChunks)
@@ -1507,6 +1529,9 @@ object WorldTerrainZonesBuilder {
                     (arrowWorkshop?.shadowVerts?.size ?: 0) +
                     (pikeWorkshop?.shadowVerts?.size ?: 0) +
                     (cannonWorkshop?.shadowVerts?.size ?: 0) +
+                    (university?.shadowVerts?.size ?: 0) +
+                    (researchInstitute?.shadowVerts?.size ?: 0) +
+                    (sanctuary?.shadowVerts?.size ?: 0) +
                     flowerMeadows.shadowVerts.size +
                     mudflats.shadowVerts.size +
                     (citadelWall?.shadowVerts?.size ?: 0)
@@ -1557,6 +1582,9 @@ object WorldTerrainZonesBuilder {
             arrowWorkshop?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
             pikeWorkshop?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
             cannonWorkshop?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            university?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            researchInstitute?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            sanctuary?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
             if (flowerMeadows.shadowVerts.isNotEmpty()) {
                 System.arraycopy(flowerMeadows.shadowVerts, 0, combinedShadows, sOff, flowerMeadows.shadowVerts.size)
                 sOff += flowerMeadows.shadowVerts.size
@@ -1604,6 +1632,9 @@ object WorldTerrainZonesBuilder {
                     (arrowWorkshop?.waterVerts?.size ?: 0) +
                     (pikeWorkshop?.waterVerts?.size ?: 0) +
                     (cannonWorkshop?.waterVerts?.size ?: 0) +
+                    (university?.waterVerts?.size ?: 0) +
+                    (researchInstitute?.waterVerts?.size ?: 0) +
+                    (sanctuary?.waterVerts?.size ?: 0) +
                     mudflats.waterVerts.size
             )
             var wOff = 0
@@ -1638,6 +1669,9 @@ object WorldTerrainZonesBuilder {
             arrowWorkshop?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
             pikeWorkshop?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
             cannonWorkshop?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            university?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            researchInstitute?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            sanctuary?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
             if (mudflats.waterVerts.isNotEmpty()) {
                 System.arraycopy(mudflats.waterVerts, 0, combinedWater, wOff, mudflats.waterVerts.size)
                 wOff += mudflats.waterVerts.size
@@ -3546,7 +3580,7 @@ object WorldTerrainZonesBuilder {
         }
 
         // 1. INNER EMERALD LAKE (standalone meadow lake; inner valley river removed)
-        if (includeAurelia) {
+        if (includeAurelia && !WorldGeography.isCentralSeaMode) {
             for (iz in 0 until rows) {
                 val z0 = minZ + iz * step
                 val z1 = z0 + step

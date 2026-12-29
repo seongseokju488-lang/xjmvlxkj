@@ -566,8 +566,15 @@ internal object WorldTextileCommon {
         }
     }
 
-    /** Lightweight 11-float vertex buffer for articulated 1.74m worker meshes. */
-    class WorkerVertBuf {
+    /**
+     * Lightweight 11-float vertex buffer for articulated 1.74m worker meshes.
+     * Encodes vertex-shader bone IDs into `aUv.y = 0.5f + bone * 10f` (matching MAIN_VS modes 25.0/25.6/26.0):
+     *   - Bone 0: Left/Right legs & boots strictly on one side of x=0 (never aprons/belts/props!)
+     *   - Bone 1: Torso, coat, belt, apron, neck, head, hat & rigid held props
+     *   - Bone 2: Left arm (+X shoulder/sleeve/forearm)
+     *   - Bone 3: Right arm (-X shoulder/sleeve/forearm)
+     */
+    class WorkerVertBuf(private val defaultBone: Int = -1) {
         var data = FloatArray(1536 * VERTEX_FLOATS)
         var size = 0
 
@@ -580,7 +587,8 @@ internal object WorldTextileCommon {
             x0: Float, y0: Float, z0: Float,
             x1: Float, y1: Float, z1: Float,
             x2: Float, y2: Float, z2: Float,
-            sr: Float, sg: Float, sb: Float
+            sr: Float, sg: Float, sb: Float,
+            bone: Int = -1
         ) {
             val ux = x1 - x0; val uy = y1 - y0; val uz = z1 - z0
             val vx = x2 - x0; val vy = y2 - y0; val vz = z2 - z0
@@ -590,23 +598,45 @@ internal object WorldTextileCommon {
             val len = sqrt(nx * nx + ny * ny + nz * nz)
             if (len > 1e-6f) { nx /= len; ny /= len; nz /= len } else { nx = 0f; ny = 1f; nz = 0f }
             val lr = lin(sr); val lg = lin(sg); val lb = lin(sb)
+            val resolvedBone = when {
+                bone >= 0 -> bone
+                defaultBone >= 0 -> defaultBone
+                else -> 1
+            }
+            val bv = 0.5f + resolvedBone * 10f
             ensure(3 * VERTEX_FLOATS)
-            fun v(px: Float, py: Float, pz: Float, u: Float, vv: Float) {
+            fun v(px: Float, py: Float, pz: Float, u: Float) {
                 data[size++] = px; data[size++] = py; data[size++] = pz
                 data[size++] = nx; data[size++] = ny; data[size++] = nz
-                data[size++] = u; data[size++] = vv
+                data[size++] = u; data[size++] = bv
                 data[size++] = lr; data[size++] = lg; data[size++] = lb
             }
-            v(x0, y0, z0, 0f, 0f); v(x1, y1, z1, 1f, 0f); v(x2, y2, z2, 0.5f, 1f)
+            v(x0, y0, z0, 0f); v(x1, y1, z1, 1f); v(x2, y2, z2, 0.5f)
         }
 
-        fun addBox(cx: Float, y0: Float, cz: Float, w: Float, h: Float, d: Float, sr: Float, sg: Float, sb: Float) {
+        fun addBox(
+            cx: Float, y0: Float, cz: Float, w: Float, h: Float, d: Float,
+            sr: Float, sg: Float, sb: Float,
+            bone: Int = -1
+        ) {
             val x0 = cx - w * 0.5f; val x1 = cx + w * 0.5f
             val y1 = y0 + h
             val z0 = cz - d * 0.5f; val z1 = cz + d * 0.5f
+            val resolvedBone = when {
+                bone >= 0 -> bone
+                defaultBone >= 0 -> defaultBone
+                // Legs & Boots ONLY: strictly on one side of x=0, below hip, near leg column
+                y1 <= 0.86f && kotlin.math.abs(cx) in 0.055f..0.16f && (x0 * x1 > 0f) && kotlin.math.abs(cz) <= 0.12f -> 0
+                // Left Arm (+X shoulder/sleeve/forearm)
+                cx >= 0.17f && y0 >= 0.80f && y1 <= 1.46f && kotlin.math.abs(cz) <= 0.22f -> 2
+                // Right Arm (-X shoulder/sleeve/forearm)
+                cx <= -0.17f && y0 >= 0.80f && y1 <= 1.46f && kotlin.math.abs(cz) <= 0.22f -> 3
+                // Torso, Apron, Belt, Waist Quiver, Neck, Head, Hat & Rigid Props -> Bone 1
+                else -> 1
+            }
             fun q(ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, dx: Float, dy: Float, dz: Float, ex: Float, ey: Float, ez: Float, m: Float) {
-                pushTri(ax, ay, az, bx, by, bz, dx, dy, dz, sr * m, sg * m, sb * m)
-                pushTri(ax, ay, az, dx, dy, dz, ex, ey, ez, sr * m, sg * m, sb * m)
+                pushTri(ax, ay, az, bx, by, bz, dx, dy, dz, sr * m, sg * m, sb * m, resolvedBone)
+                pushTri(ax, ay, az, dx, dy, dz, ex, ey, ez, sr * m, sg * m, sb * m, resolvedBone)
             }
             q(x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, 1.00f)
             q(x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0, 0.90f)

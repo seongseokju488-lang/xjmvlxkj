@@ -2075,6 +2075,7 @@ object WorldSettlementBuilder {
         // mathematically shared curve junctions (ZERO dead-ends, ZERO wall collisions!).
         // =========================================================================
         val ls = WorldGeography.OUTER_LANDMARK_SCALE
+        if (!WorldGeography.isCentralSeaMode) {
 
         // --- A. WEST GATEWAY & WEST MILITARY / INDUSTRIAL SPINE (x = -124.5) ---
         val westHwy = RoadCurve(-57.94f, 11.0f, -84.0f, 11.0f, -118.0f, 16.0f, -148.5f, 16.0f)
@@ -2465,6 +2466,69 @@ object WorldSettlementBuilder {
             widthStart = 2.6f, widthEnd = 2.5f,
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
         )
+        // 9. Cannon Foundry East -> Royal Grand University West Cloister Gate (NE Royal Academic Promenade West)
+        b.addCurvedDirtRoad(
+            WorldGeography.CANNON_WORKSHOP_X + 20.4f * ls, WorldGeography.CANNON_WORKSHOP_Z,
+            122.0f, -198.0f,
+            130.0f, WorldGeography.UNIVERSITY_Z + 9.3f * ls,
+            WorldGeography.UNIVERSITY_X - 22.0f * ls, WorldGeography.UNIVERSITY_Z + 9.3f * ls,
+            widthStart = 2.6f, widthEnd = 2.8f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // 10. Royal Grand University East Cloister Gate -> Imperial Research Institute West Gate (Academic Promenade Bridge)
+        b.addCurvedDirtRoad(
+            WorldGeography.UNIVERSITY_X + 22.0f * ls, WorldGeography.UNIVERSITY_Z + 9.3f * ls,
+            179.0f, WorldGeography.UNIVERSITY_Z + 9.3f * ls,
+            188.0f, WorldGeography.RESEARCH_INSTITUTE_Z + 9.0f * ls,
+            WorldGeography.RESEARCH_INSTITUTE_X - 21.0f * ls, WorldGeography.RESEARCH_INSTITUTE_Z + 9.0f * ls,
+            widthStart = 2.8f, widthEnd = 2.8f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // 11. Royal Grand University South Ceremonial Portal -> Weaving Mill North Gate
+        b.addCurvedDirtRoad(
+            WorldGeography.UNIVERSITY_X, WorldGeography.UNIVERSITY_Z + 17.5f * ls,
+            154.0f, -181.0f,
+            152.5f, -173.0f,
+            WorldGeography.WEAVING_MILL_X, WorldGeography.WEAVING_MILL_Z - 16.5f * ls,
+            widthStart = 2.8f, widthEnd = 2.6f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // 12. Imperial Research Institute South Gate -> Silkworm Farm North Gate
+        b.addCurvedDirtRoad(
+            WorldGeography.RESEARCH_INSTITUTE_X, WorldGeography.RESEARCH_INSTITUTE_Z + 17.0f * ls,
+            211.0f, -180.0f,
+            209.5f, -170.0f,
+            WorldGeography.SILKWORM_FARM_X, WorldGeography.SILKWORM_FARM_Z - 16.5f * ls,
+            widthStart = 2.6f, widthEnd = 2.5f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // 13. Silkworm Farm East Gate -> Grand Imperial Sanctuary West Pilgrim Gate (Sacred Pilgrimage Avenue)
+        b.addCurvedDirtRoad(
+            WorldGeography.SILKWORM_FARM_X + 20.5f * ls, WorldGeography.SILKWORM_FARM_Z,
+            234.0f, -145.0f,
+            243.0f, WorldGeography.SANCTUARY_Z + 7.9f * ls,
+            WorldGeography.SANCTUARY_X - 22.5f * ls, WorldGeography.SANCTUARY_Z + 7.9f * ls,
+            widthStart = 2.6f, widthEnd = 2.8f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // 14. Imperial Research Institute East Gate -> Grand Imperial Sanctuary West Pilgrim Approach (Academic-Sacred Promenade)
+        b.addCurvedDirtRoad(
+            WorldGeography.RESEARCH_INSTITUTE_X + 21.0f * ls, WorldGeography.RESEARCH_INSTITUTE_Z + 9.0f * ls,
+            238.0f, -184.0f,
+            241.0f, -162.0f,
+            WorldGeography.SANCTUARY_X - 22.5f * ls, WorldGeography.SANCTUARY_Z + 7.9f * ls,
+            widthStart = 2.6f, widthEnd = 2.8f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // 15. Grand Imperial Sanctuary South Triumphal Portal -> Glassworks East-South Pilgrim Way
+        b.addCurvedDirtRoad(
+            WorldGeography.SANCTUARY_X, WorldGeography.SANCTUARY_Z + 18.0f * ls,
+            266.0f, -116.0f,
+            248.0f, -100.0f,
+            WorldGeography.GLASSWORKS_X + 20.5f * ls, WorldGeography.GLASSWORKS_Z,
+            widthStart = 2.8f, widthEnd = 2.5f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
         addAnnoSettlement(
             16f, -142f, scale = 1.08f, houseCount = 8, style = RegionStyle.EUROPEAN,
             hasMarketHall = false, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true,
@@ -2792,6 +2856,7 @@ object WorldSettlementBuilder {
         b.flushDirtRoadChunk()
         addAnnoSettlement(-1120f, -280f, scale = 3.6f, houseCount = 12, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true, skipEastSpoke = true, skipNorthSpoke = true, skipSouthSpoke = true)
         addAnnoSettlement(-640f, 560f, scale = 3.5f, houseCount = 10, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = false, hasPasture = true, hasWheat = true, skipEastSpoke = true, skipWestSpoke = true)
+        }
 
         // Helper guaranteeing every outer-continent settlement sits strictly on dry flat-to-rolling land,
         // completely clear of every river, lake, ocean shoreline, and specialized mine/quarry/forest zone.
@@ -2842,6 +2907,82 @@ object WorldSettlementBuilder {
                 bPt[0] - nx * tuckB, bPt[1] - nz * tuckB, -nx, -nz,
                 w0, w1, maxStep = maxStep
             )
+        }
+
+        if (WorldGeography.isCentralSeaMode) {
+            // =========================================================================
+            // CENTRAL SEA RING PORTS, PROVINCIAL MARKET TOWNS & CIRCULAR COASTAL ROADS
+            // (100% Locked-Zone Anno 1800 Temperate Architecture — ZERO underwater (0,0) suburbs!)
+            // =========================================================================
+            val resolvedById = HashMap<String, FloatArray>(CentralSeaSpec.ringCities.size)
+            for ((idx, city) in CentralSeaSpec.ringCities.withIndex()) {
+                val spot = findSafeDrySpot(city.x, city.z) ?: continue
+                resolvedById[city.id] = spot
+                addAnnoSettlement(
+                    spot[0], spot[1],
+                    scale = city.scale,
+                    houseCount = city.houses,
+                    style = if (city.isCoastalPort) RegionStyle.COASTAL else RegionStyle.EUROPEAN,
+                    hasMarketHall = true,
+                    hasWarehouse = true,
+                    hasPasture = !city.isCoastalPort || idx % 2 == 0,
+                    hasWheat = true,
+                    hasTower = city.isCoastalPort || idx % 2 == 0
+                )
+            }
+            // Radial provincial highways connecting each inner-sea coastal port to its outer market town
+            val radialPairs = arrayOf(
+                "city_cs_south_port" to "city_cs_south_rim",
+                "city_cs_se_port" to "city_cs_se_town",
+                "city_cs_east_port" to "city_cs_east_plain",
+                "city_cs_ne_port" to "city_cs_ne_town",
+                "city_cs_north_port" to "city_cs_north_rim",
+                "city_cs_nw_port" to "city_cs_nw_town",
+                "city_cs_west_port" to "city_cs_west_plain",
+                "city_cs_sw_port" to "city_cs_sw_town"
+            )
+            for ((aId, bId) in radialPairs) {
+                connectResolvedTowns(resolvedById[aId], resolvedById[bId], 13.5f, 13.0f, maxStep = 64f)
+            }
+            // Outer continental ring highway linking all 8 provincial market towns (100% dry land!)
+            val outerRingPairs = arrayOf(
+                "city_cs_south_rim" to "city_cs_se_town",
+                "city_cs_se_town" to "city_cs_east_plain",
+                "city_cs_east_plain" to "city_cs_ne_town",
+                "city_cs_ne_town" to "city_cs_north_rim",
+                "city_cs_north_rim" to "city_cs_nw_town",
+                "city_cs_nw_town" to "city_cs_west_plain",
+                "city_cs_west_plain" to "city_cs_sw_town",
+                "city_cs_sw_town" to "city_cs_south_rim"
+            )
+            for ((aId, bId) in outerRingPairs) {
+                connectResolvedTowns(resolvedById[aId], resolvedById[bId], 13.0f, 13.0f, maxStep = 72f)
+            }
+            // Scenic circular inner-sea promenade highway curving gently along the dry circular shoreline!
+            val coastalLoop = arrayOf(
+                "city_cs_south_port", "city_cs_se_port", "city_cs_east_port", "city_cs_ne_port",
+                "city_cs_north_port", "city_cs_nw_port", "city_cs_west_port", "city_cs_sw_port"
+            )
+            for (i in coastalLoop.indices) {
+                val a = resolvedById[coastalLoop[i]] ?: continue
+                val bPt = resolvedById[coastalLoop[(i + 1) % coastalLoop.size]] ?: continue
+                // Outward-bowed tangent vectors perpendicular to each port's radial vector trace the circle arc cleanly
+                val rA = max(1f, hypot(a[0], a[1]))
+                val rB = max(1f, hypot(bPt[0], bPt[1]))
+                // Cross product determines CCW/CW orientation along the ring
+                val cross = a[0] * bPt[1] - a[1] * bPt[0]
+                val sgn = if (cross >= 0f) 1f else -1f
+                val tAx = -a[1] / rA * sgn
+                val tAz = a[0] / rA * sgn
+                val tBx = bPt[1] / rB * sgn
+                val tBz = -bPt[0] / rB * sgn
+                addHighway(
+                    a[0] + tAx * 22f, a[1] + tAz * 22f, tAx, tAz,
+                    bPt[0] + tBx * 22f, bPt[1] + tBz * 22f, tBx, tBz,
+                    12.5f, 12.5f, maxStep = 64f
+                )
+            }
+            return b.build()
         }
 
         if (WorldGeography.isRealEarthMode) {

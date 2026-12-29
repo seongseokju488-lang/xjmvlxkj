@@ -761,7 +761,7 @@ object WorldHarborBuilder {
             ensure(VERTEX_FLOATS)
             verts[size++] = x; verts[size++] = y; verts[size++] = z
             verts[size++] = nx; verts[size++] = ny; verts[size++] = nz
-            verts[size++] = bone.toFloat(); verts[size++] = 0.5f
+            verts[size++] = 0.5f; verts[size++] = 0.5f + bone * 10f
             verts[size++] = lr; verts[size++] = lg; verts[size++] = lb
         }
 

@@ -7,11 +7,28 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 data class WorldFortressWallData(
     val matChunks: List<WorldMatChunk>,
     val shadowVerts: FloatArray
+)
+
+/**
+ * Stationed Royal Citadel Rampart Archer post standing atop the cobblestone wall-walk
+ * (`chemin de ronde`), facing outward over the battlements at uniform intervals.
+ */
+data class WallArcherPost(
+    val x: Float,
+    val y: Float,
+    val z: Float,
+    val yaw: Float,
+    val outX: Float,
+    val outZ: Float,
+    val phase: Float,
+    val style: Int,
+    val stretchId: Int
 )
 
 /**
@@ -38,6 +55,14 @@ object WorldFortressWallBuilder {
 
     private const val TWO_PI = (PI * 2.0).toFloat()
     private const val OCT_OFFSET = (PI / 8.0).toFloat()
+
+    internal const val CURTAIN_WALL_H = 8.1f
+    internal const val WALKWAY_DECK_Y_OFFSET = CURTAIN_WALL_H + 0.24f // 8.34f exact cobblestone rampart top
+    internal const val WALL_ARCHER_SPACING = 15.0f                    // Balanced ~4-5 archers per watchtower bay
+    internal const val WALL_ARCHER_OUTWARD_OFFSET = 0.62f             // Inside ±1.62u walkway, clear of outer parapet
+    internal const val WATCHTOWER_CLEARANCE = 6.0f
+    internal const val WATER_BASTION_CLEARANCE = 6.8f
+    internal const val GATEHOUSE_CLEARANCE = 13.6f
 
     private fun terrainY(x: Float, z: Float): Float = WallMeshBuilder.terrainY(x, z)
 
@@ -679,7 +704,7 @@ object WorldFortressWallBuilder {
         val ay = terrainY(a.x, a.z)
         val by = terrainY(b.x, b.z)
 
-        val wallH = 8.1f
+        val wallH = CURTAIN_WALL_H
         val onMud = a.isMudflat || b.isMudflat
         val footDepth = if (onMud) 7.8f else 5.8f
         val tx = dx / segLen; val tz = dz / segLen
@@ -898,16 +923,55 @@ object WorldFortressWallBuilder {
         m.addGroundShadow((a.x + b.x) * 0.5f, (a.z + b.z) * 0.5f, segLen * 0.56f, 3.95f, rotY)
     }
 
-    fun buildCitadelWall(): WorldFortressWallData {
-        val plan = WorldGeography.citadelWallPlan
-        val m = WallMeshBuilder()
+    private data class TowerPlacement(
+        val x: Float,
+        val z: Float,
+        val rotY: Float,
+        val isWaterBastion: Boolean,
+        val isMudflat: Boolean,
+        val useCopperRoof: Boolean,
+        val waterDirAngle: Float
+    )
+
+    private data class GatePlacement(
+        val x: Float,
+        val z: Float,
+        val rotY: Float,
+        val isMudflat: Boolean
+    )
+
+    private data class WallObstacle(
+        val x: Float,
+        val z: Float,
+        val clearRadius: Float
+    )
+
+    private data class SpanLayout(
+        val span: WorldGeography.CitadelWallSpan,
+        val gateSkipSegs: Set<Int>,
+        val gates: List<GatePlacement>,
+        val towers: List<TowerPlacement>
+    )
+
+    private data class WallLayout(
+        val spans: List<SpanLayout>,
+        val obstacles: List<WallObstacle>
+    )
+
+    /**
+     * Single-source-of-truth layout solver for all bastion towers, water-abutment towers,
+     * gatehouses, and active curtain wall segments so masonry geometry and stationed rampart
+     * archers agree with 100% geometric exactness.
+     */
+    private fun computeWallLayout(plan: WorldGeography.CitadelWallPlan): WallLayout {
+        val spanLayouts = ArrayList<SpanLayout>(plan.drySpans.size)
+        val obstacles = ArrayList<WallObstacle>(48)
         var towerCounter = 0
 
         for (span in plan.drySpans) {
             val nodes = span.nodes
             if (nodes.size < 2) continue
 
-            // Identify indices covered by a gatehouse opening (±1 node around gate node)
             val gateIndices = HashSet<Int>()
             val gateSkipSegs = HashSet<Int>()
             for (i in nodes.indices) {
@@ -918,37 +982,30 @@ object WorldFortressWallBuilder {
                 }
             }
 
-            // 1. Place monumental Water-Abutment Bastion Towers at dry water-edge endpoints (Condition 3!)
+            val towers = ArrayList<TowerPlacement>(16)
+            val gates = ArrayList<GatePlacement>(6)
+
             if (span.startsAtWater) {
                 val n0 = nodes[0]; val n1 = nodes[1]
                 val rot = atan2(n1.z - n0.z, n1.x - n0.x)
                 val towardWater = rot + PI.toFloat()
-                addBastionTower(
-                    m, n0.x, n0.z, rot,
-                    isWaterBastion = true, isMudflat = n0.isMudflat,
-                    useCopperRoof = true, waterDirAngle = towardWater
-                )
+                towers.add(TowerPlacement(n0.x, n0.z, rot, isWaterBastion = true, isMudflat = n0.isMudflat, useCopperRoof = true, waterDirAngle = towardWater))
+                obstacles.add(WallObstacle(n0.x, n0.z, WATER_BASTION_CLEARANCE))
             }
             if (span.endsAtWater) {
                 val nl = nodes[nodes.size - 1]; val np = nodes[nodes.size - 2]
                 val rot = atan2(nl.z - np.z, nl.x - np.x)
-                addBastionTower(
-                    m, nl.x, nl.z, rot,
-                    isWaterBastion = true, isMudflat = nl.isMudflat,
-                    useCopperRoof = true, waterDirAngle = rot
-                )
+                towers.add(TowerPlacement(nl.x, nl.z, rot, isWaterBastion = true, isMudflat = nl.isMudflat, useCopperRoof = true, waterDirAngle = rot))
+                obstacles.add(WallObstacle(nl.x, nl.z, WATER_BASTION_CLEARANCE))
             }
 
-            // 2. Build continuous curtain wall segments, gatehouses, and rhythmic octagonal watchtowers
             var distSinceTower = 0f
-            var uOffset = 0f
             for (i in 0 until nodes.size - 1) {
                 val a = nodes[i]
                 val b = nodes[i + 1]
                 val segLen = hypot(b.x - a.x, b.z - a.z)
 
                 if (i in gateIndices) {
-                    // Align gatehouse strictly perpendicular to exact outward road normal (outX, outZ)
                     val gateRot = if (a.outX * a.outX + a.outZ * a.outZ > 0.25f) {
                         atan2(a.outX, -a.outZ)
                     } else {
@@ -956,18 +1013,13 @@ object WorldFortressWallBuilder {
                         val next = nodes[min(nodes.size - 1, i + 1)]
                         atan2(next.z - prev.z, next.x - prev.x)
                     }
-                    addGrandGatehouse(m, a.x, a.z, gateRot, isMudflat = a.isMudflat)
+                    gates.add(GatePlacement(a.x, a.z, gateRot, isMudflat = a.isMudflat))
+                    obstacles.add(WallObstacle(a.x, a.z, GATEHOUSE_CLEARANCE))
                     distSinceTower = 0f
                 }
 
-                if (i !in gateSkipSegs) {
-                    addCurtainWallSegment(m, a, b, i, uOffset)
-                }
-
-                uOffset += segLen
                 distSinceTower += segLen
 
-                // Place a fortified octagonal watchtower every ~82u (or at strong wall corners)
                 val nearEndpoint = (i < 3) || (i > nodes.size - 5)
                 val nearGate = gateIndices.any { abs(it - (i + 1)) <= 3 }
                 if (!nearEndpoint && !nearGate && i + 2 < nodes.size) {
@@ -979,18 +1031,204 @@ object WorldFortressWallBuilder {
                     val sharpCorner = dAng > 0.36f && distSinceTower > 36f
                     if (distSinceTower >= 82f || sharpCorner) {
                         val avgRot = atan2(cNode.z - a.z, cNode.x - a.x)
-                        addBastionTower(
-                            m, b.x, b.z, avgRot,
-                            isWaterBastion = false,
-                            isMudflat = b.isMudflat,
-                            useCopperRoof = (towerCounter % 3 == 0)
+                        towers.add(
+                            TowerPlacement(
+                                b.x, b.z, avgRot,
+                                isWaterBastion = false,
+                                isMudflat = b.isMudflat,
+                                useCopperRoof = (towerCounter % 3 == 0),
+                                waterDirAngle = avgRot
+                            )
                         )
+                        obstacles.add(WallObstacle(b.x, b.z, WATCHTOWER_CLEARANCE))
                         towerCounter++
                         distSinceTower = 0f
                     }
                 }
+            }
 
-                // Flush every 12 segments for tight per-section frustum culling & safe 16-bit chunk sizes
+            spanLayouts.add(SpanLayout(span, gateSkipSegs, gates, towers))
+        }
+
+        return WallLayout(spanLayouts, obstacles)
+    }
+
+    /**
+     * Computes evenly spaced, outward-facing Royal Archers stationed along the cobblestone
+     * rampart walkway (`chemin de ronde`) of every unobstructed curtain wall stretch.
+     *
+     * Every archer is symmetrically centered within each curtain stretch between bastion towers
+     * and gatehouses at ~[WALL_ARCHER_SPACING] intervals (approx. 4–5 archers per watchtower bay),
+     * planted flush on the cobblestone deck (`gy + 8.34u`), and strictly clear of all towers/gates/water.
+     */
+    fun buildWallArcherPosts(plan: WorldGeography.CitadelWallPlan = WorldGeography.citadelWallPlan): List<WallArcherPost> {
+        val layout = computeWallLayout(plan)
+        val obstacles = layout.obstacles
+        val posts = ArrayList<WallArcherPost>(144)
+
+        data class SamplePt(
+            val x: Float,
+            val z: Float,
+            val gy: Float,
+            val outX: Float,
+            val outZ: Float,
+            val arcS: Float
+        )
+
+        fun isClearOfObstacles(px: Float, pz: Float): Boolean {
+            for (obs in obstacles) {
+                val dx = px - obs.x
+                val dz = pz - obs.z
+                if (dx * dx + dz * dz < obs.clearRadius * obs.clearRadius) return false
+            }
+            return true
+        }
+
+        var stretchId = 0
+        fun emitStretch(pts: List<SamplePt>) {
+            if (pts.size < 2) return
+            val totalLen = pts.last().arcS
+            if (totalLen < 8.0f) return
+            val count = max(1, (totalLen / WALL_ARCHER_SPACING).roundToInt())
+            val step = totalLen / count.toFloat()
+            val curStretchId = stretchId++
+
+            var cursor = 0
+            for (k in 0 until count) {
+                val targetS = (k + 0.5f) * step
+                while (cursor + 1 < pts.size - 1 && pts[cursor + 1].arcS < targetS) {
+                    cursor++
+                }
+                val p0 = pts[cursor]
+                val p1 = pts[min(cursor + 1, pts.size - 1)]
+                val segS = max(1e-4f, p1.arcS - p0.arcS)
+                val f = ((targetS - p0.arcS) / segS).coerceIn(0f, 1f)
+
+                val cx = p0.x + (p1.x - p0.x) * f
+                val cz = p0.z + (p1.z - p0.z) * f
+                val gy = p0.gy + (p1.gy - p0.gy) * f
+                val rawOx = p0.outX + (p1.outX - p0.outX) * f
+                val rawOz = p0.outZ + (p1.outZ - p0.outZ) * f
+                val oLen = max(1e-4f, hypot(rawOx, rawOz))
+                val outX = rawOx / oLen
+                val outZ = rawOz / oLen
+
+                val idx = posts.size
+                posts.add(
+                    WallArcherPost(
+                        x = cx + outX * WALL_ARCHER_OUTWARD_OFFSET,
+                        y = gy + WALKWAY_DECK_Y_OFFSET,
+                        z = cz + outZ * WALL_ARCHER_OUTWARD_OFFSET,
+                        yaw = atan2(outX, outZ),
+                        outX = outX,
+                        outZ = outZ,
+                        phase = idx * 1.37f + 0.35f,
+                        style = idx % 4,
+                        stretchId = curStretchId
+                    )
+                )
+            }
+        }
+
+        val currentStretch = ArrayList<SamplePt>(180)
+        for (sl in layout.spans) {
+            val nodes = sl.span.nodes
+            val gateSkipSegs = sl.gateSkipSegs
+            currentStretch.clear()
+
+            for (i in 0 until nodes.size - 1) {
+                if (i in gateSkipSegs) {
+                    if (currentStretch.isNotEmpty()) {
+                        emitStretch(currentStretch)
+                        currentStretch.clear()
+                    }
+                    continue
+                }
+                val a = nodes[i]
+                val b = nodes[i + 1]
+                val dx = b.x - a.x
+                val dz = b.z - a.z
+                val segLen = hypot(dx, dz)
+                if (segLen < 0.25f) continue
+
+                val ay = terrainY(a.x, a.z)
+                val by = terrainY(b.x, b.z)
+
+                // Exact outward normal perpendicular to this curtain wall segment
+                var segOutX = -dz / segLen
+                var segOutZ = dx / segLen
+                val avgNodeOutX = a.outX + b.outX
+                val avgNodeOutZ = a.outZ + b.outZ
+                if (segOutX * avgNodeOutX + segOutZ * avgNodeOutZ < 0f) {
+                    segOutX = -segOutX
+                    segOutZ = -segOutZ
+                }
+
+                val subSteps = max(2, (segLen / 0.5f).roundToInt())
+                for (si in 0..subSteps) {
+                    if (si == 0 && currentStretch.isNotEmpty()) continue
+                    val t = si.toFloat() / subSteps
+                    val px = a.x + dx * t
+                    val pz = a.z + dz * t
+                    val pgy = ay + (by - ay) * t
+                    if (isClearOfObstacles(px, pz)) {
+                        val arcS = if (currentStretch.isEmpty()) {
+                            0f
+                        } else {
+                            val prev = currentStretch.last()
+                            prev.arcS + hypot(px - prev.x, pz - prev.z)
+                        }
+                        currentStretch.add(SamplePt(px, pz, pgy, segOutX, segOutZ, arcS))
+                    } else if (currentStretch.isNotEmpty()) {
+                        emitStretch(currentStretch)
+                        currentStretch.clear()
+                    }
+                }
+            }
+            if (currentStretch.isNotEmpty()) {
+                emitStretch(currentStretch)
+                currentStretch.clear()
+            }
+        }
+
+        return posts
+    }
+
+    fun buildCitadelWall(): WorldFortressWallData {
+        val plan = WorldGeography.citadelWallPlan
+        val layout = computeWallLayout(plan)
+        val m = WallMeshBuilder()
+
+        for (sl in layout.spans) {
+            val nodes = sl.span.nodes
+            val gateSkipSegs = sl.gateSkipSegs
+
+            // 1. Build all monumental Water-Abutment & Periodic Octagonal Bastion Towers
+            for (tw in sl.towers) {
+                addBastionTower(
+                    m, tw.x, tw.z, tw.rotY,
+                    isWaterBastion = tw.isWaterBastion,
+                    isMudflat = tw.isMudflat,
+                    useCopperRoof = tw.useCopperRoof,
+                    waterDirAngle = tw.waterDirAngle
+                )
+            }
+
+            // 2. Build all Grand Twin-Tower Vaulted Gatehouses
+            for (gt in sl.gates) {
+                addGrandGatehouse(m, gt.x, gt.z, gt.rotY, isMudflat = gt.isMudflat)
+            }
+
+            // 3. Build continuous curtain wall segments with tight per-section chunk flushing
+            var uOffset = 0f
+            for (i in 0 until nodes.size - 1) {
+                val a = nodes[i]
+                val b = nodes[i + 1]
+                val segLen = hypot(b.x - a.x, b.z - a.z)
+                if (i !in gateSkipSegs) {
+                    addCurtainWallSegment(m, a, b, i, uOffset)
+                }
+                uOffset += segLen
                 if (i > 0 && i % 12 == 0) {
                     m.flushChunk()
                 }

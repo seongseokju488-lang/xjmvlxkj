@@ -188,8 +188,8 @@ internal object WorldMarketplaceDetails {
                         val fy = yTop + 0.22f + ((fi + i) % 2) * 0.045f
                         m.addSphere(MatId.CANVAS_COLOR, wx(fu, fw), fy, wz(fu, fw), rad, rad * 0.92f, rad, 3, 6, fc[0], fc[1], fc[2])
                         if (fi == 4) {
-                            // Tiny green orchard leaf crowning the crate pyramid!
-                            m.addSphere(MatId.TREE_LEAVES, wx(fu + 0.05f, fw), fy + rad + 0.02f, wz(fu + 0.05f, fw), 0.06f, 0.025f, 0.04f, 2, 4, 0.28f, 0.72f, 0.24f)
+                            // Crisp living orchard leaf spray crowning the fruit crate pyramid!
+                            m.addLeafBoughCard(wx(fu + 0.04f, fw), fy + rad + 0.03f, wz(fu + 0.04f, fw), 0.16f, 0.12f, i * 0.8f, 0.45f, 0.28f, 0.62f, 0.22f, row = 0, col = i % 3)
                         }
                     }
                     // Pyramid crest fruit
@@ -324,21 +324,30 @@ internal object WorldMarketplaceDetails {
                         val fw = if (tier == 0) 0.34f else 0.76f
                         val baseH = if (tier == 0) yTop + 0.24f else yTop
                         m.addCylinder(MatId.ROOF_TERRACOTTA, wx(fu, fw), baseH, wz(fu, fw), 0.15f, 0.21f, 0.28f, 8, 0.92f, 0.58f, 0.38f)
-                        m.addSphere(MatId.TREE_LEAVES, wx(fu, fw), baseH + 0.36f, wz(fu, fw), 0.24f, 0.18f, 0.24f, 3, 6, 0.30f, 0.72f, 0.28f)
+                        // Crossed living alpha-cutout leaf sprays cradling each flower bouquet (zero clay blobs!)
+                        m.addLeafBoughCard(wx(fu, fw), baseH + 0.36f, wz(fu, fw), 0.38f, 0.28f, i * 0.7f, 0.26f, 0.28f, 0.62f, 0.24f, row = 0, col = (i + tier) % 3)
+                        m.addLeafBoughCard(wx(fu, fw), baseH + 0.36f, wz(fu, fw), 0.38f, 0.28f, i * 0.7f + 1.57f, 0.26f, 0.26f, 0.58f, 0.22f, row = 0, col = (i + tier + 1) % 3)
                         // 5 distinct sculpted individual blossom buds per bouquet!
                         for (bi in 0 until 5) {
                             val ba = bi * TWO_PI / 5f
                             val rad = if (bi == 0) 0f else 0.13f
-                            val by = if (bi == 0) baseH + 0.56f else baseH + 0.48f
-                            m.addSphere(MatId.CANVAS_COLOR, wx(fu + cos(ba) * rad, fw + sin(ba) * rad), by, wz(fu + cos(ba) * rad, fw + sin(ba) * rad), 0.095f, 0.085f, 0.095f, 3, 5, fc[0], fc[1], fc[2])
+                            val by = if (bi == 0) baseH + 0.54f else baseH + 0.46f
+                            m.addSphere(MatId.CANVAS_COLOR, wx(fu + cos(ba) * rad, fw + sin(ba) * rad), by, wz(fu + cos(ba) * rad, fw + sin(ba) * rad), 0.090f, 0.082f, 0.090f, 3, 5, fc[0], fc[1], fc[2])
                         }
                     }
                 }
-                // Twin front copper flower buckets on the cobblestones
+                // Twin front copper flower buckets on the cobblestones with living leaf cards & clustered blooms
                 for (bi in floatArrayOf(-1.22f, 1.22f)) {
                     m.addCylinder(MatId.CANVAS_COLOR, wx(bi, 1.34f), y0, wz(bi, 1.34f), 0.22f, 0.28f, 0.46f, 9, 0.88f, 0.52f, 0.28f)
-                    m.addSphere(MatId.TREE_LEAVES, wx(bi, 1.34f), y0 + 0.52f, wz(bi, 1.34f), 0.32f, 0.22f, 0.32f, 3, 6, 0.30f, 0.72f, 0.30f)
-                    m.addSphere(MatId.CANVAS_COLOR, wx(bi, 1.34f), y0 + 0.66f, wz(bi, 1.34f), 0.26f, 0.22f, 0.26f, 4, 7, if (bi < 0f) 0.99f else 0.94f, if (bi < 0f) 0.78f else 0.18f, if (bi < 0f) 0.14f else 0.26f)
+                    for (li in 0 until 3) {
+                        val la = li * TWO_PI / 3f
+                        m.addLeafBoughCard(wx(bi, 1.34f), y0 + 0.54f, wz(bi, 1.34f), 0.48f, 0.34f, la, 0.32f, 0.28f, 0.62f, 0.24f, row = 0, col = li % 3)
+                    }
+                    for (fi in 0 until 5) {
+                        val fa = fi * TWO_PI / 5f
+                        val fr = if (fi == 0) 0f else 0.15f
+                        m.addSphere(MatId.CANVAS_COLOR, wx(bi + cos(fa) * fr, 1.34f + sin(fa) * fr), y0 + if (fi == 0) 0.72f else 0.64f, wz(bi + cos(fa) * fr, 1.34f + sin(fa) * fr), 0.105f, 0.095f, 0.105f, 3, 6, if (bi < 0f) 0.99f else 0.94f, if (bi < 0f) 0.78f else 0.18f, if (bi < 0f) 0.14f else 0.26f)
+                    }
                 }
             }
             StallTheme.SPICES -> {
@@ -527,7 +536,15 @@ internal object WorldMarketplaceDetails {
         m.addBox(MatId.TIMBER_BARN, wx - 0.64f, wy0 + 0.88f, wz - 0.25f, wx + 0.14f, wy0 + 1.62f, wz + 0.55f, 0.96f, 0.86f, 0.70f)
         m.addSphere(MatId.CANVAS_COLOR, wx + 0.38f, wy0 + 1.18f, wz + 0.42f, 0.34f, 0.38f, 0.42f, 4, 7, 0.88f, 0.80f, 0.62f, CustomWorldMat.MARKET_AWNING)
         m.addSphere(MatId.CANVAS_COLOR, wx - 0.22f, wy0 + 1.18f, wz + 0.96f, 0.38f, 0.32f, 0.36f, 4, 7, 0.86f, 0.78f, 0.60f, CustomWorldMat.MARKET_AWNING)
-        // Resting front shafts
+        // Handcrafted driver bench seat + wooden footboard + hanging brass wagon lantern + shafts!
+        m.addBox(MatId.TIMBER_BARN, wx - 0.86f, wy0 + 1.26f, wz + 1.18f, wx + 0.86f, wy0 + 1.36f, wz + 1.56f, 0.88f, 0.74f, 0.56f)
+        m.addBox(MatId.TIMBER_DARK, wx - 0.86f, wy0 + 1.36f, wz + 1.14f, wx + 0.86f, wy0 + 1.66f, wz + 1.22f, 0.76f, 0.62f, 0.48f)
+        m.addBox(MatId.TIMBER_DARK, wx - 0.80f, wy0 + 0.86f, wz + 1.58f, wx + 0.80f, wy0 + 0.94f, wz + 1.88f, 0.74f, 0.62f, 0.48f)
+        // Hanging brass lantern on front-right canopy hoop
+        m.addBeam(MatId.CANVAS_COLOR, wx + 0.86f, wy0 + 1.86f, wz + 0.78f, wx + 1.06f, wy0 + 1.86f, wz + 0.94f, 0.014f, 0.014f, 4, 0.20f, 0.22f, 0.26f)
+        m.addCylinder(MatId.CANVAS_COLOR, wx + 1.04f, wy0 + 1.60f, wz + 0.92f, 0.075f, 0.090f, 0.20f, 6, 0.98f, 0.90f, 0.64f)
+        m.addCylinder(MatId.CANVAS_COLOR, wx + 1.04f, wy0 + 1.80f, wz + 0.92f, 0.105f, 0.02f, 0.10f, 6, 0.92f, 0.76f, 0.28f, CustomWorldMat.PALACE_GOLD)
+        // Resting front shafts with forged iron tug-rings
         m.addBeam(MatId.TIMBER_DARK, wx - 0.52f, wy0 + 0.78f, wz + 1.70f, wx - 0.46f, wy0 + 0.14f, wz + 3.12f, 0.055f, 0.045f, 5, 0.86f, 0.76f, 0.64f)
         m.addBeam(MatId.TIMBER_DARK, wx + 0.52f, wy0 + 0.78f, wz + 1.70f, wx + 0.46f, wy0 + 0.14f, wz + 3.12f, 0.055f, 0.045f, 5, 0.86f, 0.76f, 0.64f)
 
@@ -578,12 +595,12 @@ internal object WorldMarketplaceDetails {
         m.addPennantGarland(-12.2f, m.gy(-12.2f, 10.0f) + 2.55f, 10.0f, -7.6f, lampTopY(-7.6f, 8.2f), 8.2f, 0.42f, 7, true)
         m.addPennantGarland(12.2f, m.gy(12.2f, 10.0f) + 2.55f, 10.0f, 7.6f, lampTopY(7.6f, 8.2f), 8.2f, 0.42f, 7, true)
 
-        // 6. 6 Lush Multi-Branch Perimeter Shade Oaks in stone tree-wells framing the Grand Marketplace!
-        m.addShadeOak(-18.2f, -13.6f, 1.05f)
-        m.addShadeOak(18.2f, -13.6f, 1.08f)
-        m.addShadeOak(-18.2f, 14.0f, 1.02f)
-        m.addShadeOak(18.2f, 14.0f, 1.05f)
-        m.addShadeOak(-12.4f, -14.2f, 0.86f)
-        m.addShadeOak(12.4f, -14.2f, 0.88f)
+        // 6. 6 Lush Living Alpha-Cutout Multi-Tiered Shade Oaks in stone tree-wells framing the Grand Marketplace!
+        m.addShadeOak(-18.2f, -13.6f, 1.05f, seed = 1)
+        m.addShadeOak(18.2f, -13.6f, 1.08f, seed = 2)
+        m.addShadeOak(-18.2f, 14.0f, 1.02f, seed = 3)
+        m.addShadeOak(18.2f, 14.0f, 1.05f, seed = 4)
+        m.addShadeOak(-12.4f, -14.2f, 0.86f, seed = 5)
+        m.addShadeOak(12.4f, -14.2f, 0.88f, seed = 6)
     }
 }

@@ -554,7 +554,7 @@ object WorldCoastalEstatesBuilder {
     fun buildSaltWorkerUnitMesh(): CoastalWorkerUnitMesh {
         val body = WorldTextileCommon.WorkerVertBuf()
         val coat = WorldTextileCommon.WorkerVertBuf()
-        val prop = WorldTextileCommon.WorkerVertBuf()
+        val prop = WorldTextileCommon.WorkerVertBuf(defaultBone = 4)
 
         // Sun-tanned legs, dark coastal boots & rolled cotton trousers
         body.addBox(-0.11f, 0.00f, 0.0f, 0.13f, 0.24f, 0.20f, 0.30f, 0.24f, 0.18f)
@@ -585,7 +585,7 @@ object WorldCoastalEstatesBuilder {
     fun buildSugarcaneWorkerUnitMesh(): CoastalWorkerUnitMesh {
         val body = WorldTextileCommon.WorkerVertBuf()
         val coat = WorldTextileCommon.WorkerVertBuf()
-        val prop = WorldTextileCommon.WorkerVertBuf()
+        val prop = WorldTextileCommon.WorkerVertBuf(defaultBone = 4)
 
         // Boots & plantation work trousers
         body.addBox(-0.11f, 0.00f, 0.0f, 0.13f, 0.24f, 0.20f, 0.32f, 0.22f, 0.14f)

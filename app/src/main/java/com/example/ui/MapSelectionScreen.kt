@@ -411,11 +411,13 @@ private fun SavedMapListPane(
                 ) {
                     val isRealEarth = selectedMap.mapMode == com.example.anno3d.WorldMapMode.REAL_EARTH
                     val isSuper = selectedMap.mapMode == com.example.anno3d.WorldMapMode.SUPERCONTINENT
+                    val isCentralSea = selectedMap.mapMode == com.example.anno3d.WorldMapMode.CENTRAL_SEA
                     Text(
                         text = stringResource(
                             when {
                                 isRealEarth -> R.string.map_select_earth_regions_header
                                 isSuper -> R.string.map_select_regions_header
+                                isCentralSea -> R.string.map_select_central_sea_regions_header
                                 else -> R.string.map_select_continents_header
                             }
                         ),
@@ -428,6 +430,7 @@ private fun SavedMapListPane(
                         text = when {
                             isRealEarth -> "실제 지구 · 1/1,000"
                             isSuper -> "단일 초대륙 · ${selectedMap.continents.size}권역"
+                            isCentralSea -> "중앙 원형 내해 · 3:2"
                             else -> "${selectedMap.continents.size}대륙 고정"
                         },
                         fontFamily = RoyalSansFamily,
@@ -703,7 +706,10 @@ private fun SavedMapDetailPane(
                 contentAlignment = Alignment.Center
             ) {
                 val containerAspect = if (maxHeight.value > 0f) maxWidth.value / maxHeight.value else worldAspect
-                val mapModifier = if (selectedMap.mapMode == com.example.anno3d.WorldMapMode.REAL_EARTH) {
+                val preserveExactAspect =
+                    selectedMap.mapMode == com.example.anno3d.WorldMapMode.REAL_EARTH ||
+                        selectedMap.mapMode == com.example.anno3d.WorldMapMode.CENTRAL_SEA
+                val mapModifier = if (preserveExactAspect) {
                     if (containerAspect > worldAspect) {
                         Modifier.fillMaxHeight().width(maxHeight * worldAspect)
                     } else {

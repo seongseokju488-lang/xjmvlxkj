@@ -239,6 +239,15 @@ object WorldFlowerMeadowsBuilder {
         if (abs(wx - WorldGeography.CANNON_WORKSHOP_X) < WorldGeography.CANNON_WORKSHOP_HALF_W * s + 3f &&
             abs(wz - WorldGeography.CANNON_WORKSHOP_Z) < WorldGeography.CANNON_WORKSHOP_HALF_D * s + 3f
         ) return true
+        if (abs(wx - WorldGeography.UNIVERSITY_X) < WorldGeography.UNIVERSITY_HALF_W * s + 3f &&
+            abs(wz - WorldGeography.UNIVERSITY_Z) < WorldGeography.UNIVERSITY_HALF_D * s + 3f
+        ) return true
+        if (abs(wx - WorldGeography.RESEARCH_INSTITUTE_X) < WorldGeography.RESEARCH_INSTITUTE_HALF_W * s + 3f &&
+            abs(wz - WorldGeography.RESEARCH_INSTITUTE_Z) < WorldGeography.RESEARCH_INSTITUTE_HALF_D * s + 3f
+        ) return true
+        if (abs(wx - WorldGeography.SANCTUARY_X) < WorldGeography.SANCTUARY_HALF_W * s + 3f &&
+            abs(wz - WorldGeography.SANCTUARY_Z) < WorldGeography.SANCTUARY_HALF_D * s + 3f
+        ) return true
         return false
     }
 

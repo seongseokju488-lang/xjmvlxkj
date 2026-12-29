@@ -9,7 +9,8 @@ import kotlin.math.sin
 enum class WorldMapMode(val id: String) {
     NINE_CONTINENTS("nine_continents"),
     SUPERCONTINENT("supercontinent"),
-    REAL_EARTH("real_earth")
+    REAL_EARTH("real_earth"),
+    CENTRAL_SEA("central_sea")
 }
 
 /**

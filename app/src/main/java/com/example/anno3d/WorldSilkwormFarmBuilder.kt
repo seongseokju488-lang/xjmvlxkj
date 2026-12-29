@@ -312,7 +312,7 @@ object WorldSilkwormFarmBuilder {
     fun buildSilkwormWorkerUnitMesh(): SilkwormWorkerUnitMesh {
         val body = WorldTextileCommon.WorkerVertBuf()
         val coat = WorldTextileCommon.WorkerVertBuf()
-        val prop = WorldTextileCommon.WorkerVertBuf()
+        val prop = WorldTextileCommon.WorkerVertBuf(defaultBone = 4)
 
         // Boots & linen trousers
         body.addBox(-0.11f, 0.00f, 0.0f, 0.13f, 0.22f, 0.20f, 0.32f, 0.24f, 0.16f)

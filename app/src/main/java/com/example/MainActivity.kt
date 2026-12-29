@@ -225,8 +225,13 @@ private fun AnnoDioramaScreen(
     var atlasBitmap by remember(launchRequest.savedMap.id) { mutableStateOf<Bitmap?>(null) }
     var camTargetX by remember(launchRequest) { mutableFloatStateOf(launchRequest.savedMap.spawnX) }
     var camTargetZ by remember(launchRequest) { mutableFloatStateOf(launchRequest.savedMap.spawnZ) }
-    var regionTitle by remember(launchRequest.savedMap.id) { mutableStateOf("아노 1800 왕관 마을") }
-    var biomeSubtitle by remember(launchRequest.savedMap.id) { mutableStateOf("아우렐리아 중앙 온대 평원") }
+    val isCentralSeaLaunch = launchRequest.savedMap.mapMode == com.example.anno3d.WorldMapMode.CENTRAL_SEA
+    var regionTitle by remember(launchRequest.savedMap.id) {
+        mutableStateOf(if (isCentralSeaLaunch) "남부 왕립 대항구" else "아노 1800 왕관 마을")
+    }
+    var biomeSubtitle by remember(launchRequest.savedMap.id) {
+        mutableStateOf(if (isCentralSeaLaunch) "중앙 내해 대륙 · 남부 해안 온대 평원" else "아우렐리아 중앙 온대 평원")
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -498,7 +503,7 @@ private fun AnnoDioramaScreen(
                                         val normZ = (tapOffset.y / size.height.toFloat()).coerceIn(0f, 1f)
                                         val wx = (normX - 0.5f) * mapW
                                         val wz = (normZ - 0.5f) * mapD
-                                        val targetDist = if (kotlin.math.abs(wx) < 220f && kotlin.math.abs(wz) < 220f) 102f else 1850f
+                                        val targetDist = if (!isCentralSeaLaunch && kotlin.math.abs(wx) < 220f && kotlin.math.abs(wz) < 220f) 102f else 1850f
                                         glViewRef?.renderer?.flyTo(wx, wz, targetDist)
                                     }
                                 }
@@ -513,10 +518,10 @@ private fun AnnoDioramaScreen(
                                 )
                             }
 
-                            // Live village pin & camera crosshair overlay
+                            // Live capital pin & camera crosshair overlay
                             Canvas(modifier = Modifier.fillMaxSize()) {
-                                val vX = size.width * 0.5f
-                                val vY = size.height * 0.5f
+                                val vX = ((launchRequest.savedMap.spawnX / mapW) + 0.5f).coerceIn(0f, 1f) * size.width
+                                val vY = ((launchRequest.savedMap.spawnZ / mapD) + 0.5f).coerceIn(0f, 1f) * size.height
                                 drawCircle(
                                     color = ComposeColor(0xFFFFD97D),
                                     radius = 4.dp.toPx(),
@@ -554,7 +559,7 @@ private fun AnnoDioramaScreen(
                             items(WorldGeography.landmarks, key = { it.id }) { lm ->
                                 Surface(
                                     onClick = {
-                                        if (lm.id == "village") {
+                                        if (lm.id == "village" || lm.id == "central_sea_south_harbor") {
                                             glViewRef?.renderer?.resetView()
                                         } else {
                                             glViewRef?.renderer?.flyTo(lm.x, lm.z, lm.viewDistance)
