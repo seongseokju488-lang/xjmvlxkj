@@ -2313,11 +2313,33 @@ object WorldSettlementBuilder {
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
         )
         // 3. Garment Workshop West Boutique Avenue -> North Suburb East Plaza Edge (tucked cleanly into plaza!)
-        b.addCurvedDirtRoad(
+        val garmentWestCurve = RoadCurve(
             WorldGeography.GARMENT_WORKSHOP_X - 20.2f * ls, WorldGeography.GARMENT_WORKSHOP_Z,
             64.0f, -147.0f,
             42.0f, -143.0f,
-            19.6f, -142.0f,
+            19.6f, -142.0f
+        )
+        emitCurve(
+            garmentWestCurve,
+            widthStart = 2.6f, widthEnd = 2.5f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // 3b. Anno Tavern ("아노 주점") North Coaching Gate -> Cannon Foundry West Highway (exact junction on z = CANNON_WORKSHOP_Z)
+        b.addCurvedDirtRoad(
+            WorldGeography.TAVERN_X, WorldGeography.TAVERN_Z - 14.4f * ls,
+            WorldGeography.TAVERN_X, WorldGeography.TAVERN_Z - 18.5f * ls,
+            WorldGeography.TAVERN_X, WorldGeography.CANNON_WORKSHOP_Z + 4.5f,
+            WorldGeography.TAVERN_X, WorldGeography.CANNON_WORKSHOP_Z,
+            widthStart = 2.6f, widthEnd = 2.6f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // 3c. Anno Tavern ("아노 주점") South Beer-Garden Gate -> Garment Workshop West Boutique Avenue (0.00m curve junction!)
+        val jTavernSouth = garmentWestCurve.pointAtX(WorldGeography.TAVERN_X)
+        b.addCurvedDirtRoad(
+            WorldGeography.TAVERN_X, WorldGeography.TAVERN_Z + 14.4f * ls,
+            WorldGeography.TAVERN_X, WorldGeography.TAVERN_Z + 18.5f * ls,
+            jTavernSouth[0], jTavernSouth[1] - 4.5f,
+            jTavernSouth[0], jTavernSouth[1],
             widthStart = 2.6f, widthEnd = 2.5f,
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
         )
@@ -2344,6 +2366,10 @@ object WorldSettlementBuilder {
         val jGlassEastHwy = eastCitadelInnerA?.pointAtX(202.0f) ?: floatArrayOf(202.0f, 18.0f)
         val jLargeWhEastHwy = eastCitadelInnerA?.pointAtX(218.0f) ?: floatArrayOf(218.0f, 27.0f)
         val jCoachEastHwy = eastCitadelInnerA?.pointAtX(230.0f) ?: floatArrayOf(230.0f, 34.0f)
+        val jBrickEastHwy = eastCitadelInnerA?.pointAtX(WorldGeography.BRICK_FACTORY_X) ?: floatArrayOf(WorldGeography.BRICK_FACTORY_X, 65.0f)
+        val seCitadelInnerA = computeGateInnerCurveA("왕관 남동 성문", 35.4f, 138.0f, 1f, 0f)
+        val jBrickSeHwy = seCitadelInnerA?.pointAtX(216.0f) ?: floatArrayOf(216.0f, 184.0f)
+        val jEngSeHwy = seCitadelInnerA?.pointAtX(WorldGeography.ENGINEER_CAMP_X) ?: floatArrayOf(WorldGeography.ENGINEER_CAMP_X, 174.0f)
 
         // 7. Glassworks South Gate -> exact junction on East Citadel Highway (closes NE Artisan Loop!)
         b.addCurvedDirtRoad(
@@ -2521,12 +2547,30 @@ object WorldSettlementBuilder {
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
         )
         // 15. Grand Imperial Sanctuary South Triumphal Portal -> Glassworks East-South Pilgrim Way
-        b.addCurvedDirtRoad(
+        val sanctuarySouthCurve = RoadCurve(
             WorldGeography.SANCTUARY_X, WorldGeography.SANCTUARY_Z + 18.0f * ls,
             266.0f, -116.0f,
             248.0f, -100.0f,
-            WorldGeography.GLASSWORKS_X + 20.5f * ls, WorldGeography.GLASSWORKS_Z,
-            widthStart = 2.8f, widthEnd = 2.5f,
+            WorldGeography.GLASSWORKS_X + 20.5f * ls, WorldGeography.GLASSWORKS_Z
+        )
+        emitCurve(sanctuarySouthCurve, widthStart = 2.8f, widthEnd = 2.5f, allowLockedCoreBridge = false, maxStepLen = 3.5f)
+        // 16. Woodland Scout Training Camp ("아노 척후병 훈련소") West Ranger Gate -> Sanctuary South Triumphal Portal
+        b.addCurvedDirtRoad(
+            WorldGeography.SCOUT_CAMP_X - 20.2f * ls, WorldGeography.SCOUT_CAMP_Z,
+            304.0f, -134.0f,
+            288.0f, -126.0f,
+            WorldGeography.SANCTUARY_X, WorldGeography.SANCTUARY_Z + 18.0f * ls,
+            widthStart = 2.5f, widthEnd = 2.7f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // 17. Woodland Scout Training Camp South Patrol Gate -> exact junction on Sanctuary-Glassworks Pilgrim Way (closes NE Frontier Loop!)
+        val jScoutPilgrim = sanctuarySouthCurve.pointAtZ(-116.5f)
+        b.addCurvedDirtRoad(
+            WorldGeography.SCOUT_CAMP_X, WorldGeography.SCOUT_CAMP_Z + 16.2f * ls,
+            322.0f, -118.0f,
+            296.0f, -116.5f,
+            jScoutPilgrim[0], jScoutPilgrim[1],
+            widthStart = 2.5f, widthEnd = 2.6f,
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
         )
         addAnnoSettlement(
@@ -2663,6 +2707,42 @@ object WorldSettlementBuilder {
             240.0f, 49.0f,
             jCoachSouthLw[0], jCoachSouthLw[1],
             widthStart = 2.5f, widthEnd = 2.6f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // Victorian Brick Factory ("아노 벽돌 공장") North Freight Avenue -> exact junction on East Citadel Highway
+        b.addCurvedDirtRoad(
+            WorldGeography.BRICK_FACTORY_X, WorldGeography.BRICK_FACTORY_Z - 16.4f * ls,
+            WorldGeography.BRICK_FACTORY_X, 86.0f,
+            WorldGeography.BRICK_FACTORY_X, 75.0f,
+            jBrickEastHwy[0], jBrickEastHwy[1],
+            widthStart = 2.7f, widthEnd = 2.8f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // Victorian Brick Factory West Dispatch Road -> exact junction on Southeast Citadel Highway (closes SE Industrial Loop!)
+        val brickWestCurve = RoadCurve(
+            WorldGeography.BRICK_FACTORY_X - 20.4f * ls, WorldGeography.BRICK_FACTORY_Z,
+            244.0f, 122.0f,
+            230.0f, 154.0f,
+            jBrickSeHwy[0], jBrickSeHwy[1]
+        )
+        emitCurve(brickWestCurve, widthStart = 2.7f, widthEnd = 2.8f, allowLockedCoreBridge = false, maxStepLen = 3.5f)
+        // Combat Engineer Training Camp ("아노 공병 훈련소") South Triumphal Gate -> exact junction on Southeast Citadel Highway
+        b.addCurvedDirtRoad(
+            WorldGeography.ENGINEER_CAMP_X, WorldGeography.ENGINEER_CAMP_Z + 16.4f * ls,
+            WorldGeography.ENGINEER_CAMP_X, 158.0f,
+            WorldGeography.ENGINEER_CAMP_X, 166.0f,
+            jEngSeHwy[0], jEngSeHwy[1],
+            widthStart = 2.7f, widthEnd = 2.8f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // Combat Engineer Training Camp East Supply Gate -> exact junction on Brick Factory West Dispatch Road (closes SE Military-Industrial Loop!)
+        val jEngBrickWest = brickWestCurve.pointAtZ(WorldGeography.ENGINEER_CAMP_Z)
+        b.addCurvedDirtRoad(
+            WorldGeography.ENGINEER_CAMP_X + 20.4f * ls, WorldGeography.ENGINEER_CAMP_Z,
+            216.0f, WorldGeography.ENGINEER_CAMP_Z,
+            228.0f, WorldGeography.ENGINEER_CAMP_Z,
+            jEngBrickWest[0], jEngBrickWest[1],
+            widthStart = 2.6f, widthEnd = 2.7f,
             fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
         )
 
@@ -2942,7 +3022,7 @@ object WorldSettlementBuilder {
                 "city_cs_sw_port" to "city_cs_sw_town"
             )
             for ((aId, bId) in radialPairs) {
-                connectResolvedTowns(resolvedById[aId], resolvedById[bId], 13.5f, 13.0f, maxStep = 64f)
+                connectResolvedTowns(resolvedById[aId], resolvedById[bId], 13.5f, 13.0f, maxStep = 190f)
             }
             // Outer continental ring highway linking all 8 provincial market towns (100% dry land!)
             val outerRingPairs = arrayOf(
@@ -2956,7 +3036,7 @@ object WorldSettlementBuilder {
                 "city_cs_sw_town" to "city_cs_south_rim"
             )
             for ((aId, bId) in outerRingPairs) {
-                connectResolvedTowns(resolvedById[aId], resolvedById[bId], 13.0f, 13.0f, maxStep = 72f)
+                connectResolvedTowns(resolvedById[aId], resolvedById[bId], 13.0f, 13.0f, maxStep = 220f)
             }
             // Scenic circular inner-sea promenade highway curving gently along the dry circular shoreline!
             val coastalLoop = arrayOf(
@@ -2979,7 +3059,7 @@ object WorldSettlementBuilder {
                 addHighway(
                     a[0] + tAx * 22f, a[1] + tAz * 22f, tAx, tAz,
                     bPt[0] + tBx * 22f, bPt[1] + tBz * 22f, tBx, tBz,
-                    12.5f, 12.5f, maxStep = 64f
+                    12.5f, 12.5f, maxStep = 190f
                 )
             }
             return b.build()

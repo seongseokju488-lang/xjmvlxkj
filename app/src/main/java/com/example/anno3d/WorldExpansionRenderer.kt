@@ -148,8 +148,24 @@ class WorldExpansionRenderer {
         val radius: Float
     )
 
-    // Reusable 6-plane Gribb-Hartmann frustum array (a, b, c, d per plane)
-    private val frustumPlanes = FloatArray(24)
+    // Unrolled 6-plane Gribb-Hartmann frustum scalars (eliminates array indexing & loop overhead across thousands of tests/frame)
+    private var p0x = 0f; private var p0y = 0f; private var p0z = 0f; private var p0d = 0f
+    private var p1x = 0f; private var p1y = 0f; private var p1z = 0f; private var p1d = 0f
+    private var p2x = 0f; private var p2y = 0f; private var p2z = 0f; private var p2d = 0f
+    private var p3x = 0f; private var p3y = 0f; private var p3z = 0f; private var p3d = 0f
+    private var p4x = 0f; private var p4y = 0f; private var p4z = 0f; private var p4d = 0f
+    private var p5x = 0f; private var p5y = 0f; private var p5z = 0f; private var p5d = 0f
+
+    // Reusable 1-element GL ID scratch array (zero allocation during VBO/IBO/texture uploads)
+    private val glIdScratch = IntArray(1)
+
+    // Pre-resolved O(1) material lookup tables for drawSettlements (zero HashMap/when overhead per frame)
+    private var cachedPbrLookupRef: WorldPbrGl? = null
+    private val customMatLookup = arrayOfNulls<MaterialGl>(CustomWorldMat.entries.size)
+    private var cachedMaterialsMapRef: Map<MatId, MaterialGl>? = null
+    private var cachedMaterialsMapSize = -1
+    private val matByOrdinal = arrayOfNulls<MaterialGl>(MatId.entries.size)
+    private var maxShadowDrawY = 0f
 
     private var terrainProgram = 0
     private var shadowBlobProgram = 0
@@ -355,6 +371,7 @@ class WorldExpansionRenderer {
         propsVbos.clear()
         settlementVbos.clear()
         shadowVboChunks.clear()
+        maxShadowDrawY = 0f
         waterVboChunks.clear()
 
         pendingUpload = PendingUploadState(
@@ -417,6 +434,7 @@ class WorldExpansionRenderer {
         propsVbos.clear()
         settlementVbos.clear()
         shadowVboChunks.clear()
+        maxShadowDrawY = 0f
         waterVboChunks.clear()
 
         val sortedSettlements = ArrayList<WorldMatChunk?>(data.settlementChunks.size)
@@ -449,9 +467,8 @@ class WorldExpansionRenderer {
             val bathy = state.bathyBitmap
             state.bathyBitmap = null
             if (bathy != null && !bathy.isRecycled) {
-                val texIds = IntArray(1)
-                GLES20.glGenTextures(1, texIds, 0)
-                bathyTexId = texIds[0]
+                GLES20.glGenTextures(1, glIdScratch, 0)
+                bathyTexId = glIdScratch[0]
                 val bw = bathy.width
                 val bh = bathy.height
                 val isPot = bw > 0 && bh > 0 && (bw and (bw - 1)) == 0 && (bh and (bh - 1)) == 0
@@ -588,6 +605,7 @@ class WorldExpansionRenderer {
                 val isTreeLeaves = isNone && chunk.mat == MatId.TREE_LEAVES
                 val isFoliage = isNone && chunk.mat == MatId.FOLIAGE
                 val isSheepWool = isNone && chunk.mat == MatId.SHEEP_WOOL
+                val isSmelterMolten = chunk.customMat == CustomWorldMat.SMELTER_MOLTEN
                 val windAmt = when {
                     isWheatBlades -> -0.135f
                     isCropPlants -> -0.052f
@@ -602,6 +620,7 @@ class WorldExpansionRenderer {
                     isWheatBlades || isCropPlants || isPastureGrass -> -3f
                     isTreeLeaves -> -7f
                     isSheepWool -> -8f
+                    isSmelterMolten -> -11f
                     else -> 0f
                 }
                 settlementVbos.add(
@@ -636,6 +655,9 @@ class WorldExpansionRenderer {
             val sc = state.shadowQueue[idx]
             state.shadowQueue[idx] = null
             if (sc != null && sc.verts.isNotEmpty()) {
+                val maxD = (if (sc.radius < 180f) 2400f else 6600f) + sc.radius
+                val limitY = sc.cy + maxD
+                if (limitY > maxShadowDrawY) maxShadowDrawY = limitY
                 shadowVboChunks.add(
                     FlatVboChunk(
                         vboId = uploadFloatVbo(sc.verts),
@@ -794,6 +816,11 @@ class WorldExpansionRenderer {
             GLES20.glUniform1f(tUPropsMode, 1f)
             for (i in propsVbos.indices) {
                 val chunk = propsVbos[i]
+                if (chunk.radius < 220f) {
+                    val dx = chunk.cx - camX; val dy = chunk.cy - camY; val dz = chunk.cz - camZ
+                    val maxD = max(7500f, chunk.radius * 45f)
+                    if (dx * dx + dy * dy + dz * dz > maxD * maxD) continue
+                }
                 if (isSphereVisible(chunk.cx, chunk.cy, chunk.cz, chunk.radius)) {
                     if (chunk.vboId != boundVbo) {
                         bindTerrainVboAttribs(chunk.vboId, stride)
@@ -811,39 +838,48 @@ class WorldExpansionRenderer {
         GLES20.glDisableVertexAttribArray(tACol)
         GLES20.glDisableVertexAttribArray(tAMatParams)
 
-        // 1c. Draw soft directional afternoon sun shadows (frustum-culled & distance-culled per spatial sector)
-        if (shadowVboChunks.isNotEmpty()) {
-            GLES20.glEnable(GLES20.GL_BLEND)
-            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
-            GLES20.glDepthMask(false)
-            GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
-            GLES20.glPolygonOffset(-1.5f, -2.0f)
-
-            GLES20.glUseProgram(shadowBlobProgram)
-            GLES20.glUniformMatrix4fv(sUVp, 1, false, vpMat, 0)
-            GLES20.glUniform3f(sUCamPos, camX, camY, camZ)
-            GLES20.glUniform4f(sUWeatherA, weather.overcast, weather.wetness, weather.snowAccum, weather.fogBoost)
-
+        // 1c. Draw soft directional afternoon sun shadows (early-out in high orbit + lazy GL state bind)
+        if (shadowVboChunks.isNotEmpty() && camY <= maxShadowDrawY) {
             val sStride = 5 * 4
-            GLES20.glEnableVertexAttribArray(sAPos)
-            GLES20.glEnableVertexAttribArray(sAUv)
+            var shadowStateBound = false
+            var boundShadowVbo = -1
             for (i in shadowVboChunks.indices) {
                 val sc = shadowVboChunks[i]
                 val dx = sc.cx - camX; val dy = sc.cy - camY; val dz = sc.cz - camZ
                 val maxD = (if (sc.radius < 180f) 2400f else 6600f) + sc.radius
                 if (dx * dx + dy * dy + dz * dz > maxD * maxD) continue
                 if (!isSphereVisible(sc.cx, sc.cy, sc.cz, sc.radius)) continue
-                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, sc.vboId)
-                GLES20.glVertexAttribPointer(sAPos, 3, GLES20.GL_FLOAT, false, sStride, 0)
-                GLES20.glVertexAttribPointer(sAUv, 2, GLES20.GL_FLOAT, false, sStride, 3 * 4)
+                if (!shadowStateBound) {
+                    shadowStateBound = true
+                    GLES20.glEnable(GLES20.GL_BLEND)
+                    GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+                    GLES20.glDepthMask(false)
+                    GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
+                    GLES20.glPolygonOffset(-1.5f, -2.0f)
+
+                    GLES20.glUseProgram(shadowBlobProgram)
+                    GLES20.glUniformMatrix4fv(sUVp, 1, false, vpMat, 0)
+                    GLES20.glUniform3f(sUCamPos, camX, camY, camZ)
+                    GLES20.glUniform4f(sUWeatherA, weather.overcast, weather.wetness, weather.snowAccum, weather.fogBoost)
+
+                    GLES20.glEnableVertexAttribArray(sAPos)
+                    GLES20.glEnableVertexAttribArray(sAUv)
+                }
+                if (sc.vboId != boundShadowVbo) {
+                    boundShadowVbo = sc.vboId
+                    GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, sc.vboId)
+                    GLES20.glVertexAttribPointer(sAPos, 3, GLES20.GL_FLOAT, false, sStride, 0)
+                    GLES20.glVertexAttribPointer(sAUv, 2, GLES20.GL_FLOAT, false, sStride, 3 * 4)
+                }
                 GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, sc.vertCount)
             }
-
-            GLES20.glDisableVertexAttribArray(sAPos)
-            GLES20.glDisableVertexAttribArray(sAUv)
-            GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
-            GLES20.glDepthMask(true)
-            GLES20.glDisable(GLES20.GL_BLEND)
+            if (shadowStateBound) {
+                GLES20.glDisableVertexAttribArray(sAPos)
+                GLES20.glDisableVertexAttribArray(sAUv)
+                GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
+                GLES20.glDepthMask(true)
+                GLES20.glDisable(GLES20.GL_BLEND)
+            }
         }
     }
 
@@ -910,6 +946,45 @@ class WorldExpansionRenderer {
      * active MAIN_VS/MAIN_FS PBR shader and MatId textures (houses, market halls, stalls,
      * warehouses, silos, sheep pastures, wells, carts, wheat fields, lighthouses & roads).
      */
+    private fun refreshMaterialLookups(materials: Map<MatId, MaterialGl>, pbr: WorldPbrGl?) {
+        if (materials !== cachedMaterialsMapRef || materials.size != cachedMaterialsMapSize) {
+            cachedMaterialsMapRef = materials
+            cachedMaterialsMapSize = materials.size
+            for (m in MatId.entries) {
+                matByOrdinal[m.ordinal] = materials[m]
+            }
+        }
+        if (pbr !== cachedPbrLookupRef) {
+            cachedPbrLookupRef = pbr
+            customMatLookup.fill(null)
+            if (pbr != null) {
+                customMatLookup[CustomWorldMat.PLOWED_SOIL.ordinal] = pbr.plowedSoilMat
+                customMatLookup[CustomWorldMat.PALACE_LIMESTONE.ordinal] = pbr.palaceLimestoneMat
+                customMatLookup[CustomWorldMat.PALACE_FACADE.ordinal] = pbr.palaceFacadeMat
+                customMatLookup[CustomWorldMat.PALACE_GOLD.ordinal] = pbr.palaceGoldMat
+                customMatLookup[CustomWorldMat.PALACE_MANSARD.ordinal] = pbr.palaceMansardMat
+                customMatLookup[CustomWorldMat.PIG_MUD_GROUND.ordinal] = pbr.pigMudGroundMat
+                customMatLookup[CustomWorldMat.PIG_SKIN.ordinal] = pbr.pigSkinMat
+                customMatLookup[CustomWorldMat.COW_HIDE.ordinal] = pbr.cowHideMat
+                customMatLookup[CustomWorldMat.STABLE_SAND.ordinal] = pbr.stableSandMat
+                customMatLookup[CustomWorldMat.MARKET_COBBLESTONE.ordinal] = pbr.marketCobbleMat
+                customMatLookup[CustomWorldMat.MARKET_BRICK.ordinal] = pbr.marketBrickMat
+                customMatLookup[CustomWorldMat.MARKET_AWNING.ordinal] = pbr.marketAwningMat
+                customMatLookup[CustomWorldMat.SMELTER_BRICK.ordinal] = pbr.smelterBrickMat
+                customMatLookup[CustomWorldMat.SMELTER_IRON.ordinal] = pbr.smelterIronMat
+                customMatLookup[CustomWorldMat.SMELTER_MOLTEN.ordinal] = pbr.smelterMoltenMat
+                customMatLookup[CustomWorldMat.FORTRESS_ASHLAR.ordinal] = pbr.fortressAshlarMat
+                customMatLookup[CustomWorldMat.FORTRESS_PLINTH.ordinal] = pbr.fortressPlinthMat
+                customMatLookup[CustomWorldMat.RALLY_PARADE_MOSAIC.ordinal] = pbr.rallyParadeMosaicMat
+                customMatLookup[CustomWorldMat.RALLY_VELVET_DAMASK.ordinal] = pbr.rallyVelvetDamaskMat
+                customMatLookup[CustomWorldMat.RALLY_BRONZE_RELIEF.ordinal] = pbr.rallyBronzeReliefMat
+                customMatLookup[CustomWorldMat.VINEYARD_TUSCAN_STONE.ordinal] = pbr.vineyardTuscanStoneMat
+                customMatLookup[CustomWorldMat.VINEYARD_TERRACOTTA_TILE.ordinal] = pbr.vineyardTerracottaTileMat
+                customMatLookup[CustomWorldMat.VINEYARD_GRAPE_FOLIAGE.ordinal] = pbr.vineyardGrapeFoliageMat
+            }
+        }
+    }
+
     fun drawSettlements(
         materials: Map<MatId, MaterialGl>,
         bindMaterialAndWind: (MaterialGl, Float, Float) -> Unit,
@@ -924,47 +999,32 @@ class WorldExpansionRenderer {
         // Skip sub-pixel buildings and props at high planetary orbit to avoid pixel flicker noise
         if (settlementVbos.isEmpty() || camY > 36000f) return
         val stride = WorldSettlementBuilder.VERTEX_FLOATS * 4
-        val pbr = pbrGl
+        refreshMaterialLookups(materials, pbrGl)
+        val dirtRoadOrdinal = MatId.DIRT_ROAD.ordinal
 
         var lastKey = Int.MIN_VALUE
+        var boundVbo = -1
         var blendActive = false
         for (i in settlementVbos.indices) {
             val chunk = settlementVbos[i]
-            // Skip tiny sub-pixel grass/wheat/crop blade batches when viewing from high orbit
+            // Fast distance-squared early-out for sub-pixel crops & tiny far-continent detail chunks before frustum math
             if (chunk.isGrassCrop && chunk.radius < 240f) {
                 val dx = chunk.cx - camX; val dy = chunk.cy - camY; val dz = chunk.cz - camZ
                 val maxD = 1250f + chunk.radius
+                if (dx * dx + dy * dy + dz * dz > maxD * maxD) continue
+            } else if (!chunk.isDirtRoad && chunk.radius < 120f) {
+                val dx = chunk.cx - camX; val dy = chunk.cy - camY; val dz = chunk.cz - camZ
+                val maxD = max(3200f, chunk.radius * 55f)
                 if (dx * dx + dy * dy + dz * dz > maxD * maxD) continue
             }
             if (!isSphereVisible(chunk.cx, chunk.cy, chunk.cz, chunk.radius)) continue
             val key = chunk.matKey
             if (key != lastKey) {
-                val mat = when (chunk.customMat) {
-                    CustomWorldMat.NONE -> materials[chunk.mat]
-                    CustomWorldMat.PLOWED_SOIL -> pbr?.plowedSoilMat
-                    CustomWorldMat.DIRT_ROAD -> materials[MatId.DIRT_ROAD]
-                    CustomWorldMat.PALACE_LIMESTONE -> pbr?.palaceLimestoneMat
-                    CustomWorldMat.PALACE_FACADE -> pbr?.palaceFacadeMat
-                    CustomWorldMat.PALACE_GOLD -> pbr?.palaceGoldMat
-                    CustomWorldMat.PALACE_MANSARD -> pbr?.palaceMansardMat
-                    CustomWorldMat.PIG_MUD_GROUND -> pbr?.pigMudGroundMat
-                    CustomWorldMat.PIG_SKIN -> pbr?.pigSkinMat
-                    CustomWorldMat.COW_HIDE -> pbr?.cowHideMat
-                    CustomWorldMat.STABLE_SAND -> pbr?.stableSandMat
-                    CustomWorldMat.MARKET_COBBLESTONE -> pbr?.marketCobbleMat
-                    CustomWorldMat.MARKET_BRICK -> pbr?.marketBrickMat
-                    CustomWorldMat.MARKET_AWNING -> pbr?.marketAwningMat
-                    CustomWorldMat.SMELTER_BRICK -> pbr?.smelterBrickMat
-                    CustomWorldMat.SMELTER_IRON -> pbr?.smelterIronMat
-                    CustomWorldMat.SMELTER_MOLTEN -> pbr?.smelterMoltenMat
-                    CustomWorldMat.FORTRESS_ASHLAR -> pbr?.fortressAshlarMat
-                    CustomWorldMat.FORTRESS_PLINTH -> pbr?.fortressPlinthMat
-                    CustomWorldMat.RALLY_PARADE_MOSAIC -> pbr?.rallyParadeMosaicMat
-                    CustomWorldMat.RALLY_VELVET_DAMASK -> pbr?.rallyVelvetDamaskMat
-                    CustomWorldMat.RALLY_BRONZE_RELIEF -> pbr?.rallyBronzeReliefMat
-                    CustomWorldMat.VINEYARD_TUSCAN_STONE -> pbr?.vineyardTuscanStoneMat
-                    CustomWorldMat.VINEYARD_TERRACOTTA_TILE -> pbr?.vineyardTerracottaTileMat
-                    CustomWorldMat.VINEYARD_GRAPE_FOLIAGE -> pbr?.vineyardGrapeFoliageMat
+                val cm = chunk.customMat
+                val mat = when (cm) {
+                    CustomWorldMat.NONE -> matByOrdinal[chunk.mat.ordinal]
+                    CustomWorldMat.DIRT_ROAD -> matByOrdinal[dirtRoadOrdinal]
+                    else -> customMatLookup[cm.ordinal]
                 } ?: continue
                 if (chunk.isDirtRoad && !blendActive) {
                     GLES20.glEnable(GLES20.GL_BLEND)
@@ -984,11 +1044,14 @@ class WorldExpansionRenderer {
                 bindMaterialAndWind(mat, chunk.windAmt, chunk.groundMode)
                 lastKey = key
             }
-            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, chunk.vboId)
-            GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, stride, 0)
-            GLES20.glVertexAttribPointer(aNorm, 3, GLES20.GL_FLOAT, false, stride, 3 * 4)
-            GLES20.glVertexAttribPointer(aUv, 2, GLES20.GL_FLOAT, false, stride, 6 * 4)
-            GLES20.glVertexAttribPointer(aCol, 3, GLES20.GL_FLOAT, false, stride, 8 * 4)
+            if (chunk.vboId != boundVbo) {
+                boundVbo = chunk.vboId
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, chunk.vboId)
+                GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, stride, 0)
+                GLES20.glVertexAttribPointer(aNorm, 3, GLES20.GL_FLOAT, false, stride, 3 * 4)
+                GLES20.glVertexAttribPointer(aUv, 2, GLES20.GL_FLOAT, false, stride, 6 * 4)
+                GLES20.glVertexAttribPointer(aCol, 3, GLES20.GL_FLOAT, false, stride, 8 * 4)
+            }
             GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, chunk.iboId)
             GLES20.glDrawElements(GLES20.GL_TRIANGLES, chunk.indexCount, GLES20.GL_UNSIGNED_SHORT, 0)
         }
@@ -1043,55 +1106,64 @@ class WorldExpansionRenderer {
     }
 
     private fun extractFrustumPlanes(m: FloatArray) {
-        fun setPlane(idx: Int, a: Float, b: Float, c: Float, d: Float) {
-            val inv = 1f / max(1e-6f, sqrt(a * a + b * b + c * c))
-            val o = idx * 4
-            frustumPlanes[o] = a * inv
-            frustumPlanes[o + 1] = b * inv
-            frustumPlanes[o + 2] = c * inv
-            frustumPlanes[o + 3] = d * inv
-        }
-        // Left, Right, Bottom, Top, Near, Far from OpenGL column-major VP matrix
-        setPlane(0, m[3] + m[0], m[7] + m[4], m[11] + m[8], m[15] + m[12])
-        setPlane(1, m[3] - m[0], m[7] - m[4], m[11] - m[8], m[15] - m[12])
-        setPlane(2, m[3] + m[1], m[7] + m[5], m[11] + m[9], m[15] + m[13])
-        setPlane(3, m[3] - m[1], m[7] - m[5], m[11] - m[9], m[15] - m[13])
-        setPlane(4, m[3] + m[2], m[7] + m[6], m[11] + m[10], m[15] + m[14])
-        setPlane(5, m[3] - m[2], m[7] - m[6], m[11] - m[10], m[15] - m[14])
+        val m3 = m[3]; val m7 = m[7]; val m11 = m[11]; val m15 = m[15]
+        // Left
+        var a = m3 + m[0]; var b = m7 + m[4]; var c = m11 + m[8]; var d = m15 + m[12]
+        var inv = 1f / max(1e-6f, sqrt(a * a + b * b + c * c))
+        p0x = a * inv; p0y = b * inv; p0z = c * inv; p0d = d * inv
+        // Right
+        a = m3 - m[0]; b = m7 - m[4]; c = m11 - m[8]; d = m15 - m[12]
+        inv = 1f / max(1e-6f, sqrt(a * a + b * b + c * c))
+        p1x = a * inv; p1y = b * inv; p1z = c * inv; p1d = d * inv
+        // Bottom
+        a = m3 + m[1]; b = m7 + m[5]; c = m11 + m[9]; d = m15 + m[13]
+        inv = 1f / max(1e-6f, sqrt(a * a + b * b + c * c))
+        p2x = a * inv; p2y = b * inv; p2z = c * inv; p2d = d * inv
+        // Top
+        a = m3 - m[1]; b = m7 - m[5]; c = m11 - m[9]; d = m15 - m[13]
+        inv = 1f / max(1e-6f, sqrt(a * a + b * b + c * c))
+        p3x = a * inv; p3y = b * inv; p3z = c * inv; p3d = d * inv
+        // Near
+        a = m3 + m[2]; b = m7 + m[6]; c = m11 + m[10]; d = m15 + m[14]
+        inv = 1f / max(1e-6f, sqrt(a * a + b * b + c * c))
+        p4x = a * inv; p4y = b * inv; p4z = c * inv; p4d = d * inv
+        // Far
+        a = m3 - m[2]; b = m7 - m[6]; c = m11 - m[10]; d = m15 - m[14]
+        inv = 1f / max(1e-6f, sqrt(a * a + b * b + c * c))
+        p5x = a * inv; p5y = b * inv; p5z = c * inv; p5d = d * inv
     }
 
     fun isSphereVisible(cx: Float, cy: Float, cz: Float, radius: Float): Boolean {
-        for (p in 0 until 6) {
-            val o = p * 4
-            val dist = frustumPlanes[o] * cx +
-                frustumPlanes[o + 1] * cy +
-                frustumPlanes[o + 2] * cz +
-                frustumPlanes[o + 3]
-            if (dist < -radius) return false
-        }
+        val nr = -radius
+        if (p0x * cx + p0y * cy + p0z * cz + p0d < nr) return false
+        if (p1x * cx + p1y * cy + p1z * cz + p1d < nr) return false
+        if (p2x * cx + p2y * cy + p2z * cz + p2d < nr) return false
+        if (p3x * cx + p3y * cy + p3z * cz + p3d < nr) return false
+        if (p4x * cx + p4y * cy + p4z * cz + p4d < nr) return false
+        if (p5x * cx + p5y * cy + p5z * cz + p5d < nr) return false
         return true
     }
 
     private fun uploadFloatVbo(data: FloatArray): Int {
-        val ids = IntArray(1)
-        GLES20.glGenBuffers(1, ids, 0)
+        GLES20.glGenBuffers(1, glIdScratch, 0)
+        val id = glIdScratch[0]
         val byteLen = data.size * 4
         val fb = acquireScratch(byteLen).asFloatBuffer()
         fb.put(data).position(0)
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, ids[0])
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, id)
         GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, byteLen, fb, GLES20.GL_STATIC_DRAW)
-        return ids[0]
+        return id
     }
 
     private fun uploadShortIbo(data: ShortArray): Int {
-        val ids = IntArray(1)
-        GLES20.glGenBuffers(1, ids, 0)
+        GLES20.glGenBuffers(1, glIdScratch, 0)
+        val id = glIdScratch[0]
         val byteLen = data.size * 2
         val sb = acquireScratch(byteLen).asShortBuffer()
         sb.put(data).position(0)
-        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, ids[0])
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, id)
         GLES20.glBufferData(GLES20.GL_ELEMENT_ARRAY_BUFFER, byteLen, sb, GLES20.GL_STATIC_DRAW)
-        return ids[0]
+        return id
     }
 
     private fun compileShader(type: Int, src: String): Int {
@@ -1487,19 +1559,39 @@ class WorldExpansionRenderer {
             return v0 + (SRGB_TO_LIN_LUT[i + 1] - v0) * (f - i)
         }
 
+        private class PrewarmCancelledException : RuntimeException()
+
         /**
          * Stage 0a (Geometry-only): Builds all 13 high-res terrain tiers, ocean, atlas/bathymetry,
          * and living animal meshes WITHOUT allocating 42MB of PBR bitmaps yet — safe to run in
          * parallel with AnnoVillageTextures so surrounding terrain is ready at the same time as the village!
          */
-        fun buildCoreGeometryOnly(): WorldCoreData = buildCoreWorldDataInternal(resources = null, includePbr = false)
+        fun buildCoreGeometryOnly(): WorldCoreData =
+            buildCoreWorldDataInternal(resources = null, includePbr = false, isBackgroundPrewarm = false)
+
+        /**
+         * Low-priority, cancellable Stage 0a geometry prewarm for MapSelectionScreen so background
+         * prewarming never starves the UI/RenderThread or keeps burning CPU after switching maps.
+         */
+        internal fun buildCoreGeometryForPrewarm(isCancelled: () -> Boolean): WorldCoreData? = try {
+            buildCoreWorldDataInternal(
+                resources = null,
+                includePbr = false,
+                isBackgroundPrewarm = true,
+                isCancelled = isCancelled
+            )
+        } catch (_: PrewarmCancelledException) {
+            null
+        } catch (_: java.util.concurrent.ExecutionException) {
+            null
+        }
 
         /**
          * Stage 0 (Full): Builds all 13 high-res terrain tiers (all 9 continents), ocean, atlas/bathymetry,
          * living animal unit meshes, and world PBR textures in a tight low-memory footprint (~60MB peak).
          */
         fun buildCoreWorldData(resources: Resources? = null): WorldCoreData =
-            buildCoreWorldDataInternal(resources = resources, includePbr = true)
+            buildCoreWorldDataInternal(resources = resources, includePbr = true, isBackgroundPrewarm = false)
 
         private class SharedWorldUnitMeshes(
             val pigUnitMeshes: Array<WorldPigFarmBuilder.PigUnitMesh>,
@@ -1512,29 +1604,53 @@ class WorldExpansionRenderer {
 
         @Volatile private var cachedSharedUnitMeshes: SharedWorldUnitMeshes? = null
 
-        private fun buildCoreWorldDataInternal(resources: Resources?, includePbr: Boolean): WorldCoreData {
-            val workers = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 8)
+        private fun buildCoreWorldDataInternal(
+            resources: Resources?,
+            includePbr: Boolean,
+            isBackgroundPrewarm: Boolean = false,
+            isCancelled: () -> Boolean = { false }
+        ): WorldCoreData {
+            if (isCancelled()) throw PrewarmCancelledException()
+            val workers = if (isBackgroundPrewarm) {
+                (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 2)
+            } else {
+                (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 8)
+            }
             val pool = Executors.newFixedThreadPool(workers) { r ->
-                Thread(r, "WorldCoreWorker").apply {
+                Thread({
+                    if (isBackgroundPrewarm) {
+                        try {
+                            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                        } catch (_: Throwable) {
+                        }
+                    }
+                    r.run()
+                }, if (isBackgroundPrewarm) "WorldPrewarmWorker" else "WorldCoreWorker").apply {
                     isDaemon = true
-                    priority = Thread.NORM_PRIORITY
+                    priority = if (isBackgroundPrewarm) Thread.MIN_PRIORITY else Thread.NORM_PRIORITY
                 }
             }
+            fun <T> submitGuarded(block: () -> T): java.util.concurrent.Future<T> =
+                pool.submit(Callable {
+                    if (isCancelled()) throw PrewarmCancelledException()
+                    block()
+                })
             return try {
                 WorldGeography.warmUpCaches(pool)
+                if (isCancelled()) throw PrewarmCancelledException()
                 // Reuse cached map-independent unit meshes on map switches/re-entries (0ms!), or build in parallel on first run
                 val cachedUnits = cachedSharedUnitMeshes
-                val pigMeshesF = if (cachedUnits == null) pool.submit(Callable { WorldPigFarmBuilder.buildLivingPigUnitMeshes() }) else null
-                val cowMeshesF = if (cachedUnits == null) pool.submit(Callable { LivingCowMeshBuilder.buildLivingCowUnitMeshes() }) else null
-                val windpumpMeshF = if (cachedUnits == null) pool.submit(Callable { WorldCattleRanchBuilder.buildWindpumpUnitMesh() }) else null
-                val chickenMeshesF = if (cachedUnits == null) pool.submit(Callable { LivingChickenMeshBuilder.buildLivingChickenUnitMeshes() }) else null
-                val infantryMeshF = if (cachedUnits == null) pool.submit(Callable { WorldBarracksBuilder.buildInfantryUnitMesh() }) else null
-                val militaryMeshesF = if (cachedUnits == null) pool.submit(Callable { WorldMilitaryUnitsBuilder.buildAllUnitMeshes() }) else null
+                val pigMeshesF = if (cachedUnits == null) submitGuarded { WorldPigFarmBuilder.buildLivingPigUnitMeshes() } else null
+                val cowMeshesF = if (cachedUnits == null) submitGuarded { LivingCowMeshBuilder.buildLivingCowUnitMeshes() } else null
+                val windpumpMeshF = if (cachedUnits == null) submitGuarded { WorldCattleRanchBuilder.buildWindpumpUnitMesh() } else null
+                val chickenMeshesF = if (cachedUnits == null) submitGuarded { LivingChickenMeshBuilder.buildLivingChickenUnitMeshes() } else null
+                val infantryMeshF = if (cachedUnits == null) submitGuarded { WorldBarracksBuilder.buildInfantryUnitMesh() } else null
+                val militaryMeshesF = if (cachedUnits == null) submitGuarded { WorldMilitaryUnitsBuilder.buildAllUnitMeshes() } else null
                 val pbrCollector = if (includePbr) WorldPbrTextures.submitBitmaps(resources, pool) else null
                 // Overlap atlas & bathymetry (instant <2ms if prewarmed by MapSelectionScreen) concurrently with terrain tiers!
-                val atlasBathyF = pool.submit(Callable { WorldGeography.generateAtlasAndBathymetryBitmaps(pool) })
+                val atlasBathyF = submitGuarded { WorldGeography.generateAtlasAndBathymetryBitmaps(pool) }
 
-                val tier0F = pool.submit(Callable {
+                val tier0F = submitGuarded {
                     buildIndexedGridMesh(
                         tierIndex = 0,
                         minX = -600f, maxX = 600f,
@@ -1544,8 +1660,8 @@ class WorldExpansionRenderer {
                         cutoutHalfD = if (WorldGeography.isCentralSeaMode) 0f else 48f,
                         stitchOuterMultiple = 2
                     )
-                })
-                val tier1F = pool.submit(Callable {
+                }
+                val tier1F = submitGuarded {
                     buildIndexedGridMesh(
                         tierIndex = 1,
                         minX = -1800f, maxX = 1800f,
@@ -1554,17 +1670,17 @@ class WorldExpansionRenderer {
                         cutoutHalfW = 600f, cutoutHalfD = 600f,
                         stitchOuterMultiple = 3
                     )
-                })
-                val tier2F = pool.submit(Callable {
+                }
+                val tier2F = submitGuarded {
                     buildIndexedGridMesh(
                         tierIndex = 2,
                         minX = -6600f, maxX = 6600f,
                         minZ = -5400f, maxZ = 5400f,
                         cols = 264, rows = 216,
                         cutoutHalfW = 1800f, cutoutHalfD = 1800f,
-                        stitchOuterMultiple = if (WorldGeography.isCentralSeaMode) 1 else 4
+                        stitchOuterMultiple = if (WorldGeography.isCentralSeaMode) 3 else 4
                     )
-                })
+                }
                 val isCentralSea = WorldGeography.isCentralSeaMode
                 val isRealEarth = WorldGeography.isRealEarthMode
                 val isSuper = WorldGeography.isSupercontinentMode
@@ -1572,8 +1688,8 @@ class WorldExpansionRenderer {
                 val tier3RF: java.util.concurrent.Future<IndexedTerrainChunk>
                 val outerTileFutures: List<java.util.concurrent.Future<IndexedTerrainChunk>>
                 if (isCentralSea) {
-                    // Uniform 50u Aurelia Tier-2 resolution across the ENTIRE 36,000 x 24,000 Central Sea world!
-                    tier3LF = pool.submit(Callable {
+                    // Uniform 150u resolution across the ENTIRE 10x 126,000 x 84,000 Central Sea world (stitched 3x to Tier 2's 50u!)
+                    tier3LF = submitGuarded {
                         buildIndexedGridMesh(
                             tierIndex = 3,
                             minX = -CentralSeaSpec.INNER_RING_HALF_W, maxX = 0f,
@@ -1582,8 +1698,8 @@ class WorldExpansionRenderer {
                             cutoutHalfW = 6600f, cutoutHalfD = 5400f,
                             stitchOuterMultiple = 1
                         )
-                    })
-                    tier3RF = pool.submit(Callable {
+                    }
+                    tier3RF = submitGuarded {
                         buildIndexedGridMesh(
                             tierIndex = 12,
                             minX = 0f, maxX = CentralSeaSpec.INNER_RING_HALF_W,
@@ -1592,7 +1708,7 @@ class WorldExpansionRenderer {
                             cutoutHalfW = 6600f, cutoutHalfD = 5400f,
                             stitchOuterMultiple = 1
                         )
-                    })
+                    }
                     outerTileFutures = (0 until 8).map { tileIdx ->
                         val rowIdx = tileIdx / 4
                         val colIdx = tileIdx % 4
@@ -1601,7 +1717,7 @@ class WorldExpansionRenderer {
                         val tMinZ = if (rowIdx == 0) -CentralSeaSpec.HALF_D else 0f
                         val tMaxZ = tMinZ + CentralSeaSpec.OUTER_TILE_D
                         val touchesInnerRing = colIdx == 1 || colIdx == 2
-                        pool.submit(Callable {
+                        submitGuarded {
                             buildIndexedGridMesh(
                                 tierIndex = 4 + tileIdx,
                                 minX = tMinX, maxX = tMaxX,
@@ -1611,12 +1727,12 @@ class WorldExpansionRenderer {
                                 cutoutHalfD = if (touchesInnerRing) CentralSeaSpec.INNER_RING_HALF_D else 0f,
                                 stitchOuterMultiple = 1
                             )
-                        })
+                        }
                     }
                 } else if (isRealEarth) {
                     // Seamless 200u inner ring covering [-36000..36000] x [-24000..24000] around Tier 2 (±6600 x ±5400),
                     // stitching outer rim x6 (1,200u) to the 4x2 global Earth tiles covering the full 1,008,000 x 504,000 globe!
-                    tier3LF = pool.submit(Callable {
+                    tier3LF = submitGuarded {
                         buildIndexedGridMesh(
                             tierIndex = 3,
                             minX = -RealEarthSpec.INNER_RING_HALF_W, maxX = 0f,
@@ -1625,8 +1741,8 @@ class WorldExpansionRenderer {
                             cutoutHalfW = 6600f, cutoutHalfD = 5400f,
                             stitchOuterMultiple = 6
                         )
-                    })
-                    tier3RF = pool.submit(Callable {
+                    }
+                    tier3RF = submitGuarded {
                         buildIndexedGridMesh(
                             tierIndex = 12,
                             minX = 0f, maxX = RealEarthSpec.INNER_RING_HALF_W,
@@ -1635,7 +1751,7 @@ class WorldExpansionRenderer {
                             cutoutHalfW = 6600f, cutoutHalfD = 5400f,
                             stitchOuterMultiple = 6
                         )
-                    })
+                    }
                     outerTileFutures = (0 until 8).map { tileIdx ->
                         val rowIdx = tileIdx / 4
                         val colIdx = tileIdx % 4
@@ -1644,7 +1760,7 @@ class WorldExpansionRenderer {
                         val tMinZ = if (rowIdx == 0) -RealEarthSpec.HALF_D else 0f
                         val tMaxZ = tMinZ + RealEarthSpec.OUTER_TILE_D
                         val touchesInnerRing = colIdx == 1 || colIdx == 2
-                        pool.submit(Callable {
+                        submitGuarded {
                             buildIndexedGridMesh(
                                 tierIndex = 4 + tileIdx,
                                 minX = tMinX, maxX = tMaxX,
@@ -1654,7 +1770,7 @@ class WorldExpansionRenderer {
                                 cutoutHalfD = if (touchesInnerRing) RealEarthSpec.INNER_RING_HALF_D else 0f,
                                 stitchOuterMultiple = 1
                             )
-                        })
+                        }
                     }
                 } else if (isSuper) {
                     val superCoreCutouts = arrayOf(
@@ -1663,7 +1779,7 @@ class WorldExpansionRenderer {
                             -WorldGeography.SUPER_OUTER_MAX_Z, WorldGeography.SUPER_OUTER_MAX_Z
                         )
                     )
-                    tier3LF = pool.submit(Callable {
+                    tier3LF = submitGuarded {
                         buildIndexedGridMesh(
                             tierIndex = 3,
                             minX = -WorldGeography.SUPER_HALF_W, maxX = 0f,
@@ -1673,8 +1789,8 @@ class WorldExpansionRenderer {
                             stitchOuterMultiple = 1,
                             extraCutouts = superCoreCutouts
                         )
-                    })
-                    tier3RF = pool.submit(Callable {
+                    }
+                    tier3RF = submitGuarded {
                         buildIndexedGridMesh(
                             tierIndex = 12,
                             minX = 0f, maxX = WorldGeography.SUPER_HALF_W,
@@ -1684,7 +1800,7 @@ class WorldExpansionRenderer {
                             stitchOuterMultiple = 1,
                             extraCutouts = superCoreCutouts
                         )
-                    })
+                    }
                     // 4x2 seamless 200u-resolution tiles covering [-66000..66000] x [-48000..48000]
                     outerTileFutures = (0 until 8).map { tileIdx ->
                         val rowIdx = tileIdx / 4
@@ -1694,7 +1810,7 @@ class WorldExpansionRenderer {
                         val tMinZ = if (rowIdx == 0) -WorldGeography.SUPER_OUTER_MAX_Z else 0f
                         val tMaxZ = tMinZ + WorldGeography.SUPER_OUTER_TILE_D
                         val touchesTier2 = colIdx == 1 || colIdx == 2
-                        pool.submit(Callable {
+                        submitGuarded {
                             buildIndexedGridMesh(
                                 tierIndex = 4 + tileIdx,
                                 minX = tMinX, maxX = tMaxX,
@@ -1704,7 +1820,7 @@ class WorldExpansionRenderer {
                                 cutoutHalfD = if (touchesTier2) 5400f else 0f,
                                 stitchOuterMultiple = 3
                             )
-                        })
+                        }
                     }
                 } else {
                     val outerTierCutouts = arrayOf(
@@ -1717,7 +1833,7 @@ class WorldExpansionRenderer {
                         floatArrayOf(WorldGeography.TIER10_MIN_X, WorldGeography.TIER10_MAX_X, WorldGeography.TIER10_MIN_Z, WorldGeography.TIER10_MAX_Z),
                         floatArrayOf(WorldGeography.TIER11_MIN_X, WorldGeography.TIER11_MAX_X, WorldGeography.TIER11_MIN_Z, WorldGeography.TIER11_MAX_Z)
                     )
-                    tier3LF = pool.submit(Callable {
+                    tier3LF = submitGuarded {
                         buildIndexedGridMesh(
                             tierIndex = 3,
                             minX = -WorldGeography.HALF_W, maxX = 0f,
@@ -1727,8 +1843,8 @@ class WorldExpansionRenderer {
                             stitchOuterMultiple = 1,
                             extraCutouts = outerTierCutouts
                         )
-                    })
-                    tier3RF = pool.submit(Callable {
+                    }
+                    tier3RF = submitGuarded {
                         buildIndexedGridMesh(
                             tierIndex = 12,
                             minX = 0f, maxX = WorldGeography.HALF_W,
@@ -1738,7 +1854,7 @@ class WorldExpansionRenderer {
                             stitchOuterMultiple = 1,
                             extraCutouts = outerTierCutouts
                         )
-                    })
+                    }
                     val outerBounds = arrayOf(
                         floatArrayOf(WorldGeography.TIER4_MIN_X, WorldGeography.TIER4_MAX_X, WorldGeography.TIER4_MIN_Z, WorldGeography.TIER4_MAX_Z),
                         floatArrayOf(WorldGeography.TIER5_MIN_X, WorldGeography.TIER5_MAX_X, WorldGeography.TIER5_MIN_Z, WorldGeography.TIER5_MAX_Z),
@@ -1750,7 +1866,7 @@ class WorldExpansionRenderer {
                         floatArrayOf(WorldGeography.TIER11_MIN_X, WorldGeography.TIER11_MAX_X, WorldGeography.TIER11_MIN_Z, WorldGeography.TIER11_MAX_Z)
                     )
                     outerTileFutures = outerBounds.mapIndexed { idx, b ->
-                        pool.submit(Callable {
+                        submitGuarded {
                             buildIndexedGridMesh(
                                 tierIndex = 4 + idx,
                                 minX = b[0], maxX = b[1],
@@ -1759,24 +1875,36 @@ class WorldExpansionRenderer {
                                 cutoutHalfW = 0f, cutoutHalfD = 0f,
                                 stitchOuterMultiple = 3
                             )
-                        })
+                        }
                     }
                 }
                 val tiers = ArrayList<IndexedTerrainChunk>(13).apply {
                     add(tier0F.get())
+                    if (isCancelled()) throw PrewarmCancelledException()
                     add(tier1F.get())
+                    if (isCancelled()) throw PrewarmCancelledException()
                     add(tier2F.get())
+                    if (isCancelled()) throw PrewarmCancelledException()
                     add(tier3LF.get())
+                    if (isCancelled()) throw PrewarmCancelledException()
                     add(tier3RF.get())
-                    for (f in outerTileFutures) add(f.get())
+                    for (f in outerTileFutures) {
+                        if (isCancelled()) throw PrewarmCancelledException()
+                        add(f.get())
+                    }
                 }
+                if (isCancelled()) throw PrewarmCancelledException()
 
                 // All 13 terrain height caches are now populated — build ocean while collecting parallel atlas/unit futures!
                 val oceanCellSize = if (WorldGeography.isRealEarthMode) 24000f else 4800f
-                val oceanF = pool.submit(Callable {
+                val oceanF = submitGuarded {
                     bucketFlatPrimitives(buildOceanMesh(), primFloats = 15, cellSize = oceanCellSize, pad = 64f)
-                })
+                }
                 val (atlasBmp, bathyBmp) = atlasBathyF.get()
+                if (isCancelled()) {
+                    if (!bathyBmp.isRecycled) bathyBmp.recycle()
+                    throw PrewarmCancelledException()
+                }
                 val units = cachedUnits ?: SharedWorldUnitMeshes(
                     pigUnitMeshes = pigMeshesF!!.get(),
                     cowUnitMeshes = cowMeshesF!!.get(),
@@ -1808,20 +1936,28 @@ class WorldExpansionRenderer {
          * Stage 1: Builds village borderland woods, scattered multi-continent flora,
          * and all 24 Anno towns & highways (~40MB peak).
          */
-        fun buildPropsAndSettlementsBatch(): WorldDetailBatch {
-            val workers = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 6)
-            val pool = Executors.newFixedThreadPool(workers) { r ->
-                Thread(r, "WorldSettWorker").apply {
-                    isDaemon = true
-                    priority = Thread.NORM_PRIORITY
+        fun buildPropsAndSettlementsBatch(isBackgroundPrewarm: Boolean = false): WorldDetailBatch {
+            val pool = if (isBackgroundPrewarm) null else {
+                val workers = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 6)
+                Executors.newFixedThreadPool(workers) { r ->
+                    Thread(r, "WorldSettWorker").apply {
+                        isDaemon = true
+                        priority = Thread.NORM_PRIORITY
+                    }
                 }
             }
             return try {
-                val propsF = pool.submit(Callable { buildWorldPropsAndShadows() })
-                val settlementsF = pool.submit(Callable { WorldSettlementBuilder.buildSettlements() })
-
-                var propsRes: Triple<List<IndexedTerrainChunk>, List<WorldMatChunk>, FloatArray>? = propsF.get()
-                var settlementData: WorldSettlementData? = settlementsF.get()
+                var propsRes: Triple<List<IndexedTerrainChunk>, List<WorldMatChunk>, FloatArray>?
+                var settlementData: WorldSettlementData?
+                if (pool != null) {
+                    val propsF = pool.submit(Callable { buildWorldPropsAndShadows() })
+                    val settlementsF = pool.submit(Callable { WorldSettlementBuilder.buildSettlements() })
+                    propsRes = propsF.get()
+                    settlementData = settlementsF.get()
+                } else {
+                    propsRes = buildWorldPropsAndShadows()
+                    settlementData = WorldSettlementBuilder.buildSettlements()
+                }
                 val propsChunks = propsRes!!.first
                 val shadowChunks = run {
                     val pShad = propsRes!!.third
@@ -1847,7 +1983,7 @@ class WorldExpansionRenderer {
                     waterChunks = emptyList()
                 )
             } finally {
-                pool.shutdownNow()
+                pool?.shutdownNow()
             }
         }
 
@@ -1924,7 +2060,7 @@ class WorldExpansionRenderer {
                         minZ = -5400f, maxZ = 5400f,
                         cols = 264, rows = 216,
                         cutoutHalfW = 1800f, cutoutHalfD = 1800f,
-                        stitchOuterMultiple = if (WorldGeography.isCentralSeaMode) 1 else 4
+                        stitchOuterMultiple = if (WorldGeography.isCentralSeaMode) 3 else 4
                     )
                 })
                 val isCentralSea = WorldGeography.isCentralSeaMode
@@ -3000,7 +3136,7 @@ class WorldExpansionRenderer {
                 )
             }
             val propsPerBox = when {
-                WorldGeography.isCentralSeaMode -> 480
+                WorldGeography.isCentralSeaMode -> 560
                 WorldGeography.isRealEarthMode -> 520
                 WorldGeography.isSupercontinentMode -> 560
                 else -> 420
@@ -3117,7 +3253,7 @@ class WorldExpansionRenderer {
 
             // Mid-ocean islands, Pelagia Coral Atoll, Ignis Volcano, Archipelagos & Polar Caps (or wide Supercontinent / Real Earth hills)
             val freeScatterCount = when {
-                WorldGeography.isCentralSeaMode -> 320
+                WorldGeography.isCentralSeaMode -> 420
                 WorldGeography.isRealEarthMode -> 520
                 WorldGeography.isSupercontinentMode -> 420
                 else -> 240
@@ -3176,7 +3312,7 @@ class WorldExpansionRenderer {
                 return WorldGeography.renderedTerrainY(px, pz) > 6.0f
             }
 
-            val centralSeaMaxR2 = (CentralSeaSpec.SEA_RADIUS + 1400f) * (CentralSeaSpec.SEA_RADIUS + 1400f)
+            val centralSeaMaxR2 = (CentralSeaSpec.SEA_RADIUS + 2_400f) * (CentralSeaSpec.SEA_RADIUS + 2_400f)
             for (iz in 0 until rows) {
                 val z0 = minZ + iz * dz
                 val z1 = z0 + dz
@@ -3493,11 +3629,14 @@ class WorldExpansionRenderer {
                     grassSheenMask *= (1.0 - snowCov);
                 }
 
-                // TBN tangent frame normal perturbation (exact match to MAIN_FS!)
-                vec3 upRef = abs(geomN.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-                vec3 T = normalize(cross(upRef, geomN));
-                vec3 B = cross(geomN, T);
-                vec3 N = normalize(geomN + T * bumpXY.x + B * bumpXY.y);
+                // TBN tangent frame normal perturbation (exact match to MAIN_FS; skips ALU work in orbit when bumpXY == 0)
+                vec3 N = geomN;
+                if (dot(bumpXY, bumpXY) > 0.000001) {
+                    vec3 upRef = abs(geomN.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+                    vec3 T = normalize(cross(upRef, geomN));
+                    vec3 B = cross(geomN, T);
+                    N = normalize(geomN + T * bumpXY.x + B * bumpXY.y);
+                }
 
                 // Warm golden afternoon sunlight from upper-left (-78, 86, -66), dimmed smoothly under overcast skies
                 vec3 L = vec3(-0.5831, 0.6429, -0.4934);
@@ -3767,9 +3906,10 @@ class WorldExpansionRenderer {
 
                 float waveSpeed = 1.0 + max(wWind - 1.0, 0.0) * 0.42;
                 float waveChop = 1.0 + max(wWind - 1.0, 0.0) * 0.58;
-                // 37-degree rotation matrix breaks all axis-aligned texture repetition
-                mat2 rot37 = mat2(0.7986, -0.6018, 0.6018, 0.7986);
-                vec2 rotXZ = rot37 * vWorldPos.xz;
+                // 37-degree rotation matrix breaks all axis-aligned texture repetition (bypassed in orbit)
+                vec2 rotXZ = (orbitFade >= 0.99)
+                    ? vec2(0.0)
+                    : vec2(0.7986 * vWorldPos.x + 0.6018 * vWorldPos.z, -0.6018 * vWorldPos.x + 0.7986 * vWorldPos.z);
 
                 vec3 N;
                 vec3 waterBody;

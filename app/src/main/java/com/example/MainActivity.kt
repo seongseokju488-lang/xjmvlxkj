@@ -207,7 +207,20 @@ private fun AnnoDioramaScreen(
     onReturnToMapSelect: () -> Unit = {},
     onReturnToCover: () -> Unit = {}
 ) {
-    BackHandler(onBack = onReturnToMapSelect)
+    var glViewRef by remember(launchRequest.savedMap.id) { mutableStateOf<AnnoGlView?>(null) }
+
+    val exitToMapSelect = {
+        glViewRef?.renderer?.shutdownForScreenExit()
+        glViewRef?.onPause()
+        onReturnToMapSelect()
+    }
+    val exitToCover = {
+        glViewRef?.renderer?.shutdownForScreenExit()
+        glViewRef?.onPause()
+        onReturnToCover()
+    }
+
+    BackHandler(onBack = exitToMapSelect)
 
     // Synchronize the active map mode BEFORE AnnoGlView / AnnoGlRenderer constructs world geometry
     remember(launchRequest.savedMap.mapMode) {
@@ -216,7 +229,6 @@ private fun AnnoDioramaScreen(
         true
     }
 
-    var glViewRef by remember(launchRequest.savedMap.id) { mutableStateOf<AnnoGlView?>(null) }
     var atlasExpanded by remember(launchRequest) { mutableStateOf(launchRequest.openAtlasImmediately) }
     var appliedEntryCamera by remember(launchRequest) { mutableStateOf(false) }
     var weatherExpanded by remember { mutableStateOf(false) }
@@ -330,6 +342,10 @@ private fun AnnoDioramaScreen(
                     WorldGeography.setMapMode(launchRequest.savedMap.mapMode)
                     AnnoGlRenderer.syncPrewarmForMapMode(launchRequest.savedMap.mapMode)
                     AnnoGlView(context).also { glViewRef = it }
+                },
+                onRelease = { view ->
+                    view.renderer.shutdownForScreenExit()
+                    view.onPause()
                 }
             )
         }
@@ -396,7 +412,7 @@ private fun AnnoDioramaScreen(
                     shadowElevation = 6.dp
                 ) {
                     FilledTonalIconButton(
-                        onClick = onReturnToCover,
+                        onClick = exitToCover,
                         colors = buttonColors,
                         modifier = Modifier
                             .padding(3.dp)
@@ -416,7 +432,7 @@ private fun AnnoDioramaScreen(
                     shadowElevation = 6.dp
                 ) {
                     FilledTonalIconButton(
-                        onClick = onReturnToMapSelect,
+                        onClick = exitToMapSelect,
                         colors = buttonColors,
                         modifier = Modifier
                             .padding(3.dp)

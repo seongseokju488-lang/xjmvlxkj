@@ -4,9 +4,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
-import kotlin.math.pow
 import kotlin.math.sin
-import kotlin.math.sqrt
 
 data class WorldSawmillData(
     val matChunks: List<WorldMatChunk>,
@@ -48,944 +46,487 @@ data class SawmillWorkerActor(
  * Located at (SAWMILL_X = -152, SAWMILL_Z = -102) in the NW Timber Valley,
  * strictly outside the locked ±72 x ±62 village, connected to the Siege Workshop & Smelter.
  *
- * Features:
- * - 41m x 33m golden sawdust-dusted lumberyard with rustic log fences & monumental timber gate arches
- * - Grand Open-Sided Timber-Framed Water-Powered Sawmill Hall with reciprocating vertical gang-saw frame,
- *   wheeled log carriage slicing a massive stripped pine trunk into fresh golden planks
- * - Stone Millrace Flume Canal & Timber-Soaking Log Pond (animated shimmering waterVerts) with floating logs
- *   and a Giant 16-Paddle Real-Time Spinning Oak Waterwheel (SawmillWheelMesh rotating via MAIN_VS!)
- * - Tall A-Frame Timber Derrick Crane hoisting a pine trunk, 3 huge raw log pyramids, 4 stickered golden
- *   plank drying stacks, sawdust mounds, 2 sawhorses & a 4-wheeled long-bed Lumber Dray Wagon
- * - 6 Animated Photorealistic 1.76m Sawyers & Lumberjacks (sawing logs, chopping timber, hauling planks)
+ * Architectural & Mechanical Highlights:
+ * - Cobblestone-tracked, sawdust-dusted 41m x 33m lumberyard with iron-strapped log fencing & twin
+ *   pitched-roof Timber Gatehouse Arches (East & South) hung with warm iron lanterns & sawblade sign
+ * - Two-story Fachwerk Half-Timbered Master-Sawyer Office (mullioned glowing casement windows, louvered
+ *   shutters, recessed oak door canopy & corbeled brick chimney) joined to an Open-Sided King-Post Truss
+ *   Sawing Hall topped with a louvered Clerestory Monitor Roof, copper ridge cresting & weathervane
+ * - Reciprocating 4-Blade Steel Gang-Saw Frame, Pitman Crank, Spoked Flywheel & Interlocking Cogwheel
+ *   Gear-Train driving a wheeled iron-track log carriage & 5-roller golden-plank outfeed conveyor
+ * - Ashlar-capped Stone Millrace Flume Canal, Timber-Trestle Elevated Aqueduct with iron Sluice Gate &
+ *   handwheel, cascading waterfall foam, arched footbridge, pike-pole pier & 7 soaking pine trunks
+ * - Real-time spinning Giant 20-Bucket 3D Overshot Oak Waterwheel, articulated A-frame Derrick Log-Crane,
+ *   Covered Plank Seasoning Shed, 12-spoke Lumber Dray Wagon & 6 animated 1.76m Sawyers/Lumberjacks
  */
 object WorldSawmillBuilder {
-
-    private const val VERTEX_FLOATS = 11
-    private const val TWO_PI = (PI * 2.0).toFloat()
-    private const val MAX_VERTS_PER_CHUNK = 24000
 
     // Exact local center of the real-time spinning Giant Oak Waterwheel inside the East Millrace Flume!
     const val WHEEL_LOCAL_X = 9.55f
     const val WHEEL_LOCAL_Z = -7.60f
     const val WHEEL_HUB_Y_OFFSET = 2.05f
 
-    private fun lin(c: Float): Float = c.coerceIn(0f, 1f).pow(2.2f)
-
     internal fun renderedTerrainY(px: Float, pz: Float): Float =
         WorldMilitaryBarracksBuilder.renderedTerrainY(px, pz)
 
-    private class SawmillMeshBuilder(
-        private val ox: Float,
-        private val oz: Float
-    ) {
-        private class Bucket(val mat: MatId, val custom: CustomWorldMat) {
-            var verts = FloatArray(1024 * VERTEX_FLOATS)
-            var vertCount = 0
-            var indices = ShortArray(2048)
-            var idxCount = 0
-            var minX = Float.POSITIVE_INFINITY; var maxX = Float.NEGATIVE_INFINITY
-            var minY = Float.POSITIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY
-            var minZ = Float.POSITIVE_INFINITY; var maxZ = Float.NEGATIVE_INFINITY
-
-            fun ensure(addV: Int, addI: Int) {
-                val needV = (vertCount + addV) * VERTEX_FLOATS
-                if (needV > verts.size) {
-                    var next = verts.size * 2
-                    while (next < needV) next *= 2
-                    verts = verts.copyOf(next)
-                }
-                val needI = idxCount + addI
-                if (needI > indices.size) {
-                    var next = indices.size * 2
-                    while (next < needI) next *= 2
-                    indices = indices.copyOf(next)
-                }
-            }
-
-            fun pushVert(
-                px: Float, py: Float, pz: Float,
-                nx: Float, ny: Float, nz: Float,
-                u: Float, v: Float,
-                cr: Float, cg: Float, cb: Float
-            ): Int {
-                ensure(1, 0)
-                val idx = vertCount++
-                val o = idx * VERTEX_FLOATS
-                verts[o] = px; verts[o + 1] = py; verts[o + 2] = pz
-                verts[o + 3] = nx; verts[o + 4] = ny; verts[o + 5] = nz
-                verts[o + 6] = u; verts[o + 7] = v
-                verts[o + 8] = cr; verts[o + 9] = cg; verts[o + 10] = cb
-                if (px < minX) minX = px; if (px > maxX) maxX = px
-                if (py < minY) minY = py; if (py > maxY) maxY = py
-                if (pz < minZ) minZ = pz; if (pz > maxZ) maxZ = pz
-                return idx
-            }
-
-            fun pushTri(a: Int, b: Int, c: Int) {
-                ensure(0, 3)
-                indices[idxCount++] = a.toShort()
-                indices[idxCount++] = b.toShort()
-                indices[idxCount++] = c.toShort()
-            }
-        }
-
-        private val buckets = ArrayList<Bucket>(18)
-        private val finishedChunks = ArrayList<WorldMatChunk>(24)
-        private var shadowArr = FloatArray(1024 * 3)
-        private var shadowSize = 0
-        private var waterArr = FloatArray(128 * 5)
-        private var waterSize = 0
-
-        fun gy(lx: Float, lz: Float): Float = renderedTerrainY(ox + lx, oz + lz)
-
-        private fun bucket(mat: MatId, custom: CustomWorldMat = CustomWorldMat.NONE, addV: Int = 64): Bucket {
-            var b = buckets.firstOrNull { it.mat == mat && it.custom == custom }
-            if (b == null) {
-                b = Bucket(mat, custom)
-                buckets.add(b)
-            }
-            if (b.vertCount + addV >= MAX_VERTS_PER_CHUNK && b.idxCount > 0) {
-                finishedChunks.add(toChunk(b))
-                b.vertCount = 0; b.idxCount = 0
-                b.minX = Float.POSITIVE_INFINITY; b.maxX = Float.NEGATIVE_INFINITY
-                b.minY = Float.POSITIVE_INFINITY; b.maxY = Float.NEGATIVE_INFINITY
-                b.minZ = Float.POSITIVE_INFINITY; b.maxZ = Float.NEGATIVE_INFINITY
-            }
-            return b
-        }
-
-        private fun toChunk(b: Bucket): WorldMatChunk {
-            val cx = (b.minX + b.maxX) * 0.5f
-            val cy = (b.minY + b.maxY) * 0.5f
-            val cz = (b.minZ + b.maxZ) * 0.5f
-            val dx = (b.maxX - b.minX) * 0.5f
-            val dy = (b.maxY - b.minY) * 0.5f
-            val dz = (b.maxZ - b.minZ) * 0.5f
-            return WorldMatChunk(
-                mat = b.mat,
-                verts = b.verts.copyOf(b.vertCount * VERTEX_FLOATS),
-                indices = b.indices.copyOf(b.idxCount),
-                cx = cx, cy = cy, cz = cz,
-                radius = sqrt(dx * dx + dy * dy + dz * dz) + 2f,
-                customMat = b.custom
-            )
-        }
-
-        fun addTri(
-            mat: MatId,
-            x0: Float, y0: Float, z0: Float,
-            x1: Float, y1: Float, z1: Float,
-            x2: Float, y2: Float, z2: Float,
-            u0: Float, v0: Float, u1: Float, v1: Float, u2: Float, v2: Float,
-            r: Float = 1f, g: Float = 1f, b: Float = 1f,
-            custom: CustomWorldMat = CustomWorldMat.NONE
-        ) {
-            val ux = x1 - x0; val uy = y1 - y0; val uz = z1 - z0
-            val vx = x2 - x0; val vy = y2 - y0; val vz = z2 - z0
-            var nx = uy * vz - uz * vy
-            var ny = uz * vx - ux * vz
-            var nz = ux * vy - uy * vx
-            val len = sqrt(nx * nx + ny * ny + nz * nz)
-            if (len < 1e-6f) return
-            nx /= len; ny /= len; nz /= len
-            val lr = lin(r); val lg = lin(g); val lb = lin(b)
-            val bk = bucket(mat, custom, 3)
-            val i0 = bk.pushVert(ox + x0, y0, oz + z0, nx, ny, nz, u0, v0, lr, lg, lb)
-            val i1 = bk.pushVert(ox + x1, y1, oz + z1, nx, ny, nz, u1, v1, lr, lg, lb)
-            val i2 = bk.pushVert(ox + x2, y2, oz + z2, nx, ny, nz, u2, v2, lr, lg, lb)
-            bk.pushTri(i0, i1, i2)
-        }
-
-        fun addQuad(
-            mat: MatId,
-            x0: Float, y0: Float, z0: Float,
-            x1: Float, y1: Float, z1: Float,
-            x2: Float, y2: Float, z2: Float,
-            x3: Float, y3: Float, z3: Float,
-            u0: Float = 0f, v0: Float = 0f, u1: Float = 1f, v1: Float = 1f,
-            r: Float = 1f, g: Float = 1f, b: Float = 1f,
-            custom: CustomWorldMat = CustomWorldMat.NONE
-        ) {
-            val ux = x1 - x0; val uy = y1 - y0; val uz = z1 - z0
-            val vx = x2 - x0; val vy = y2 - y0; val vz = z2 - z0
-            var nx = uy * vz - uz * vy
-            var ny = uz * vx - ux * vz
-            var nz = ux * vy - uy * vx
-            val len = sqrt(nx * nx + ny * ny + nz * nz)
-            if (len < 1e-6f) return
-            nx /= len; ny /= len; nz /= len
-            val lr = lin(r); val lg = lin(g); val lb = lin(b)
-            val bk = bucket(mat, custom, 4)
-            val i0 = bk.pushVert(ox + x0, y0, oz + z0, nx, ny, nz, u0, v0, lr, lg, lb)
-            val i1 = bk.pushVert(ox + x1, y1, oz + z1, nx, ny, nz, u1, v0, lr, lg, lb)
-            val i2 = bk.pushVert(ox + x2, y2, oz + z2, nx, ny, nz, u1, v1, lr, lg, lb)
-            val i3 = bk.pushVert(ox + x3, y3, oz + z3, nx, ny, nz, u0, v1, lr, lg, lb)
-            bk.pushTri(i0, i1, i2); bk.pushTri(i0, i2, i3)
-        }
-
-        fun addBox(
-            mat: MatId,
-            x0: Float, y0: Float, z0: Float,
-            x1: Float, y1: Float, z1: Float,
-            r: Float = 1f, g: Float = 1f, b: Float = 1f,
-            uvScale: Float = 0.5f,
-            custom: CustomWorldMat = CustomWorldMat.NONE
-        ) {
-            val w = abs(x1 - x0); val h = abs(y1 - y0); val d = abs(z1 - z0)
-            addQuad(mat, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, 0f, 0f, w * uvScale, h * uvScale, r, g, b, custom)
-            addQuad(mat, x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0, 0f, 0f, w * uvScale, h * uvScale, r * 0.92f, g * 0.92f, b * 0.92f, custom)
-            addQuad(mat, x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1, 0f, 0f, d * uvScale, h * uvScale, r * 0.95f, g * 0.95f, b * 0.95f, custom)
-            addQuad(mat, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, 0f, 0f, d * uvScale, h * uvScale, r * 0.90f, g * 0.90f, b * 0.90f, custom)
-            addQuad(mat, x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0, 0f, 0f, w * uvScale, d * uvScale, r * 1.04f, g * 1.04f, b * 1.04f, custom)
-        }
-
-        fun addCylinder(
-            mat: MatId,
-            cx: Float, y0: Float, cz: Float,
-            rBot: Float, rTop: Float, h: Float,
-            segs: Int = 8,
-            r: Float = 1f, g: Float = 1f, b: Float = 1f,
-            custom: CustomWorldMat = CustomWorldMat.NONE,
-            capTop: Boolean = true
-        ) {
-            val y1 = y0 + h
-            for (i in 0 until segs) {
-                val a0 = i.toFloat() / segs * TWO_PI
-                val a1 = (i + 1).toFloat() / segs * TWO_PI
-                val c0 = cos(a0); val s0 = sin(a0)
-                val c1 = cos(a1); val s1 = sin(a1)
-                addQuad(
-                    mat,
-                    cx + c0 * rBot, y0, cz + s0 * rBot,
-                    cx + c1 * rBot, y0, cz + s1 * rBot,
-                    cx + c1 * rTop, y1, cz + s1 * rTop,
-                    cx + c0 * rTop, y1, cz + s0 * rTop,
-                    i.toFloat() / segs * 2f, 0f, (i + 1).toFloat() / segs * 2f, h * 0.5f,
-                    r, g, b, custom
-                )
-                if (capTop && rTop > 0.005f) {
-                    addTri(
-                        mat,
-                        cx, y1, cz,
-                        cx + c1 * rTop, y1, cz + s1 * rTop,
-                        cx + c0 * rTop, y1, cz + s0 * rTop,
-                        0.5f, 0.5f, 0.5f + c1 * 0.5f, 0.5f + s1 * 0.5f, 0.5f + c0 * 0.5f, 0.5f + s0 * 0.5f,
-                        r * 1.03f, g * 1.03f, b * 1.03f, custom
-                    )
-                }
-            }
-        }
-
-        fun addBeam(
-            mat: MatId,
-            x0: Float, y0: Float, z0: Float,
-            x1: Float, y1: Float, z1: Float,
-            rad0: Float, rad1: Float = rad0,
-            segs: Int = 6,
-            r: Float = 1f, g: Float = 1f, b: Float = 1f,
-            custom: CustomWorldMat = CustomWorldMat.NONE,
-            capEnds: Boolean = false
-        ) {
-            val dx = x1 - x0; val dy = y1 - y0; val dz = z1 - z0
-            val len = sqrt(dx * dx + dy * dy + dz * dz)
-            if (len < 1e-4f) return
-            val fx = dx / len; val fy = dy / len; val fz = dz / len
-            var ux = 0f; var uy = 1f; var uz = 0f
-            if (abs(fy) > 0.92f) { ux = 1f; uy = 0f; uz = 0f }
-            var rx = fy * uz - fz * uy; var ry = fz * ux - fx * uz; var rz = fx * uy - fy * ux
-            val rl = sqrt(rx * rx + ry * ry + rz * rz)
-            if (rl < 1e-5f) return
-            rx /= rl; ry /= rl; rz /= rl
-            val bx = ry * fz - rz * fy; val by = rz * fx - rx * fz; val bz = rx * fy - ry * fx
-
-            for (i in 0 until segs) {
-                val a0 = i.toFloat() / segs * TWO_PI
-                val a1 = (i + 1).toFloat() / segs * TWO_PI
-                val c0 = cos(a0); val s0 = sin(a0)
-                val c1 = cos(a1); val s1 = sin(a1)
-                val nx0 = rx * c0 + bx * s0; val ny0 = ry * c0 + by * s0; val nz0 = rz * c0 + bz * s0
-                val nx1 = rx * c1 + bx * s1; val ny1 = ry * c1 + by * s1; val nz1 = rz * c1 + bz * s1
-                addQuad(
-                    mat,
-                    x0 + nx0 * rad0, y0 + ny0 * rad0, z0 + nz0 * rad0,
-                    x0 + nx1 * rad0, y0 + ny1 * rad0, z0 + nz1 * rad0,
-                    x1 + nx1 * rad1, y1 + ny1 * rad1, z1 + nz1 * rad1,
-                    x1 + nx0 * rad1, y1 + ny0 * rad1, z1 + nz0 * rad1,
-                    0f, 0f, 1f, len * 0.5f,
-                    r, g, b, custom
-                )
-                if (capEnds) {
-                    addTri(mat, x1, y1, z1, x1 + nx0 * rad1, y1 + ny0 * rad1, z1 + nz0 * rad1, x1 + nx1 * rad1, y1 + ny1 * rad1, z1 + nz1 * rad1, 0.5f, 0.5f, 1f, 0.5f, 0.5f, 1f, 0.96f, 0.86f, 0.66f, custom)
-                    addTri(mat, x0, y0, z0, x0 + nx1 * rad0, y0 + ny1 * rad0, z0 + nz1 * rad0, x0 + nx0 * rad0, y0 + ny0 * rad0, z0 + nz0 * rad0, 0.5f, 0.5f, 1f, 0.5f, 0.5f, 1f, 0.94f, 0.84f, 0.64f, custom)
-                }
-            }
-        }
-
-        fun addSphere(
-            mat: MatId,
-            cx: Float, cy: Float, cz: Float,
-            rx: Float, ry: Float, rz: Float,
-            stacks: Int = 4, slices: Int = 7,
-            r: Float = 1f, g: Float = 1f, b: Float = 1f,
-            custom: CustomWorldMat = CustomWorldMat.NONE
-        ) {
-            for (st in 0 until stacks) {
-                val p0 = -PI.toFloat() * 0.5f + PI.toFloat() * st / stacks
-                val p1 = -PI.toFloat() * 0.5f + PI.toFloat() * (st + 1) / stacks
-                val cp0 = cos(p0); val sp0 = sin(p0)
-                val cp1 = cos(p1); val sp1 = sin(p1)
-                for (sl in 0 until slices) {
-                    val t0 = TWO_PI * sl / slices
-                    val t1 = TWO_PI * (sl + 1) / slices
-                    val ct0 = cos(t0); val st0 = sin(t0)
-                    val ct1 = cos(t1); val st1 = sin(t1)
-                    val sh = 0.84f + 0.16f * (sp0 * 0.5f + 0.5f)
-                    addQuad(
-                        mat,
-                        cx + rx * cp0 * ct0, cy + ry * sp0, cz + rz * cp0 * st0,
-                        cx + rx * cp0 * ct1, cy + ry * sp0, cz + rz * cp0 * st1,
-                        cx + rx * cp1 * ct1, cy + ry * sp1, cz + rz * cp1 * st1,
-                        cx + rx * cp1 * ct0, cy + ry * sp1, cz + rz * cp1 * st0,
-                        sl.toFloat() / slices, st.toFloat() / stacks,
-                        (sl + 1).toFloat() / slices, (st + 1).toFloat() / stacks,
-                        r * sh, g * sh, b * sh, custom
-                    )
-                }
-            }
-        }
-
-        fun addTerrainPatch(
-            mat: MatId, custom: CustomWorldMat,
-            x0: Float, z0: Float, x1: Float, z1: Float,
-            nx: Int, nz: Int, yLift: Float,
-            uvScale: Float = 0.25f,
-            r: Float = 1f, g: Float = 1f, b: Float = 1f
-        ) {
-            val dx = (x1 - x0) / nx
-            val dz = (z1 - z0) / nz
-            for (iz in 0 until nz) {
-                val za = z0 + iz * dz; val zb = za + dz
-                for (ix in 0 until nx) {
-                    val xa = x0 + ix * dx; val xb = xa + dx
-                    val y00 = gy(xa, za) + yLift
-                    val y10 = gy(xb, za) + yLift
-                    val y11 = gy(xb, zb) + yLift
-                    val y01 = gy(xa, zb) + yLift
-                    addQuad(
-                        mat,
-                        xa, y01, zb,
-                        xb, y11, zb,
-                        xb, y10, za,
-                        xa, y00, za,
-                        xa * uvScale, zb * uvScale, xb * uvScale, za * uvScale,
-                        r, g, b, custom
-                    )
-                }
-            }
-        }
-
-        fun addWaterRect(x0: Float, z0: Float, x1: Float, z1: Float, wy: Float) {
-            val need = waterSize + 30
-            if (need > waterArr.size) waterArr = waterArr.copyOf(max(waterArr.size * 2, need))
-            fun push(px: Float, pz: Float, u: Float, v: Float) {
-                waterArr[waterSize++] = ox + px
-                waterArr[waterSize++] = wy
-                waterArr[waterSize++] = oz + pz
-                waterArr[waterSize++] = u
-                waterArr[waterSize++] = v
-            }
-            push(x0, z1, 0f, 1f); push(x1, z1, 1f, 1f); push(x1, z0, 1f, 0f)
-            push(x0, z1, 0f, 1f); push(x1, z0, 1f, 0f); push(x0, z0, 0f, 0f)
-        }
-
-        fun addShadowBlob(lx: Float, lz: Float, rx: Float, rz: Float) {
-            val segs = 10
-            val need = shadowSize + segs * 9
-            if (need > shadowArr.size) shadowArr = shadowArr.copyOf(max(shadowArr.size * 2, need))
-            val cy = gy(lx, lz) + 0.048f
-            for (i in 0 until segs) {
-                val a0 = i.toFloat() / segs * TWO_PI
-                val a1 = (i + 1).toFloat() / segs * TWO_PI
-                val x0 = lx + cos(a0) * rx; val z0 = lz + sin(a0) * rz
-                val x1 = lx + cos(a1) * rx; val z1 = lz + sin(a1) * rz
-                shadowArr[shadowSize++] = ox + lx; shadowArr[shadowSize++] = cy; shadowArr[shadowSize++] = oz + lz
-                shadowArr[shadowSize++] = ox + x1; shadowArr[shadowSize++] = gy(x1, z1) + 0.048f; shadowArr[shadowSize++] = oz + z1
-                shadowArr[shadowSize++] = ox + x0; shadowArr[shadowSize++] = gy(x0, z0) + 0.048f; shadowArr[shadowSize++] = oz + z0
-            }
-        }
-
-        fun addSpokedWheel(cx: Float, cy: Float, cz: Float, radius: Float, thickness: Float, spokes: Int = 8) {
-            val innerR = radius * 0.84f
-            val halfT = thickness * 0.5f
-            addBeam(MatId.TIMBER_DARK, cx - halfT * 1.45f, cy, cz, cx + halfT * 1.45f, cy, cz, radius * 0.21f, radius * 0.21f, 8, 0.82f, 0.72f, 0.60f, capEnds = true)
-            val rimSegs = 10
-            for (i in 0 until rimSegs) {
-                val a0 = i.toFloat() / rimSegs * TWO_PI
-                val a1 = (i + 1).toFloat() / rimSegs * TWO_PI
-                val y0 = cy + sin(a0) * radius; val z0 = cz + cos(a0) * radius
-                val y1 = cy + sin(a1) * radius; val z1 = cz + cos(a1) * radius
-                val iy0 = cy + sin(a0) * innerR; val iz0 = cz + cos(a0) * innerR
-                val iy1 = cy + sin(a1) * innerR; val iz1 = cz + cos(a1) * innerR
-                addQuad(MatId.CANVAS_COLOR, cx - halfT, y0, z0, cx + halfT, y0, z0, cx + halfT, y1, z1, cx - halfT, y1, z1, 0f, 0f, 1f, 1f, 0.22f, 0.24f, 0.28f)
-                addQuad(MatId.TIMBER_BARN, cx + halfT, iy0, iz0, cx + halfT, y0, z0, cx + halfT, y1, z1, cx + halfT, iy1, iz1, 0f, 0f, 1f, 1f, 0.90f, 0.80f, 0.66f)
-                addQuad(MatId.TIMBER_BARN, cx - halfT, y0, z0, cx - halfT, iy0, iz0, cx - halfT, iy1, iz1, cx - halfT, y1, z1, 0f, 0f, 1f, 1f, 0.82f, 0.72f, 0.60f)
-            }
-            for (s in 0 until spokes) {
-                val ang = s.toFloat() / spokes * TWO_PI
-                addBeam(MatId.TIMBER_BARN, cx, cy, cz, cx, cy + sin(ang) * innerR, cz + cos(ang) * innerR, radius * 0.06f, radius * 0.05f, 5, 0.90f, 0.80f, 0.66f)
-            }
-        }
-
-        fun addRawLogPyramid(cx: Float, cz: Float, logLen: Float = 4.6f, baseCount: Int = 5) {
-            val y0 = gy(cx, cz) + 0.05f
-            val rLog = 0.27f
-            // Heavy oak retaining chocks on both ends
-            addBox(MatId.TIMBER_DARK, cx - logLen * 0.45f, y0, cz - baseCount * rLog - 0.15f, cx + logLen * 0.45f, y0 + 0.28f, cz - baseCount * rLog + 0.05f, 0.72f, 0.62f, 0.50f)
-            addBox(MatId.TIMBER_DARK, cx - logLen * 0.45f, y0, cz + baseCount * rLog - 0.05f, cx + logLen * 0.45f, y0 + 0.28f, cz + baseCount * rLog + 0.15f, 0.72f, 0.62f, 0.50f)
-            for (layer in 0 until 3) {
-                val count = max(1, baseCount - layer)
-                val ly = y0 + rLog + layer * (rLog * 1.72f)
-                val startZ = cz - (count - 1) * rLog
-                for (i in 0 until count) {
-                    val lz = startZ + i * (rLog * 2.02f)
-                    addBeam(MatId.TREE_BARK, cx - logLen * 0.5f, ly, lz, cx + logLen * 0.5f, ly, lz, rLog, rLog * 0.94f, 7, 0.80f, 0.68f, 0.56f, capEnds = true)
-                }
-            }
-            addShadowBlob(cx, cz, logLen * 0.58f, baseCount * rLog + 0.5f)
-        }
-
-        fun addSawnPlankStack(cx: Float, cz: Float, len: Float = 4.2f, layers: Int = 6) {
-            val y0 = gy(cx, cz) + 0.05f
-            // Ground timber skids
-            addBox(MatId.TIMBER_DARK, cx - len * 0.40f, y0, cz - 0.95f, cx - len * 0.34f, y0 + 0.18f, cz + 0.95f, 0.74f, 0.64f, 0.52f)
-            addBox(MatId.TIMBER_DARK, cx + len * 0.34f, y0, cz - 0.95f, cx + len * 0.40f, y0 + 0.18f, cz + 0.95f, 0.74f, 0.64f, 0.52f)
-            // Air-dried stickered stacks of fresh golden sawn timber planks!
-            for (l in 0 until layers) {
-                val ly = y0 + 0.18f + l * 0.21f
-                addBox(MatId.TIMBER_BARN, cx - len * 0.5f, ly, cz - 0.86f, cx + len * 0.5f, ly + 0.13f, cz + 0.86f, 0.98f, 0.86f, 0.62f, 0.5f)
-                // Cross drying stickers between plank courses
-                if (l < layers - 1) {
-                    addBox(MatId.TIMBER_DARK, cx - len * 0.36f, ly + 0.13f, cz - 0.84f, cx - len * 0.31f, ly + 0.21f, cz + 0.84f, 0.80f, 0.70f, 0.56f)
-                    addBox(MatId.TIMBER_DARK, cx + len * 0.31f, ly + 0.13f, cz - 0.84f, cx + len * 0.36f, ly + 0.21f, cz + 0.84f, 0.80f, 0.70f, 0.56f)
-                }
-            }
-            addShadowBlob(cx, cz, len * 0.56f, 1.35f)
-        }
-
-        fun addSawhorse(cx: Float, cz: Float) {
-            val y0 = gy(cx, cz) + 0.05f
-            for (endX in floatArrayOf(-0.92f, 0.92f)) {
-                addBeam(MatId.TIMBER_DARK, cx + endX, y0, cz - 0.42f, cx + endX, y0 + 0.86f, cz, 0.055f, 0.05f, 5, 0.80f, 0.70f, 0.56f)
-                addBeam(MatId.TIMBER_DARK, cx + endX, y0, cz + 0.42f, cx + endX, y0 + 0.86f, cz, 0.055f, 0.05f, 5, 0.80f, 0.70f, 0.56f)
-            }
-            addBeam(MatId.TIMBER_BARN, cx - 1.15f, y0 + 0.86f, cz, cx + 1.15f, y0 + 0.86f, cz, 0.065f, 0.065f, 5, 0.90f, 0.80f, 0.64f)
-            // Freshly debarked timber log resting across the sawhorse ready to be sawn!
-            addBeam(MatId.TREE_BARK, cx - 1.55f, y0 + 1.04f, cz, cx + 1.55f, y0 + 1.04f, cz, 0.19f, 0.18f, 7, 0.88f, 0.76f, 0.58f, capEnds = true)
-        }
-
-        fun build(): WorldSawmillData {
-            for (b in buckets) {
-                if (b.idxCount > 0) finishedChunks.add(toChunk(b))
-            }
-            return WorldSawmillData(
-                matChunks = finishedChunks,
-                shadowVerts = shadowArr.copyOf(shadowSize),
-                waterVerts = waterArr.copyOf(waterSize)
-            )
-        }
-    }
-
     fun buildSawmill(): WorldSawmillData {
-        val m = SawmillMeshBuilder(WorldGeography.SAWMILL_X, WorldGeography.SAWMILL_Z)
+        val m = WorldSawmillYardBuilder.SawmillMeshBuilder(WorldGeography.SAWMILL_X, WorldGeography.SAWMILL_Z)
 
-        // 1. Sawdust-Strewn Timber Yard, Log Fences & Monumental Timber Entrance Arches
+        // 1. Cobble-Tracked Sawdust Lumberyard, Iron-Strapped Log Fences & Twin Timber Gatehouse Arches
         buildLumberyardAndGates(m)
 
-        // 2. Grand Open-Sided Water-Powered Sawmill Hall + Reciprocating Gang-Saw Frame & Log Carriage
+        // 2. Half-Timbered Sawyer Office + King-Post Truss Open Sawing Hall + Gang-Saw & Gear-Train
         buildWaterPoweredSawmillHall(m)
 
-        // 3. Stone Millrace Flume Canal & Timber-Soaking Log Pond (animated waterVerts + floating pine logs!)
+        // 3. Ashlar Millrace Flume, Timber-Trestle Aqueduct with Sluice Gate, Footbridge & Log Pond
         buildMillraceAndLogPond(m)
 
-        // 4. Timber Hoist Derrick Crane, Raw Log Pyramids, Sawn Plank Stacks, Sawhorses & Lumber Wagon
-        buildCraneLogStacksAndWagon(m)
+        // 4. Articulated Derrick Crane, Covered Plank Drying Shed, Log Decks, Sawing Stations & Wagon
+        WorldSawmillYardBuilder.buildCraneLogStacksAndWagon(m)
 
         return m.build()
     }
 
-    private fun buildLumberyardAndGates(m: SawmillMeshBuilder) {
+    private fun buildLumberyardAndGates(m: WorldSawmillYardBuilder.SawmillMeshBuilder) {
         // Packed logging earth yard across 41m x 33m
-        m.addTerrainPatch(MatId.DIRT_ROAD, CustomWorldMat.NONE, -21.2f, -17.0f, 21.2f, 17.0f, 12, 10, 0.036f, 0.26f, 0.76f, 0.66f, 0.52f)
-        // Fresh golden wood-shaving sawdust pads around the Sawmill Hall & sawhorses!
-        m.addTerrainPatch(MatId.DIRT_ROAD, CustomWorldMat.STABLE_SAND, -9.8f, -11.6f, 8.2f, 2.2f, 6, 5, 0.056f, 0.36f, 0.96f, 0.84f, 0.54f)
-        m.addTerrainPatch(MatId.DIRT_ROAD, CustomWorldMat.STABLE_SAND, -5.5f, 3.0f, 7.5f, 8.5f, 5, 3, 0.052f, 0.36f, 0.94f, 0.82f, 0.52f)
+        m.addTerrainPatch(MatId.DIRT_ROAD, CustomWorldMat.STABLE_SAND, -21.2f, -17.0f, 21.2f, 17.0f, 12, 10, 0.036f, 0.26f, 0.76f, 0.66f, 0.52f)
+        // Heavy cobblestone wagon haulage lanes leading cleanly from South Gate & East Gate into the yard!
+        m.addTerrainPatch(MatId.STONE_LIGHT, CustomWorldMat.MARKET_COBBLESTONE, -2.5f, 8.2f, 2.5f, 16.8f, 3, 5, 0.048f, 0.34f, 0.88f, 0.85f, 0.79f)
+        m.addTerrainPatch(MatId.STONE_LIGHT, CustomWorldMat.MARKET_COBBLESTONE, 8.2f, -2.1f, 21.1f, 2.1f, 6, 3, 0.048f, 0.34f, 0.88f, 0.85f, 0.79f)
+        // Fresh golden wood-shaving sawdust pads around the Sawmill Hall & Hand-Sawing Stations!
+        m.addTerrainPatch(MatId.DIRT_ROAD, CustomWorldMat.STABLE_SAND, -9.8f, -11.6f, 8.2f, 2.0f, 6, 5, 0.056f, 0.36f, 0.96f, 0.84f, 0.54f)
+        m.addTerrainPatch(MatId.DIRT_ROAD, CustomWorldMat.STABLE_SAND, -4.6f, 3.4f, 6.4f, 8.0f, 5, 3, 0.054f, 0.36f, 0.95f, 0.83f, 0.52f)
 
-        // Rustic heavy timber post-and-rail log perimeter fencing
+        // Heavy rustic oak post-and-rail log perimeter fencing with beveled caps & wrought-iron rail straps
         fun logFence(x0: Float, z0: Float, x1: Float, z1: Float) {
             val isHoriz = abs(x1 - x0) > abs(z1 - z0)
             val yMid = m.gy((x0 + x1) * 0.5f, (z0 + z1) * 0.5f)
             if (isHoriz) {
                 val mz = (z0 + z1) * 0.5f
-                m.addBeam(MatId.TIMBER_DARK, x0, yMid + 0.55f, mz, x1, yMid + 0.55f, mz, 0.075f, 0.075f, 5, 0.80f, 0.70f, 0.56f)
-                m.addBeam(MatId.TIMBER_DARK, x0, yMid + 1.15f, mz, x1, yMid + 1.15f, mz, 0.075f, 0.075f, 5, 0.82f, 0.72f, 0.58f)
-                val posts = max(2, (abs(x1 - x0) / 3.6f).toInt())
+                m.addBeam(MatId.TIMBER_DARK, x0, yMid + 0.54f, mz, x1, yMid + 0.54f, mz, 0.078f, 0.078f, 6, 0.80f, 0.68f, 0.54f)
+                m.addBeam(MatId.TIMBER_DARK, x0, yMid + 1.16f, mz, x1, yMid + 1.16f, mz, 0.082f, 0.082f, 6, 0.82f, 0.70f, 0.56f)
+                val posts = max(2, (abs(x1 - x0) / 3.4f).toInt())
                 for (p in 0..posts) {
                     val px = x0 + (x1 - x0) * (p.toFloat() / posts)
-                    m.addCylinder(MatId.TREE_BARK, px, m.gy(px, mz) - 0.08f, mz, 0.12f, 0.11f, 1.48f, 6, 0.78f, 0.68f, 0.54f)
+                    val py = m.gy(px, mz)
+                    m.addCylinder(MatId.TREE_BARK, px, py - 0.08f, mz, 0.13f, 0.115f, 1.50f, 7, 0.76f, 0.65f, 0.52f)
+                    m.addCylinder(MatId.TIMBER_DARK, px, py + 1.40f, mz, 0.15f, 0.06f, 0.12f, 6, 0.68f, 0.56f, 0.44f)
+                    if (p == 0 || p == posts) {
+                        m.addBox(MatId.STONE_LIGHT, px - 0.22f, py - 0.08f, mz - 0.22f, px + 0.22f, py + 0.26f, mz + 0.22f, 0.78f, 0.76f, 0.70f, 0.5f, CustomWorldMat.FORTRESS_ASHLAR)
+                    }
                 }
             } else {
                 val mx = (x0 + x1) * 0.5f
-                m.addBeam(MatId.TIMBER_DARK, mx, yMid + 0.55f, z0, mx, yMid + 0.55f, z1, 0.075f, 0.075f, 5, 0.80f, 0.70f, 0.56f)
-                m.addBeam(MatId.TIMBER_DARK, mx, yMid + 1.15f, z0, mx, yMid + 1.15f, z1, 0.075f, 0.075f, 5, 0.82f, 0.72f, 0.58f)
-                val posts = max(2, (abs(z1 - z0) / 3.6f).toInt())
+                m.addBeam(MatId.TIMBER_DARK, mx, yMid + 0.54f, z0, mx, yMid + 0.54f, z1, 0.078f, 0.078f, 6, 0.80f, 0.68f, 0.54f)
+                m.addBeam(MatId.TIMBER_DARK, mx, yMid + 1.16f, z0, mx, yMid + 1.16f, z1, 0.082f, 0.082f, 6, 0.82f, 0.70f, 0.56f)
+                val posts = max(2, (abs(z1 - z0) / 3.4f).toInt())
                 for (p in 0..posts) {
                     val pz = z0 + (z1 - z0) * (p.toFloat() / posts)
-                    m.addCylinder(MatId.TREE_BARK, mx, m.gy(mx, pz) - 0.08f, pz, 0.12f, 0.11f, 1.48f, 6, 0.78f, 0.68f, 0.54f)
+                    val py = m.gy(mx, pz)
+                    m.addCylinder(MatId.TREE_BARK, mx, py - 0.08f, pz, 0.13f, 0.115f, 1.50f, 7, 0.76f, 0.65f, 0.52f)
+                    m.addCylinder(MatId.TIMBER_DARK, mx, py + 1.40f, pz, 0.15f, 0.06f, 0.12f, 6, 0.68f, 0.56f, 0.44f)
+                    if (p == 0 || p == posts) {
+                        m.addBox(MatId.STONE_LIGHT, mx - 0.22f, py - 0.08f, pz - 0.22f, mx + 0.22f, py + 0.26f, pz + 0.22f, 0.78f, 0.76f, 0.70f, 0.5f, CustomWorldMat.FORTRESS_ASHLAR)
+                    }
                 }
             }
         }
         logFence(-20.8f, -16.4f, 20.8f, -16.4f) // North
         logFence(-20.8f, -16.4f, -20.8f, 16.4f) // West
-        // South fence broken cleanly for South Haulage Gate (x: -3.0..+3.0)
+        // South fence broken cleanly for South Haulage Gate (x: -3.1..+3.1)
         logFence(-20.8f, 16.4f, -3.1f, 16.4f)
         logFence(3.1f, 16.4f, 20.8f, 16.4f)
-        // East fence broken cleanly for East Lumber Gate (z: -3.0..+3.0)
+        // East fence broken cleanly for East Lumber Gate (z: -3.1..+3.1)
         logFence(20.8f, -16.4f, 20.8f, -3.1f)
         logFence(20.8f, 3.1f, 20.8f, 16.4f)
 
-        // Monumental Heavy Log-Arch East Lumber Entrance Gate at (lx = +20.8, lz = 0.0)!
+        // 1A. Monumental East Timber Gatehouse Arch at (lx = +20.8, lz = 0.0) with Lanterns & Sawblade Sign!
         val gx = 20.8f; val gy = m.gy(gx, 0f)
         for (sign in floatArrayOf(-1f, 1f)) {
             val pz = sign * 3.05f
-            m.addCylinder(MatId.TREE_BARK, gx, gy - 0.12f, pz, 0.28f, 0.24f, 4.35f, 8, 0.78f, 0.66f, 0.52f)
-            m.addBeam(MatId.TIMBER_DARK, gx, gy + 2.85f, pz, gx, gy + 4.05f, pz - sign * 1.15f, 0.14f, 0.12f, 5, 0.80f, 0.68f, 0.54f)
+            val py = m.gy(gx, pz)
+            m.addBox(MatId.STONE_LIGHT, gx - 0.46f, py - 0.12f, pz - 0.46f, gx + 0.46f, py + 0.62f, pz + 0.46f, 0.80f, 0.78f, 0.72f, 0.5f, CustomWorldMat.FORTRESS_ASHLAR)
+            m.addCylinder(MatId.CANVAS_COLOR, gx, py + 0.60f, pz, 0.30f, 0.30f, 0.16f, 8, 0.26f, 0.28f, 0.32f, CustomWorldMat.SMELTER_IRON)
+            m.addCylinder(MatId.TREE_BARK, gx, py + 0.62f, pz, 0.28f, 0.24f, 3.85f, 9, 0.78f, 0.66f, 0.52f)
+            m.addBeam(MatId.TIMBER_DARK, gx, gy + 2.85f, pz, gx, gy + 4.18f, pz - sign * 1.25f, 0.14f, 0.12f, 6, 0.78f, 0.66f, 0.52f)
+            m.addBeam(MatId.TIMBER_DARK, gx + 0.26f, gy + 2.40f, pz, gx + 0.72f, gy + 2.40f, pz, 0.042f, 0.036f, 5, 0.74f, 0.62f, 0.48f)
+            m.addLantern(gx + 0.68f, gy + 2.02f, pz, 0.95f)
         }
-        m.addBeam(MatId.TREE_BARK, gx, gy + 4.18f, -3.55f, gx, gy + 4.18f, 3.55f, 0.24f, 0.24f, 8, 0.82f, 0.70f, 0.56f, capEnds = true)
-        // Pitched wood-shingle gatehouse roof hood over the East Log Gate!
-        m.addQuad(MatId.ROOF_TERRACOTTA, gx + 0.75f, gy + 4.25f, -3.75f, gx + 0.75f, gy + 4.25f, 3.75f, gx, gy + 5.15f, 3.75f, gx, gy + 5.15f, -3.75f, 0f, 0f, 3f, 1f, 0.84f, 0.58f, 0.38f)
-        m.addQuad(MatId.ROOF_TERRACOTTA, gx - 0.75f, gy + 4.25f, 3.75f, gx - 0.75f, gy + 4.25f, -3.75f, gx, gy + 5.15f, -3.75f, gx, gy + 5.15f, 3.75f, 0f, 0f, 3f, 1f, 0.78f, 0.54f, 0.34f)
+        m.addBeam(MatId.TREE_BARK, gx, gy + 4.30f, -3.65f, gx, gy + 4.30f, 3.65f, 0.24f, 0.24f, 9, 0.80f, 0.68f, 0.54f, capEnds = true)
+        m.addBeam(MatId.TIMBER_BARN, gx, gy + 4.62f, -3.50f, gx, gy + 4.62f, 3.50f, 0.12f, 0.12f, 6, 0.88f, 0.76f, 0.58f)
+        // Pitched terracotta shingle gatehouse hood + copper ridge cap + hanging guild timber sign!
+        m.addQuad(MatId.ROOF_TERRACOTTA, gx + 0.92f, gy + 4.32f, -3.92f, gx + 0.92f, gy + 4.32f, 3.92f, gx, gy + 5.38f, 3.92f, gx, gy + 5.38f, -3.92f, 0f, 0f, 4f, 1.5f, 0.86f, 0.58f, 0.38f)
+        m.addQuad(MatId.ROOF_TERRACOTTA, gx - 0.92f, gy + 4.32f, 3.92f, gx - 0.92f, gy + 4.32f, -3.92f, gx, gy + 5.38f, -3.92f, gx, gy + 5.38f, 3.92f, 0f, 0f, 4f, 1.5f, 0.78f, 0.52f, 0.34f)
+        m.addBox(MatId.ROOF_COPPER, gx - 0.10f, gy + 5.34f, -3.96f, gx + 0.10f, gy + 5.50f, 3.96f, 0.54f, 0.74f, 0.68f)
+        // Hanging wooden sawmill guild plaque with gleaming steel circular-saw emblem!
+        m.addBox(MatId.TIMBER_BARN, gx - 0.08f, gy + 3.45f, -1.25f, gx + 0.08f, gy + 4.02f, 1.25f, 0.88f, 0.74f, 0.52f)
+        m.addBox(MatId.CANVAS_COLOR, gx - 0.12f, gy + 3.55f, -0.78f, gx + 0.12f, gy + 3.90f, 0.78f, 0.78f, 0.82f, 0.88f, 1f, CustomWorldMat.SMELTER_IRON)
+
+        // 1B. Matching South Haulage Timber Gate Arch at (lx = 0.0, lz = +16.4)!
+        val sgz = 16.4f; val sgy = m.gy(0f, sgz)
+        for (sign in floatArrayOf(-1f, 1f)) {
+            val px = sign * 3.05f
+            val py = m.gy(px, sgz)
+            m.addBox(MatId.STONE_LIGHT, px - 0.44f, py - 0.12f, sgz - 0.44f, px + 0.44f, py + 0.58f, sgz + 0.44f, 0.80f, 0.78f, 0.72f, 0.5f, CustomWorldMat.FORTRESS_ASHLAR)
+            m.addCylinder(MatId.TREE_BARK, px, py + 0.56f, sgz, 0.26f, 0.23f, 3.72f, 8, 0.78f, 0.66f, 0.52f)
+            m.addBeam(MatId.TIMBER_DARK, px, sgy + 2.82f, sgz, px - sign * 1.18f, sgy + 4.08f, sgz, 0.13f, 0.115f, 6, 0.78f, 0.66f, 0.52f)
+            m.addLantern(px, sgy + 2.15f, sgz + 0.56f, 0.90f)
+        }
+        m.addBeam(MatId.TREE_BARK, -3.55f, sgy + 4.18f, sgz, 3.55f, sgy + 4.18f, sgz, 0.23f, 0.23f, 8, 0.80f, 0.68f, 0.54f, capEnds = true)
+        m.addQuad(MatId.ROOF_TERRACOTTA, -3.85f, sgy + 4.20f, sgz + 0.85f, 3.85f, sgy + 4.20f, sgz + 0.85f, 3.85f, sgy + 5.18f, sgz, -3.85f, sgy + 5.18f, sgz, 0f, 0f, 4f, 1.5f, 0.86f, 0.58f, 0.38f)
+        m.addQuad(MatId.ROOF_TERRACOTTA, 3.85f, sgy + 4.20f, sgz - 0.85f, -3.85f, sgy + 4.20f, sgz - 0.85f, -3.85f, sgy + 5.18f, sgz, 3.85f, sgy + 5.18f, sgz, 0f, 0f, 4f, 1.5f, 0.78f, 0.52f, 0.34f)
+        m.addBox(MatId.ROOF_COPPER, -3.88f, sgy + 5.15f, sgz - 0.09f, 3.88f, sgy + 5.30f, sgz + 0.09f, 0.54f, 0.74f, 0.68f)
     }
 
-    private fun buildWaterPoweredSawmillHall(m: SawmillMeshBuilder) {
+    private fun buildWaterPoweredSawmillHall(m: WorldSawmillYardBuilder.SawmillMeshBuilder) {
         val x0 = -8.4f; val x1 = 8.4f
         val z0 = -12.0f; val z1 = -3.2f
         val zMid = (z0 + z1) * 0.5f
         val y0 = m.gy(0f, zMid) + 0.05f
-        val yDeck = y0 + 0.72f
-        val yEave = y0 + 5.15f
-        val yRidge = y0 + 8.45f
+        val yDeck = y0 + 0.82f
+        val yMidFloor = yDeck + 2.45f
+        val yEave = y0 + 5.35f
+        val yRidge = y0 + 8.75f
 
-        m.addShadowBlob(0f, zMid + 0.6f, 9.6f, 5.4f)
+        m.addShadowBlob(0f, zMid + 0.6f, 9.8f, 5.6f)
 
-        // Heavy dressed-stone foundation & raised timber sawing floor deck
-        m.addBox(MatId.STONE_LIGHT, x0 - 0.2f, y0 - 0.18f, z0 - 0.2f, x1 + 0.2f, yDeck - 0.12f, z1 + 0.2f, 0.82f, 0.80f, 0.74f, 0.4f)
-        m.addBox(MatId.TIMBER_BARN, x0 - 0.1f, yDeck - 0.12f, z0 - 0.1f, x1 + 0.1f, yDeck, z1 + 0.1f, 0.92f, 0.80f, 0.62f, 0.4f)
+        // 1. Dressed Ashlar Stone Foundation, Water-Table Molding & Plank Sawing Deck + Timber Steps!
+        m.addBox(MatId.STONE_LIGHT, x0 - 0.28f, y0 - 0.22f, z0 - 0.28f, x1 + 0.28f, yDeck - 0.16f, z1 + 0.28f, 0.82f, 0.80f, 0.74f, 0.45f, CustomWorldMat.FORTRESS_ASHLAR)
+        m.addBox(MatId.STONE_LIGHT, x0 - 0.34f, yDeck - 0.24f, z0 - 0.34f, x1 + 0.34f, yDeck - 0.12f, z1 + 0.34f, 0.86f, 0.84f, 0.78f, 0.50f, CustomWorldMat.FORTRESS_PLINTH)
+        m.addBox(MatId.TIMBER_BARN, x0 - 0.12f, yDeck - 0.12f, z0 - 0.12f, x1 + 0.12f, yDeck, z1 + 0.12f, 0.92f, 0.80f, 0.60f, 0.45f)
+        // Heavy timber plank access steps + oak handrails leading up to the sawing floor on the South front!
+        for (st in 0 until 4) {
+            val syTop = y0 + 0.18f + st * 0.18f
+            val szFront = z1 + 1.05f - st * 0.24f
+            m.addBox(MatId.TIMBER_BARN, -2.35f, syTop - 0.16f, szFront - 0.26f, -0.55f, syTop, szFront, 0.88f, 0.76f, 0.58f)
+        }
+        for (rx in floatArrayOf(-2.38f, -0.52f)) {
+            m.addCylinder(MatId.TIMBER_DARK, rx, y0, z1 + 1.02f, 0.055f, 0.055f, 1.08f, 6, 0.74f, 0.62f, 0.48f)
+            m.addBeam(MatId.TIMBER_DARK, rx, y0 + 1.04f, z1 + 1.02f, rx, yDeck + 0.92f, z1 - 0.15f, 0.048f, 0.048f, 5, 0.76f, 0.64f, 0.50f)
+        }
 
-        // Enclosed West Workshop Office & Gear-House Bay (x: -8.4..-2.8) + Open-Sided Sawing Shed (x: -2.8..+8.4)!
-        m.addBox(MatId.WALL_CREAM, x0, yDeck, z0, -2.8f, yEave, z1, 0.96f, 0.92f, 0.82f, 0.36f)
-        m.addBox(MatId.TIMBER_DARK, -6.4f, yDeck + 1.15f, z1 + 0.02f, -4.8f, yDeck + 2.45f, z1 + 0.14f, 0.98f, 0.86f, 0.52f)
-        // Open heavy timber shed columns on the East Sawing Floor so the spinning gang-saw & log carriage are clearly visible!
+        // 2. Enclosed Two-Story Fachwerk Half-Timbered Master-Sawyer Office & Gear-House (x: -8.4..-2.8)!
+        val ox1 = -2.8f
+        m.addBox(MatId.WALL_CREAM, x0, yDeck, z0, ox1, yEave, z1, 0.96f, 0.92f, 0.82f, 0.36f)
+        // Authentic Half-Timbered Fachwerk Oak Framing (corner posts, studs, bressummer belt & diagonal braces!)
+        val postXs = floatArrayOf(x0 + 0.06f, -6.55f, -4.65f, ox1 - 0.06f)
+        for (px in postXs) {
+            m.addBox(MatId.TIMBER_DARK, px - 0.11f, yDeck, z1 - 0.02f, px + 0.11f, yEave, z1 + 0.10f, 0.72f, 0.58f, 0.44f)
+            m.addBox(MatId.TIMBER_DARK, px - 0.11f, yDeck, z0 - 0.10f, px + 0.11f, yEave, z0 + 0.02f, 0.70f, 0.56f, 0.42f)
+        }
+        val postZs = floatArrayOf(z0 + 0.06f, -9.1f, -6.1f, z1 - 0.06f)
+        for (pz in postZs) {
+            m.addBox(MatId.TIMBER_DARK, x0 - 0.10f, yDeck, pz - 0.11f, x0 + 0.02f, yEave, pz + 0.11f, 0.70f, 0.56f, 0.42f)
+        }
+        // Horizontal bressummer floor-belt & wall-plate oak beams wrapping all exposed office walls
+        for (by in floatArrayOf(yDeck + 0.06f, yMidFloor, yEave - 0.12f)) {
+            m.addBox(MatId.TIMBER_DARK, x0 - 0.12f, by - 0.11f, z1 - 0.02f, ox1 + 0.12f, by + 0.11f, z1 + 0.12f, 0.72f, 0.58f, 0.44f)
+            m.addBox(MatId.TIMBER_DARK, x0 - 0.12f, by - 0.11f, z0 - 0.12f, ox1 + 0.12f, by + 0.11f, z0 + 0.02f, 0.70f, 0.56f, 0.42f)
+            m.addBox(MatId.TIMBER_DARK, x0 - 0.12f, by - 0.11f, z0 - 0.12f, x0 + 0.02f, by + 0.11f, z1 + 0.12f, 0.70f, 0.56f, 0.42f)
+        }
+        // Diagonal Fachwerk knee braces on upper story South & West facades
+        m.addBeam(MatId.TIMBER_DARK, x0 + 0.12f, yMidFloor + 0.08f, z1 + 0.06f, -6.62f, yEave - 0.18f, z1 + 0.06f, 0.075f, 0.075f, 4, 0.72f, 0.58f, 0.44f)
+        m.addBeam(MatId.TIMBER_DARK, ox1 - 0.12f, yMidFloor + 0.08f, z1 + 0.06f, -4.58f, yEave - 0.18f, z1 + 0.06f, 0.075f, 0.075f, 4, 0.72f, 0.58f, 0.44f)
+        m.addBeam(MatId.TIMBER_DARK, x0 - 0.06f, yMidFloor + 0.08f, z0 + 0.15f, x0 - 0.06f, yEave - 0.18f, -9.15f, 0.075f, 0.075f, 4, 0.70f, 0.56f, 0.42f)
+        m.addBeam(MatId.TIMBER_DARK, x0 - 0.06f, yMidFloor + 0.08f, z1 - 0.15f, x0 - 0.06f, yEave - 0.18f, -6.05f, 0.075f, 0.075f, 4, 0.70f, 0.56f, 0.42f)
+
+        // Helper: Recessed Multi-Pane Casement Window with stone sill, mullions, warm glass & forest-green shutters!
+        fun addSouthWindow(wx: Float, wy: Float, w: Float = 1.24f, h: Float = 1.26f) {
+            val hw = w * 0.5f
+            m.addBox(MatId.STONE_LIGHT, wx - hw - 0.12f, wy - 0.12f, z1, wx + hw + 0.12f, wy + 0.02f, z1 + 0.20f, 0.82f, 0.80f, 0.74f, 0.6f, CustomWorldMat.FORTRESS_PLINTH)
+            m.addBox(MatId.TIMBER_DARK, wx - hw - 0.08f, wy, z1, wx + hw + 0.08f, wy + h + 0.08f, z1 + 0.12f, 0.68f, 0.54f, 0.40f)
+            // Warm sunlit interior amber glass pane
+            m.addBox(MatId.CANVAS_COLOR, wx - hw + 0.04f, wy + 0.06f, z1 + 0.04f, wx + hw - 0.04f, wy + h - 0.02f, z1 + 0.135f, 0.96f, 0.84f, 0.54f)
+            // Cross mullions
+            m.addBox(MatId.TIMBER_DARK, wx - 0.03f, wy + 0.04f, z1 + 0.08f, wx + 0.03f, wy + h, z1 + 0.155f, 0.64f, 0.50f, 0.38f)
+            m.addBox(MatId.TIMBER_DARK, wx - hw + 0.02f, wy + h * 0.50f - 0.03f, z1 + 0.08f, wx + hw - 0.02f, wy + h * 0.50f + 0.03f, z1 + 0.155f, 0.64f, 0.50f, 0.38f)
+            // Open louvered pine-green wooden shutters with iron hinge straps!
+            for (s in floatArrayOf(-1f, 1f)) {
+                val sx0 = if (s < 0f) wx - hw - 0.46f else wx + hw + 0.04f
+                val sx1 = sx0 + 0.42f
+                m.addBox(MatId.FOLIAGE, sx0, wy + 0.04f, z1 + 0.06f, sx1, wy + h - 0.02f, z1 + 0.14f, 0.30f, 0.48f, 0.32f)
+                m.addBox(MatId.CANVAS_COLOR, sx0 + 0.04f, wy + 0.24f, z1 + 0.13f, sx1 - 0.04f, wy + 0.30f, z1 + 0.16f, 0.24f, 0.26f, 0.30f, 1f, CustomWorldMat.SMELTER_IRON)
+                m.addBox(MatId.CANVAS_COLOR, sx0 + 0.04f, wy + h - 0.30f, z1 + 0.13f, sx1 - 0.04f, wy + h - 0.24f, z1 + 0.16f, 0.24f, 0.26f, 0.30f, 1f, CustomWorldMat.SMELTER_IRON)
+            }
+        }
+        // Lower-floor office window (left) + upper-floor master-sawyer window (center) + West gable window!
+        addSouthWindow(-7.45f, yDeck + 0.85f, 1.15f, 1.18f)
+        addSouthWindow(-5.60f, yMidFloor + 0.58f, 1.32f, 1.24f)
+        // West wall mullioned window at zMid
+        m.addBox(MatId.STONE_LIGHT, x0 - 0.20f, yMidFloor + 0.46f, zMid - 0.78f, x0, yMidFloor + 0.60f, zMid + 0.78f, 0.82f, 0.80f, 0.74f, 0.6f, CustomWorldMat.FORTRESS_PLINTH)
+        m.addBox(MatId.TIMBER_DARK, x0 - 0.13f, yMidFloor + 0.58f, zMid - 0.72f, x0, yMidFloor + 1.88f, zMid + 0.72f, 0.68f, 0.54f, 0.40f)
+        m.addBox(MatId.CANVAS_COLOR, x0 - 0.145f, yMidFloor + 0.64f, zMid - 0.64f, x0 - 0.02f, yMidFloor + 1.80f, zMid + 0.64f, 0.96f, 0.84f, 0.54f)
+        m.addBox(MatId.TIMBER_DARK, x0 - 0.16f, yMidFloor + 0.62f, zMid - 0.03f, x0 - 0.02f, yMidFloor + 1.82f, zMid + 0.03f, 0.64f, 0.50f, 0.38f)
+
+        // Recessed Heavy Oak Panel Office Door on South Wall (x: -4.4..-3.2) with Iron Straps, Canopy & Warm Lantern!
+        val dx = -3.72f
+        m.addBox(MatId.TIMBER_DARK, dx - 0.62f, yDeck, z1, dx + 0.62f, yDeck + 2.18f, z1 + 0.12f, 0.66f, 0.52f, 0.38f)
+        m.addBox(MatId.TIMBER_BARN, dx - 0.50f, yDeck + 0.04f, z1 + 0.04f, dx + 0.50f, yDeck + 2.08f, z1 + 0.13f, 0.76f, 0.58f, 0.40f)
+        for (hy in floatArrayOf(yDeck + 0.48f, yDeck + 1.62f)) {
+            m.addBox(MatId.CANVAS_COLOR, dx - 0.48f, hy - 0.04f, z1 + 0.12f, dx + 0.18f, hy + 0.04f, z1 + 0.16f, 0.24f, 0.26f, 0.30f, 1f, CustomWorldMat.SMELTER_IRON)
+        }
+        // Small slanted timber door rain awning + warm wall lantern!
+        m.addQuad(MatId.ROOF_TERRACOTTA, dx - 0.85f, yDeck + 2.15f, z1 + 0.88f, dx + 0.85f, yDeck + 2.15f, z1 + 0.88f, dx + 0.85f, yDeck + 2.52f, z1, dx - 0.85f, yDeck + 2.52f, z1, 0f, 0f, 2f, 1f, 0.84f, 0.56f, 0.36f)
+        m.addLantern(dx + 0.82f, yDeck + 1.68f, z1 + 0.24f, 0.82f)
+
+        // Corbeled Brick Heating Stove Chimney rising through the West Office roof with stone collar & chimney pots!
+        val chX = -7.25f; val chZ = -9.65f
+        m.addBox(MatId.CHIMNEY_BRICK, chX - 0.62f, yEave - 0.4f, chZ - 0.62f, chX + 0.62f, yRidge + 1.75f, chZ + 0.62f, 0.88f, 0.54f, 0.42f, 0.55f, CustomWorldMat.SMELTER_BRICK)
+        m.addBox(MatId.STONE_LIGHT, chX - 0.72f, yRidge + 1.65f, chZ - 0.72f, chX + 0.72f, yRidge + 1.88f, chZ + 0.72f, 0.84f, 0.82f, 0.76f, 0.6f, CustomWorldMat.FORTRESS_PLINTH)
+        m.addCylinder(MatId.ROOF_TERRACOTTA, chX - 0.22f, yRidge + 1.88f, chZ, 0.16f, 0.13f, 0.52f, 8, 0.86f, 0.54f, 0.38f)
+        m.addCylinder(MatId.ROOF_TERRACOTTA, chX + 0.22f, yRidge + 1.88f, chZ, 0.16f, 0.13f, 0.52f, 8, 0.86f, 0.54f, 0.38f)
+
+        // 3. Open-Sided King-Post Truss Sawing Hall (x: -2.8..+8.4) with Stone Column Plinths & Exposed Trusses!
         val colXs = floatArrayOf(-2.8f, 0.9f, 4.6f, 8.2f)
         for (cx in colXs) {
-            m.addCylinder(MatId.TIMBER_DARK, cx, yDeck, z0 + 0.25f, 0.18f, 0.16f, yEave - yDeck, 7, 0.78f, 0.66f, 0.52f)
-            m.addCylinder(MatId.TIMBER_DARK, cx, yDeck, z1 - 0.25f, 0.18f, 0.16f, yEave - yDeck, 7, 0.78f, 0.66f, 0.52f)
-            // Overhead roof tie beam + diagonal knee braces
-            m.addBeam(MatId.TIMBER_DARK, cx, yEave - 0.22f, z0, cx, yEave - 0.22f, z1, 0.15f, 0.15f, 5, 0.78f, 0.66f, 0.52f)
-            m.addBeam(MatId.TIMBER_DARK, cx, yEave - 1.35f, z1 - 0.25f, cx, yEave - 0.22f, z1 - 1.45f, 0.09f, 0.09f, 4, 0.80f, 0.68f, 0.54f)
+            for (cz in floatArrayOf(z0 + 0.26f, z1 - 0.26f)) {
+                // Dressed stone plinth shoe + wrought-iron anchor bracket
+                m.addBox(MatId.STONE_LIGHT, cx - 0.26f, yDeck, cz - 0.26f, cx + 0.26f, yDeck + 0.32f, cz + 0.26f, 0.80f, 0.78f, 0.72f, 0.6f, CustomWorldMat.FORTRESS_PLINTH)
+                m.addCylinder(MatId.CANVAS_COLOR, cx, yDeck + 0.30f, cz, 0.21f, 0.21f, 0.14f, 8, 0.24f, 0.26f, 0.30f, CustomWorldMat.SMELTER_IRON)
+                m.addCylinder(MatId.TIMBER_DARK, cx, yDeck + 0.32f, cz, 0.19f, 0.17f, yEave - yDeck - 0.32f, 8, 0.76f, 0.64f, 0.50f)
+            }
+            // Full Exposed King-Post Roof Truss: tie beam + central king post + twin diagonal struts + knee braces!
+            m.addBeam(MatId.TIMBER_DARK, cx, yEave - 0.22f, z0, cx, yEave - 0.22f, z1, 0.16f, 0.16f, 6, 0.76f, 0.64f, 0.50f)
+            m.addCylinder(MatId.TIMBER_DARK, cx, yEave - 0.22f, zMid, 0.13f, 0.12f, yRidge - yEave + 0.12f, 6, 0.78f, 0.66f, 0.52f)
+            m.addBeam(MatId.TIMBER_BARN, cx, yEave + 0.10f, zMid, cx, yEave + 1.85f, zMid + 2.15f, 0.10f, 0.10f, 5, 0.84f, 0.72f, 0.56f)
+            m.addBeam(MatId.TIMBER_BARN, cx, yEave + 0.10f, zMid, cx, yEave + 1.85f, zMid - 2.15f, 0.10f, 0.10f, 5, 0.84f, 0.72f, 0.56f)
+            // Curved diagonal knee braces on both front & rear columns
+            m.addBeam(MatId.TIMBER_DARK, cx, yEave - 1.45f, z1 - 0.26f, cx, yEave - 0.22f, z1 - 1.50f, 0.095f, 0.095f, 5, 0.78f, 0.66f, 0.52f)
+            m.addBeam(MatId.TIMBER_DARK, cx, yEave - 1.45f, z0 + 0.26f, cx, yEave - 0.22f, z0 + 1.50f, 0.095f, 0.095f, 5, 0.78f, 0.66f, 0.52f)
         }
-        // Horizontal longitudinal top roof beams
-        m.addBeam(MatId.TIMBER_DARK, -2.9f, yEave - 0.12f, z1 - 0.25f, 8.3f, yEave - 0.12f, z1 - 0.25f, 0.15f, 0.15f, 5, 0.78f, 0.66f, 0.52f)
-        m.addBeam(MatId.TIMBER_DARK, -2.9f, yEave - 0.12f, z0 + 0.25f, 8.3f, yEave - 0.12f, z0 + 0.25f, 0.15f, 0.15f, 5, 0.78f, 0.66f, 0.52f)
+        // Horizontal longitudinal top wall plates & overhanging carved rafter tails along both eaves!
+        m.addBeam(MatId.TIMBER_DARK, -2.9f, yEave - 0.12f, z1 - 0.26f, 8.3f, yEave - 0.12f, z1 - 0.26f, 0.16f, 0.16f, 6, 0.76f, 0.64f, 0.50f)
+        m.addBeam(MatId.TIMBER_DARK, -2.9f, yEave - 0.12f, z0 + 0.26f, 8.3f, yEave - 0.12f, z0 + 0.26f, 0.16f, 0.16f, 6, 0.76f, 0.64f, 0.50f)
+        // Exposed rafter tails projecting beneath the front & rear eaves every 1.4m
+        var rx = x0 - 0.35f
+        while (rx <= x1 + 0.55f) {
+            m.addBeam(MatId.TIMBER_DARK, rx, yEave + 0.10f, z1 - 0.20f, rx, yEave - 0.22f, z1 + 0.90f, 0.068f, 0.062f, 4, 0.72f, 0.60f, 0.46f)
+            m.addBeam(MatId.TIMBER_DARK, rx, yEave + 0.10f, z0 + 0.20f, rx, yEave - 0.22f, z0 - 0.90f, 0.068f, 0.062f, 4, 0.70f, 0.58f, 0.44f)
+            rx += 1.42f
+        }
+        // Warm hanging work lanterns illuminating the open sawing floor!
+        m.addLantern(0.9f, yEave - 0.85f, z1 - 0.38f, 0.88f)
+        m.addLantern(4.6f, yEave - 0.85f, z1 - 0.38f, 0.88f)
 
-        // Steep Weathered Warm Terracotta / Cedar-Shingle Gable Roof + Raised Clerestory Ridge Cap!
-        val rx0 = x0 - 0.72f; val rx1 = x1 + 0.95f
-        val rzF = z1 + 0.88f; val rzB = z0 - 0.88f
-        m.addQuad(MatId.ROOF_TERRACOTTA, rx0, yEave - 0.08f, rzF, rx1, yEave - 0.08f, rzF, rx1, yRidge, zMid, rx0, yRidge, zMid, 0f, 0f, 7f, 3f, 0.86f, 0.58f, 0.38f)
-        m.addQuad(MatId.ROOF_TERRACOTTA, rx1, yEave - 0.08f, rzB, rx0, yEave - 0.08f, rzB, rx0, yRidge, zMid, rx1, yRidge, zMid, 0f, 0f, 7f, 3f, 0.80f, 0.54f, 0.34f)
-        m.addTri(MatId.TIMBER_BARN, x0, yEave, z0, x0, yEave, z1, x0, yRidge, zMid, 0f, 0f, 3f, 0f, 1.5f, 2f, 0.84f, 0.72f, 0.56f)
-        m.addTri(MatId.TIMBER_BARN, x1, yEave, z1, x1, yEave, z0, x1, yRidge, zMid, 0f, 0f, 3f, 0f, 1.5f, 2f, 0.86f, 0.74f, 0.58f)
+        // 4. Steep Terracotta Shingle Gable Roof, Carved Bargeboards & Raised Louvered Clerestory Monitor Roof!
+        val rx0 = x0 - 0.82f; val rx1 = x1 + 1.05f
+        val rzF = z1 + 0.98f; val rzB = z0 - 0.98f
+        m.addQuad(MatId.ROOF_TERRACOTTA, rx0, yEave - 0.16f, rzF, rx1, yEave - 0.16f, rzF, rx1, yRidge, zMid, rx0, yRidge, zMid, 0f, 0f, 8f, 3.5f, 0.86f, 0.58f, 0.38f)
+        m.addQuad(MatId.ROOF_TERRACOTTA, rx1, yEave - 0.16f, rzB, rx0, yEave - 0.16f, rzB, rx0, yRidge, zMid, rx1, yRidge, zMid, 0f, 0f, 8f, 3.5f, 0.80f, 0.54f, 0.34f)
+        // Timber gable infills + thick carved oak gable bargeboards (vergeboards)
+        m.addTri(MatId.TIMBER_BARN, x0, yEave, z0, x0, yEave, z1, x0, yRidge, zMid, 0f, 0f, 3f, 0f, 1.5f, 2f, 0.86f, 0.74f, 0.56f)
+        m.addTri(MatId.TIMBER_BARN, x1, yEave, z1, x1, yEave, z0, x1, yRidge, zMid, 0f, 0f, 3f, 0f, 1.5f, 2f, 0.88f, 0.76f, 0.58f)
+        for (gxB in floatArrayOf(rx0 + 0.04f, rx1 - 0.04f)) {
+            m.addBeam(MatId.TIMBER_DARK, gxB, yEave - 0.18f, rzF, gxB, yRidge + 0.06f, zMid, 0.11f, 0.11f, 5, 0.70f, 0.56f, 0.42f)
+            m.addBeam(MatId.TIMBER_DARK, gxB, yEave - 0.18f, rzB, gxB, yRidge + 0.06f, zMid, 0.11f, 0.11f, 5, 0.70f, 0.56f, 0.42f)
+        }
+        // Projecting East Gable Hoist Beam + Iron Sheave Pulley over the wheelhouse!
+        m.addBeam(MatId.TIMBER_DARK, x1 - 0.4f, yRidge - 0.65f, zMid, x1 + 2.35f, yRidge - 0.65f, zMid, 0.12f, 0.10f, 6, 0.74f, 0.62f, 0.48f, capEnds = true)
+        m.addCylinder(MatId.CANVAS_COLOR, x1 + 2.05f, yRidge - 0.96f, zMid, 0.16f, 0.16f, 0.10f, 8, 0.28f, 0.30f, 0.35f, CustomWorldMat.SMELTER_IRON)
 
-        // Interior Mechanical Vertical Gang-Saw Frame & Log Carriage Track!
+        // Raised Louvered Sawdust-Ventilation Clerestory Monitor Roof running along the main ridge!
+        val mx0 = -5.6f; val mx1 = 6.2f
+        val mz0 = zMid - 1.15f; val mz1 = zMid + 1.15f
+        val mBase = yRidge - 0.62f; val mEave = yRidge + 0.68f; val mTop = yRidge + 1.56f
+        m.addBox(MatId.TIMBER_DARK, mx0, mBase, mz0, mx1, mEave, mz1, 0.74f, 0.62f, 0.48f)
+        // Warm recessed clerestory louver/window openings along the South & North monitor sides
+        var lx = mx0 + 0.45f
+        while (lx < mx1 - 0.6f) {
+            m.addBox(MatId.CANVAS_COLOR, lx, mBase + 0.38f, mz1 - 0.02f, lx + 0.95f, mEave - 0.12f, mz1 + 0.06f, 0.95f, 0.84f, 0.56f)
+            m.addBox(MatId.CANVAS_COLOR, lx, mBase + 0.38f, mz0 - 0.06f, lx + 0.95f, mEave - 0.12f, mz0 + 0.02f, 0.88f, 0.76f, 0.50f)
+            lx += 1.48f
+        }
+        m.addQuad(MatId.ROOF_TERRACOTTA, mx0 - 0.42f, mEave - 0.04f, mz1 + 0.44f, mx1 + 0.42f, mEave - 0.04f, mz1 + 0.44f, mx1 + 0.42f, mTop, zMid, mx0 - 0.42f, mTop, zMid, 0f, 0f, 5f, 1.5f, 0.86f, 0.58f, 0.38f)
+        m.addQuad(MatId.ROOF_TERRACOTTA, mx1 + 0.42f, mEave - 0.04f, mz0 - 0.44f, mx0 - 0.42f, mEave - 0.04f, mz0 - 0.44f, mx0 - 0.42f, mTop, zMid, mx1 + 0.42f, mTop, zMid, 0f, 0f, 5f, 1.5f, 0.80f, 0.54f, 0.34f)
+        m.addBox(MatId.ROOF_COPPER, mx0 - 0.45f, mTop - 0.02f, zMid - 0.11f, mx1 + 0.45f, mTop + 0.14f, zMid + 0.11f, 0.54f, 0.74f, 0.68f)
+        // Copper ridge finial & wrought-iron weathervane arrow atop the clerestory monitor!
+        m.addCylinder(MatId.ROOF_COPPER, 0.3f, mTop + 0.10f, zMid, 0.055f, 0.03f, 1.15f, 6, 0.58f, 0.78f, 0.72f)
+        m.addSphere(MatId.ROOF_COPPER, 0.3f, mTop + 0.55f, zMid, 0.16f, 0.16f, 0.16f, 4, 7, 0.62f, 0.82f, 0.74f)
+        m.addBeam(MatId.CANVAS_COLOR, -0.42f, mTop + 1.05f, zMid, 1.05f, mTop + 1.05f, zMid, 0.025f, 0.025f, 4, 0.24f, 0.26f, 0.30f, CustomWorldMat.SMELTER_IRON)
+
+        // 5. Museum-Grade Mechanical 4-Blade Reciprocating Gang-Saw, Wheeled Log Carriage & Cogwheel Gear-Train!
         val sawX = 3.2f
-        // Twin steel log-carriage guide rails running from the front apron straight through the gang-saw!
-        m.addBeam(MatId.CANVAS_COLOR, -1.8f, yDeck + 0.08f, zMid - 0.55f, 7.8f, yDeck + 0.08f, zMid - 0.55f, 0.045f, 0.045f, 4, 0.42f, 0.46f, 0.52f)
-        m.addBeam(MatId.CANVAS_COLOR, -1.8f, yDeck + 0.08f, zMid + 0.55f, 7.8f, yDeck + 0.08f, zMid + 0.55f, 0.045f, 0.045f, 4, 0.42f, 0.46f, 0.52f)
-        // Heavy Vertical Reciprocating Gang-Saw Frame with 3 gleaming steel saw blades!
-        m.addBox(MatId.TIMBER_DARK, sawX - 0.16f, yDeck, zMid - 1.15f, sawX + 0.16f, yEave - 0.25f, zMid - 0.92f, 0.76f, 0.64f, 0.50f)
-        m.addBox(MatId.TIMBER_DARK, sawX - 0.16f, yDeck, zMid + 0.92f, sawX + 0.16f, yEave - 0.25f, zMid + 1.15f, 0.76f, 0.64f, 0.50f)
-        m.addBox(MatId.TIMBER_DARK, sawX - 0.20f, yDeck + 2.85f, zMid - 1.15f, sawX + 0.20f, yDeck + 3.12f, zMid + 1.15f, 0.80f, 0.68f, 0.54f)
-        for (bi in -1..1) {
-            val bz = zMid + bi * 0.24f
-            m.addBox(MatId.CANVAS_COLOR, sawX - 0.04f, yDeck + 0.25f, bz - 0.015f, sawX + 0.08f, yDeck + 2.85f, bz + 0.015f, 0.78f, 0.82f, 0.88f)
+        // Twin flanged iron log-carriage rails resting on heavy oak cross-sleepers!
+        var slX = -2.0f
+        while (slX <= 7.6f) {
+            m.addBox(MatId.TIMBER_DARK, slX - 0.09f, yDeck, zMid - 0.84f, slX + 0.09f, yDeck + 0.09f, zMid + 0.84f, 0.70f, 0.58f, 0.44f)
+            slX += 0.92f
         }
-        // Massive stripped pine trunk clamped on the log carriage being sliced into fresh golden planks!
-        m.addBeam(MatId.TREE_BARK, -1.2f, yDeck + 0.62f, zMid, sawX + 0.1f, yDeck + 0.62f, zMid, 0.36f, 0.35f, 9, 0.84f, 0.72f, 0.56f, capEnds = true)
-        for (pi in -1..1) {
-            val pz = zMid + pi * 0.24f
-            m.addBox(MatId.TIMBER_BARN, sawX + 0.05f, yDeck + 0.30f, pz - 0.09f, 7.2f, yDeck + 0.94f, pz + 0.09f, 0.98f, 0.88f, 0.64f)
+        m.addBeam(MatId.CANVAS_COLOR, -2.1f, yDeck + 0.13f, zMid - 0.58f, 7.8f, yDeck + 0.13f, zMid - 0.58f, 0.048f, 0.048f, 5, 0.36f, 0.40f, 0.46f, CustomWorldMat.SMELTER_IRON)
+        m.addBeam(MatId.CANVAS_COLOR, -2.1f, yDeck + 0.13f, zMid + 0.58f, 7.8f, yDeck + 0.13f, zMid + 0.58f, 0.048f, 0.048f, 5, 0.36f, 0.40f, 0.46f, CustomWorldMat.SMELTER_IRON)
+
+        // Heavy Iron-Strapped Vertical Gang-Saw Frame with 4 gleaming serrated steel saw blades & tension buckles!
+        for (side in floatArrayOf(-1f, 1f)) {
+            val gz = zMid + side * 1.12f
+            m.addBox(MatId.TIMBER_DARK, sawX - 0.22f, yDeck, gz - 0.15f, sawX + 0.22f, yEave - 0.20f, gz + 0.15f, 0.72f, 0.58f, 0.44f)
+            // Forged iron slide-guide tracks facing inward
+            m.addBox(MatId.CANVAS_COLOR, sawX - 0.10f, yDeck + 0.12f, gz - side * 0.17f, sawX + 0.10f, yDeck + 3.45f, gz - side * 0.12f, 0.30f, 0.34f, 0.40f, 1f, CustomWorldMat.SMELTER_IRON)
+            // Diagonal heavy strut anchoring gang-saw frame against cutting thrust
+            m.addBeam(MatId.TIMBER_DARK, sawX - 1.55f, yDeck + 0.12f, gz, sawX - 0.12f, yDeck + 2.85f, gz, 0.11f, 0.10f, 5, 0.74f, 0.62f, 0.48f)
         }
-        // Horizontal Oak Driveshaft connecting the Gang-Saw Crank straight out the East wall to the Giant Waterwheel hub!
+        // Upper & lower reciprocating iron-bound sash bars holding 4 steel saw blades!
+        m.addBox(MatId.TIMBER_DARK, sawX - 0.24f, yDeck + 2.95f, zMid - 1.24f, sawX + 0.24f, yDeck + 3.28f, zMid + 1.24f, 0.78f, 0.66f, 0.50f)
+        m.addBox(MatId.CANVAS_COLOR, sawX - 0.26f, yDeck + 2.98f, zMid - 1.26f, sawX + 0.26f, yDeck + 3.24f, zMid - 1.08f, 0.28f, 0.30f, 0.35f, 1f, CustomWorldMat.SMELTER_IRON)
+        m.addBox(MatId.CANVAS_COLOR, sawX - 0.26f, yDeck + 2.98f, zMid + 1.08f, sawX + 0.26f, yDeck + 3.24f, zMid + 1.26f, 0.28f, 0.30f, 0.35f, 1f, CustomWorldMat.SMELTER_IRON)
+        m.addBox(MatId.TIMBER_DARK, sawX - 0.16f, yDeck + 0.22f, zMid - 0.96f, sawX + 0.16f, yDeck + 0.36f, zMid + 0.96f, 0.74f, 0.62f, 0.48f)
+        for (bi in 0 until 4) {
+            val bz = zMid + (bi - 1.5f) * 0.185f
+            m.addBox(MatId.CANVAS_COLOR, sawX - 0.05f, yDeck + 0.32f, bz - 0.014f, sawX + 0.09f, yDeck + 2.98f, bz + 0.014f, 0.80f, 0.85f, 0.92f, 1f, CustomWorldMat.SMELTER_IRON)
+            // Forged tension stirrup nut above each blade
+            m.addCylinder(MatId.CANVAS_COLOR, sawX + 0.02f, yDeck + 3.26f, bz, 0.045f, 0.045f, 0.22f, 6, 0.30f, 0.32f, 0.38f, CustomWorldMat.SMELTER_IRON)
+        }
+
+        // Wheeled Oak Log Carriage + Iron Dog-Clamps feeding a huge stripped pine trunk into the 4 blades!
+        m.addBox(MatId.TIMBER_DARK, -1.75f, yDeck + 0.24f, zMid - 0.64f, 2.55f, yDeck + 0.40f, zMid + 0.64f, 0.76f, 0.64f, 0.48f)
+        for (wxC in floatArrayOf(-1.40f, 0.35f, 2.15f)) {
+            for (wzC in floatArrayOf(zMid - 0.58f, zMid + 0.58f)) {
+                m.addCylinder(MatId.CANVAS_COLOR, wxC, yDeck + 0.13f, wzC, 0.15f, 0.15f, 0.08f, 8, 0.28f, 0.30f, 0.35f, CustomWorldMat.SMELTER_IRON)
+            }
+            // Forged iron log dog-clamps gripping the pine trunk onto the carriage bolsters
+            m.addBox(MatId.CANVAS_COLOR, wxC - 0.06f, yDeck + 0.38f, zMid - 0.42f, wxC + 0.06f, yDeck + 0.82f, zMid - 0.34f, 0.28f, 0.30f, 0.35f, 1f, CustomWorldMat.SMELTER_IRON)
+            m.addBox(MatId.CANVAS_COLOR, wxC - 0.06f, yDeck + 0.38f, zMid + 0.34f, wxC + 0.06f, yDeck + 0.82f, zMid + 0.42f, 0.28f, 0.30f, 0.35f, 1f, CustomWorldMat.SMELTER_IRON)
+        }
+        // Massive stripped pine trunk on carriage -> 4 freshly split golden planks sliding onto 5-roller outfeed!
+        m.addBeam(MatId.TREE_BARK, -1.55f, yDeck + 0.74f, zMid, sawX + 0.08f, yDeck + 0.74f, zMid, 0.38f, 0.36f, 10, 0.82f, 0.70f, 0.54f, capEnds = true)
+        for (rIdx in 0 until 5) {
+            val rxRoll = sawX + 0.85f + rIdx * 0.82f
+            m.addBeam(MatId.TIMBER_BARN, rxRoll, yDeck + 0.36f, zMid - 0.56f, rxRoll, yDeck + 0.36f, zMid + 0.56f, 0.085f, 0.085f, 8, 0.86f, 0.74f, 0.56f, capEnds = true)
+        }
+        for (pi in 0 until 4) {
+            val pz = zMid + (pi - 1.5f) * 0.185f
+            m.addBox(MatId.TIMBER_BARN, sawX + 0.06f, yDeck + 0.44f, pz - 0.068f, 7.55f, yDeck + 1.06f, pz + 0.068f, 0.99f - (pi % 2) * 0.03f, 0.88f, 0.62f)
+        }
+
+        // Horizontal Oak Driveshaft, Iron Crank, Massive Spoked Flywheel & Interlocking Wooden Cogwheel Gear-Train!
         val wheelHubY = m.gy(WHEEL_LOCAL_X, WHEEL_LOCAL_Z) + WHEEL_HUB_Y_OFFSET
-        m.addBeam(MatId.TIMBER_DARK, sawX, wheelHubY, WHEEL_LOCAL_Z, WHEEL_LOCAL_X + 0.65f, wheelHubY, WHEEL_LOCAL_Z, 0.22f, 0.22f, 8, 0.76f, 0.64f, 0.50f, capEnds = true)
+        m.addBeam(MatId.TIMBER_DARK, sawX - 0.4f, wheelHubY, WHEEL_LOCAL_Z, WHEEL_LOCAL_X + 0.68f, wheelHubY, WHEEL_LOCAL_Z, 0.23f, 0.23f, 10, 0.74f, 0.62f, 0.48f, capEnds = true)
+        // Massive toothed wooden spur-gear cogwheel + heavy iron-rimmed flywheel inside East gear bay!
+        m.addSpokedWheel(6.85f, wheelHubY, WHEEL_LOCAL_Z, 1.32f, 0.24f, 8, withCogTeeth = true)
+        m.addSpokedWheel(5.45f, wheelHubY, WHEEL_LOCAL_Z, 1.08f, 0.18f, 10, withCogTeeth = false)
+        // Upper counter-shaft & meshing pinion gear + crank pitman rod linking gear train to gang-saw!
+        val upShaftY = wheelHubY + 1.78f
+        m.addSpokedWheel(6.85f, upShaftY, WHEEL_LOCAL_Z, 0.52f, 0.22f, 6, withCogTeeth = true)
+        m.addBeam(MatId.TIMBER_DARK, sawX - 0.1f, upShaftY, WHEEL_LOCAL_Z, 7.35f, upShaftY, WHEEL_LOCAL_Z, 0.11f, 0.11f, 8, 0.76f, 0.64f, 0.50f, capEnds = true)
+        m.addBeam(MatId.CANVAS_COLOR, sawX + 0.06f, upShaftY, WHEEL_LOCAL_Z + 0.28f, sawX + 0.02f, yDeck + 3.12f, zMid, 0.055f, 0.055f, 6, 0.30f, 0.34f, 0.40f, CustomWorldMat.SMELTER_IRON)
     }
 
-    private fun buildMillraceAndLogPond(m: SawmillMeshBuilder) {
-        // Dressed-stone Millrace Waterwheel Flume Canal running along the East side of the Sawmill Hall (x: 8.6..11.6, z: -15.6..-1.0)
-        // widening into a Timber-Soaking Log Pond at (x: 11.4..17.6, z: -14.8..-1.8)!
+    private fun buildMillraceAndLogPond(m: WorldSawmillYardBuilder.SawmillMeshBuilder) {
+        // Ashlar-dressed Stone Millrace Waterwheel Flume Canal (x: 8.45..11.15, z: -15.6..-1.0)
+        // widening into a Timber-Soaking Log Pond (x: 11.0..17.9, z: -15.6..-1.0)!
         val wy = m.gy(11.0f, -7.6f) + 0.38f
-        val yBase = wy - 0.65f
+        val yBase = wy - 0.70f
 
-        // Stone retaining flume walls framing the spinning Giant Waterwheel
-        m.addBox(MatId.STONE_LIGHT, 8.45f, yBase, -15.6f, 8.88f, wy + 0.42f, -1.0f, 0.78f, 0.76f, 0.72f)
-        m.addBox(MatId.STONE_LIGHT, 10.65f, yBase, -15.6f, 11.15f, wy + 0.32f, -10.8f, 0.78f, 0.76f, 0.72f)
-        m.addBox(MatId.STONE_LIGHT, 10.65f, yBase, -4.4f, 11.15f, wy + 0.32f, -1.0f, 0.78f, 0.76f, 0.72f)
-        // Stone rim around the adjacent Timber-Soaking Log Pond
-        m.addBox(MatId.STONE_LIGHT, 10.8f, yBase, -15.6f, 17.8f, wy + 0.26f, -15.1f, 0.78f, 0.76f, 0.72f)
-        m.addBox(MatId.STONE_LIGHT, 17.4f, yBase, -15.6f, 17.9f, wy + 0.26f, -1.0f, 0.78f, 0.76f, 0.72f)
-        m.addBox(MatId.STONE_LIGHT, 8.45f, yBase, -1.45f, 17.9f, wy + 0.26f, -0.95f, 0.78f, 0.76f, 0.72f)
-        // Dark riverbed stone floor under canal & log pond
-        m.addBox(MatId.STONE_LIGHT, 8.8f, yBase, -15.2f, 17.5f, yBase + 0.24f, -1.4f, 0.38f, 0.48f, 0.52f)
+        // Heavy dressed ashlar canal retaining walls + overhanging beveled stone coping slabs!
+        fun cappedStoneWall(x0: Float, z0: Float, x1: Float, z1: Float, topY: Float) {
+            m.addBox(MatId.STONE_LIGHT, x0, yBase, z0, x1, topY - 0.10f, z1, 0.78f, 0.76f, 0.70f, 0.50f, CustomWorldMat.FORTRESS_ASHLAR)
+            m.addBox(MatId.STONE_LIGHT, x0 - 0.06f, topY - 0.10f, z0 - 0.06f, x1 + 0.06f, topY + 0.04f, z1 + 0.06f, 0.86f, 0.84f, 0.78f, 0.55f, CustomWorldMat.FORTRESS_PLINTH)
+        }
+        cappedStoneWall(8.42f, -15.6f, 8.90f, -1.0f, wy + 0.46f)
+        cappedStoneWall(10.62f, -15.6f, 11.18f, -10.8f, wy + 0.36f)
+        cappedStoneWall(10.62f, -4.4f, 11.18f, -1.0f, wy + 0.36f)
+        cappedStoneWall(10.80f, -15.6f, 17.85f, -15.08f, wy + 0.32f)
+        cappedStoneWall(17.36f, -15.6f, 17.90f, -1.0f, wy + 0.32f)
+        cappedStoneWall(8.42f, -1.48f, 17.90f, -0.92f, wy + 0.32f)
+        // Outer stone buttress piers bracing the East log-pond wall
+        for (bz in floatArrayOf(-13.2f, -9.8f, -6.4f, -3.0f)) {
+            m.addBox(MatId.STONE_LIGHT, 17.86f, yBase, bz - 0.34f, 18.26f, wy + 0.24f, bz + 0.34f, 0.76f, 0.74f, 0.68f, 0.5f, CustomWorldMat.FORTRESS_ASHLAR)
+        }
+        // Deep dark wet riverbed floor beneath canal & log pond
+        m.addBox(MatId.STONE_LIGHT, 8.8f, yBase, -15.2f, 17.5f, yBase + 0.24f, -1.4f, 0.34f, 0.44f, 0.48f)
 
         // Real animated shimmering turquoise/blue water surface flowing through the flume & log pond!
-        m.addWaterRect(8.85f, -15.25f, 17.45f, -1.40f, wy)
+        m.addWaterRect(8.85f, -15.25f, 17.42f, -1.42f, wy)
 
-        // Elevated Timber Millrace Aqueduct Chute pouring rushing water directly onto the Giant Waterwheel!
-        val chuteY = wy + 1.85f
-        m.addBox(MatId.TIMBER_DARK, 9.05f, chuteY, -15.5f, 10.15f, chuteY + 0.55f, -10.3f, 0.78f, 0.68f, 0.54f)
-        m.addWaterRect(9.18f, -15.35f, 10.02f, -10.35f, chuteY + 0.48f)
-        // Sparkling cascading water waterfall sheet splashing onto the waterwheel paddles!
-        m.addQuad(MatId.CANVAS_COLOR, 9.22f, wy + 0.02f, -10.05f, 9.98f, wy + 0.02f, -10.05f, 9.98f, chuteY + 0.45f, -10.38f, 9.22f, chuteY + 0.45f, -10.38f, 0f, 0f, 1f, 2f, 0.80f, 0.94f, 1.00f)
+        // Elevated Timber-Trestle Millrace Aqueduct Flume pouring water directly onto the 20-bucket Waterwheel!
+        val chuteY = wy + 1.92f
+        // 3 Braced A-frame timber trestle bents on stone footings supporting the elevated aqueduct trough
+        for (tz in floatArrayOf(-14.6f, -12.6f, -10.7f)) {
+            for (tx in floatArrayOf(9.06f, 10.14f)) {
+                m.addCylinder(MatId.TIMBER_DARK, tx, wy - 0.20f, tz, 0.11f, 0.095f, chuteY - wy + 0.28f, 6, 0.74f, 0.62f, 0.48f)
+            }
+            m.addBeam(MatId.TIMBER_DARK, 8.95f, chuteY - 0.06f, tz, 10.25f, chuteY - 0.06f, tz, 0.10f, 0.10f, 5, 0.76f, 0.64f, 0.50f)
+            m.addBeam(MatId.TIMBER_DARK, 9.08f, wy + 0.30f, tz, 10.12f, chuteY - 0.12f, tz, 0.065f, 0.065f, 4, 0.72f, 0.60f, 0.46f)
+        }
+        // Plank-sided wooden aqueduct trough (open top!) with wrought-iron tie-yokes
+        m.addBox(MatId.TIMBER_DARK, 9.02f, chuteY, -15.55f, 10.18f, chuteY + 0.12f, -10.05f, 0.76f, 0.64f, 0.48f)
+        m.addBox(MatId.TIMBER_DARK, 9.02f, chuteY + 0.10f, -15.55f, 9.16f, chuteY + 0.62f, -10.05f, 0.80f, 0.68f, 0.52f)
+        m.addBox(MatId.TIMBER_DARK, 10.04f, chuteY + 0.10f, -15.55f, 10.18f, chuteY + 0.62f, -10.05f, 0.80f, 0.68f, 0.52f)
+        for (sz in floatArrayOf(-14.6f, -12.6f, -10.6f)) {
+            m.addBox(MatId.CANVAS_COLOR, 8.98f, chuteY - 0.04f, sz - 0.05f, 10.22f, chuteY + 0.66f, sz + 0.05f, 0.24f, 0.26f, 0.30f, 1f, CustomWorldMat.SMELTER_IRON)
+        }
+        // Adjustable Sluice Gate Frame with forged iron rack-and-pinion handwheel at z = -11.4!
+        val sgZ = -11.4f
+        for (sx in floatArrayOf(9.06f, 10.14f)) {
+            m.addBox(MatId.TIMBER_DARK, sx - 0.08f, chuteY, sgZ - 0.08f, sx + 0.08f, chuteY + 1.68f, sgZ + 0.08f, 0.72f, 0.60f, 0.46f)
+        }
+        m.addBox(MatId.TIMBER_DARK, 8.98f, chuteY + 1.56f, sgZ - 0.09f, 10.22f, chuteY + 1.74f, sgZ + 0.09f, 0.74f, 0.62f, 0.48f)
+        m.addBox(MatId.TIMBER_BARN, 9.16f, chuteY + 0.22f, sgZ - 0.04f, 10.04f, chuteY + 1.05f, sgZ + 0.04f, 0.84f, 0.70f, 0.52f)
+        m.addCylinder(MatId.CANVAS_COLOR, 9.60f, chuteY + 1.02f, sgZ, 0.042f, 0.042f, 0.92f, 6, 0.30f, 0.34f, 0.40f, CustomWorldMat.SMELTER_IRON)
+        m.addSpokedWheel(10.30f, chuteY + 1.48f, sgZ, 0.32f, 0.05f, 6)
 
-        // 5 Floating Debarked Pine Logs soaking in the Shimmering Log Pond!
+        // Flowing water inside the aqueduct trough + multi-layer cascading waterfall sheet & tailrace splash foam!
+        m.addWaterRect(9.16f, -15.42f, 10.04f, -10.12f, chuteY + 0.48f)
+        m.addQuad(MatId.CANVAS_COLOR, 9.20f, wy + 0.02f, -9.85f, 10.00f, wy + 0.02f, -9.85f, 10.00f, chuteY + 0.46f, -10.15f, 9.20f, chuteY + 0.46f, -10.15f, 0f, 0f, 1f, 2f, 0.82f, 0.95f, 1.00f)
+        m.addQuad(MatId.CANVAS_COLOR, 9.28f, wy + 0.06f, -9.72f, 9.92f, wy + 0.06f, -9.72f, 9.92f, chuteY + 0.38f, -10.06f, 9.28f, chuteY + 0.38f, -10.06f, 0f, 0f, 1f, 2f, 0.94f, 0.98f, 1.00f)
+        // Frothy whitewater splash plumes beneath the spinning waterwheel buckets!
+        for (fz in floatArrayOf(-9.6f, -8.3f, -6.9f, -5.8f)) {
+            m.addSphere(MatId.CANVAS_COLOR, 9.58f, wy + 0.02f, fz, 0.56f, 0.14f, 0.48f, 3, 7, 0.94f, 0.98f, 1.00f)
+        }
+
+        // Arched Timber Footbridge spanning the south tailrace flume (x: 8.35..11.25, z: -2.9..-1.7) with handrails!
+        val brZ0 = -2.85f; val brZ1 = -1.75f
+        for (seg in 0 until 6) {
+            val t0 = seg / 6f; val t1 = (seg + 1) / 6f
+            val bx0 = 8.40f + t0 * 2.80f; val bx1 = 8.40f + t1 * 2.80f
+            val by0 = wy + 0.48f + sin(t0 * PI.toFloat()) * 0.32f
+            val by1 = wy + 0.48f + sin(t1 * PI.toFloat()) * 0.32f
+            m.addQuad(MatId.TIMBER_BARN, bx0, by0, brZ1, bx1, by1, brZ1, bx1, by1, brZ0, bx0, by0, brZ0, 0f, 0f, 1f, 1f, 0.88f, 0.76f, 0.58f)
+            for (rz in floatArrayOf(brZ0 + 0.05f, brZ1 - 0.05f)) {
+                m.addBeam(MatId.TIMBER_DARK, bx0, by0 + 0.78f, rz, bx1, by1 + 0.78f, rz, 0.042f, 0.042f, 5, 0.74f, 0.62f, 0.48f)
+                if (seg % 2 == 0) {
+                    m.addCylinder(MatId.TIMBER_DARK, bx0, by0, rz, 0.045f, 0.042f, 0.82f, 5, 0.74f, 0.62f, 0.48f)
+                }
+            }
+        }
+
+        // Wooden Log-Pond Pike-Pole Pier & Mooring Bollards along the South Pond Edge (x: 11.4..17.3, z: -1.55..-0.55)
+        m.addBox(MatId.TIMBER_BARN, 11.35f, wy + 0.24f, -1.62f, 17.30f, wy + 0.38f, -0.68f, 0.86f, 0.74f, 0.56f)
+        for (px in floatArrayOf(11.65f, 13.45f, 15.25f, 17.05f)) {
+            m.addCylinder(MatId.TIMBER_DARK, px, yBase, -1.52f, 0.11f, 0.10f, wy - yBase + 0.96f, 7, 0.72f, 0.60f, 0.46f)
+            m.addCylinder(MatId.CANVAS_COLOR, px, wy + 0.82f, -1.52f, 0.115f, 0.115f, 0.09f, 7, 0.26f, 0.28f, 0.32f, CustomWorldMat.SMELTER_IRON)
+        }
+        m.addLantern(17.05f, wy + 0.98f, -1.52f, 0.82f)
+
+        // 7 Varied Floating Debarked Pine Logs soaking in the Shimmering Log Pond!
         val floatLogs = arrayOf(
-            floatArrayOf(12.6f, -12.4f, 16.4f, -11.6f),
-            floatArrayOf(12.2f, -9.8f, 16.6f, -9.2f),
-            floatArrayOf(12.8f, -7.2f, 16.2f, -6.5f),
-            floatArrayOf(12.4f, -4.6f, 16.5f, -4.0f),
-            floatArrayOf(12.0f, -2.8f, 15.8f, -2.5f)
+            floatArrayOf(12.2f, -13.9f, 16.5f, -13.1f, 0.26f),
+            floatArrayOf(12.6f, -12.0f, 16.6f, -11.3f, 0.24f),
+            floatArrayOf(12.0f, -10.1f, 16.4f, -9.4f, 0.28f),
+            floatArrayOf(12.7f, -8.2f, 16.7f, -7.6f, 0.25f),
+            floatArrayOf(12.1f, -6.3f, 16.3f, -5.7f, 0.27f),
+            floatArrayOf(12.5f, -4.5f, 16.6f, -3.9f, 0.24f),
+            floatArrayOf(11.9f, -2.7f, 15.9f, -2.4f, 0.25f)
         )
-        for (fl in floatLogs) {
-            m.addBeam(MatId.TREE_BARK, fl[0], wy + 0.04f, fl[1], fl[2], wy + 0.04f, fl[3], 0.25f, 0.23f, 7, 0.76f, 0.62f, 0.48f, capEnds = true)
+        for ((idx, fl) in floatLogs.withIndex()) {
+            val tone = 0.74f + (idx % 3) * 0.06f
+            m.addBeam(MatId.TREE_BARK, fl[0], wy + 0.04f, fl[1], fl[2], wy + 0.04f, fl[3], fl[4], fl[4] * 0.92f, 8, tone, tone * 0.82f, tone * 0.64f, capEnds = true)
         }
     }
 
-    private fun buildCraneLogStacksAndWagon(m: SawmillMeshBuilder) {
-        // 1. Tall A-Frame Timber Log-Hoist Derrick Crane at (lx = -12.6, lz = +1.8) suspending a heavy pine trunk!
-        val cx = -12.6f; val cz = 1.8f
-        val cy = m.gy(cx, cz) + 0.05f
-        m.addShadowBlob(cx, cz, 2.8f, 2.4f)
-        m.addCylinder(MatId.STONE_LIGHT, cx, cy - 0.08f, cz, 0.85f, 0.76f, 0.48f, 8, 0.82f, 0.80f, 0.74f)
-        m.addCylinder(MatId.TIMBER_DARK, cx, cy + 0.40f, cz, 0.24f, 0.20f, 6.25f, 8, 0.80f, 0.68f, 0.54f)
-        val tipX = cx + 3.4f; val tipZ = cz + 1.2f; val boomY = cy + 5.95f
-        m.addBeam(MatId.TIMBER_DARK, cx, boomY, cz, tipX, boomY, tipZ, 0.14f, 0.12f, 6, 0.82f, 0.70f, 0.56f)
-        m.addBeam(MatId.TIMBER_DARK, cx, cy + 3.15f, cz, cx + 2.25f, boomY - 0.1f, cz + 0.80f, 0.12f, 0.11f, 5, 0.78f, 0.66f, 0.52f)
-        m.addBeam(MatId.CANVAS_COLOR, tipX, boomY, tipZ, tipX, cy + 2.45f, tipZ, 0.032f, 0.032f, 4, 0.72f, 0.64f, 0.48f)
-        // Heavy pine log suspended horizontally in mid-air by twin rope slings!
-        m.addBeam(MatId.TREE_BARK, tipX - 2.1f, cy + 2.15f, tipZ, tipX + 2.1f, cy + 2.15f, tipZ, 0.28f, 0.26f, 8, 0.80f, 0.68f, 0.54f, capEnds = true)
+    fun buildSawmillWheelMesh(): SawmillWheelMesh =
+        WorldSawmillYardBuilder.buildSawmillWheelMesh()
 
-        // 2. 3 Massive Raw Bark-Clad Pine Log Pyramids in the West/South Yard
-        m.addRawLogPyramid(-14.6f, -5.2f, 4.8f, 5)
-        m.addRawLogPyramid(-14.4f, 10.6f, 4.8f, 5)
-        m.addRawLogPyramid(-7.2f, 12.2f, 4.4f, 4)
-
-        // 3. 4 Neatly Stickered Stacks of Freshly Sawn Golden Planks in the East/South Drying Yard!
-        m.addSawnPlankStack(7.4f, 11.4f, 4.4f, 6)
-        m.addSawnPlankStack(7.4f, 14.0f, 4.4f, 5)
-        m.addSawnPlankStack(14.2f, 12.6f, 4.2f, 6)
-        m.addSawnPlankStack(14.8f, 4.6f, 4.0f, 5)
-
-        // 4. 2 Golden Sawdust Heaps beside the Sawmill Hall & 2 Hand-Sawing Sawhorses!
-        m.addSphere(MatId.DIRT_ROAD, -0.8f, m.gy(-0.8f, 0.4f) + 0.15f, 0.4f, 1.55f, 0.78f, 1.35f, 4, 7, 0.98f, 0.86f, 0.52f, CustomWorldMat.STABLE_SAND)
-        m.addSphere(MatId.DIRT_ROAD, 5.2f, m.gy(5.2f, 0.2f) + 0.12f, 0.2f, 1.35f, 0.66f, 1.25f, 4, 7, 0.96f, 0.84f, 0.50f, CustomWorldMat.STABLE_SAND)
-        m.addSawhorse(-1.8f, 5.8f)
-        m.addSawhorse(3.8f, 5.8f)
-
-        // 5. 4-Wheeled Long-Bed Lumber Dray Wagon parked near East Lumber Gate (lx = +14.8, lz = +8.6)
-        val wx = 14.8f; val wz = 8.6f
-        val wy = m.gy(wx, wz) + 0.05f
-        m.addShadowBlob(wx, wz, 2.3f, 1.5f)
-        m.addSpokedWheel(wx - 0.98f, wy + 0.62f, wz - 1.35f, 0.62f, 0.11f, 8)
-        m.addSpokedWheel(wx + 0.98f, wy + 0.62f, wz - 1.35f, 0.62f, 0.11f, 8)
-        m.addSpokedWheel(wx - 0.98f, wy + 0.54f, wz + 1.35f, 0.54f, 0.10f, 8)
-        m.addSpokedWheel(wx + 0.98f, wy + 0.54f, wz + 1.35f, 0.54f, 0.10f, 8)
-        m.addBox(MatId.TIMBER_BARN, wx - 0.88f, wy + 0.72f, wz - 1.85f, wx + 0.88f, wy + 0.88f, wz + 1.85f, 0.88f, 0.76f, 0.60f)
-        // Fresh golden sawn lumber planks stacked high on the timber dray wagon!
-        for (l in 0 until 4) {
-            m.addBox(MatId.TIMBER_BARN, wx - 0.72f, wy + 0.88f + l * 0.17f, wz - 2.15f, wx + 0.72f, wy + 1.02f + l * 0.17f, wz + 2.05f, 0.98f, 0.86f, 0.62f)
-        }
-    }
-
-    // =========================================================================
-    // GIANT 16-PADDLE REAL-TIME SPINNING OAK WATERWHEEL (Bone 1 around pivot (0, 3.25, 0))
-    // Rotates smoothly 360 degrees around the X-axis via MAIN_VS mode 24.0!
-    // =========================================================================
-
-    private class DynPartBuf {
-        var verts = FloatArray(1024 * VERTEX_FLOATS)
-        var size = 0
-
-        fun ensure(addFloats: Int) {
-            if (size + addFloats > verts.size) {
-                var next = verts.size * 2
-                while (next < size + addFloats) next *= 2
-                verts = verts.copyOf(next)
-            }
-        }
-
-        fun tri(
-            x0: Float, y0: Float, z0: Float,
-            x1: Float, y1: Float, z1: Float,
-            x2: Float, y2: Float, z2: Float,
-            bone: Int,
-            r: Float, g: Float, b: Float
-        ) {
-            val ux = x1 - x0; val uy = y1 - y0; val uz = z1 - z0
-            val vx = x2 - x0; val vy = y2 - y0; val vz = z2 - z0
-            var nx = uy * vz - uz * vy
-            var ny = uz * vx - ux * vz
-            var nz = ux * vy - uy * vx
-            val len = sqrt(nx * nx + ny * ny + nz * nz)
-            if (len < 1e-6f) return
-            nx /= len; ny /= len; nz /= len
-            val lr = lin(r); val lg = lin(g); val lb = lin(b)
-            val bv = 0.5f + bone * 10f
-            ensure(33)
-            fun push(px: Float, py: Float, pz: Float) {
-                verts[size++] = px; verts[size++] = py; verts[size++] = pz
-                verts[size++] = nx; verts[size++] = ny; verts[size++] = nz
-                verts[size++] = 0.5f; verts[size++] = bv
-                verts[size++] = lr; verts[size++] = lg; verts[size++] = lb
-            }
-            push(x0, y0, z0); push(x1, y1, z1); push(x2, y2, z2)
-        }
-
-        fun quad(
-            x0: Float, y0: Float, z0: Float,
-            x1: Float, y1: Float, z1: Float,
-            x2: Float, y2: Float, z2: Float,
-            x3: Float, y3: Float, z3: Float,
-            bone: Int, r: Float, g: Float, b: Float
-        ) {
-            tri(x0, y0, z0, x1, y1, z1, x2, y2, z2, bone, r, g, b)
-            tri(x0, y0, z0, x2, y2, z2, x3, y3, z3, bone, r, g, b)
-        }
-
-        fun box(x0: Float, y0: Float, z0: Float, x1: Float, y1: Float, z1: Float, bone: Int, r: Float, g: Float, b: Float) {
-            quad(x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, bone, r, g, b)
-            quad(x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0, bone, r * 0.90f, g * 0.90f, b * 0.90f)
-            quad(x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1, bone, r * 0.95f, g * 0.95f, b * 0.95f)
-            quad(x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, bone, r * 0.88f, g * 0.88f, b * 0.88f)
-            quad(x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0, bone, r * 1.04f, g * 1.04f, b * 1.04f)
-            quad(x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, bone, r * 0.76f, g * 0.76f, b * 0.76f)
-        }
-
-        fun loft(rings: Array<FloatArray>, segs: Int, bone: Int, r: Float, g: Float, b: Float) {
-            for (ri in 0 until rings.size - 1) {
-                val a = rings[ri]; val c = rings[ri + 1]
-                val sh = 0.90f + 0.10f * (ri.toFloat() / max(1, rings.size - 1))
-                for (s in 0 until segs) {
-                    val t0 = s.toFloat() / segs * TWO_PI
-                    val t1 = (s + 1).toFloat() / segs * TWO_PI
-                    val c0 = cos(t0); val s0 = sin(t0)
-                    val c1 = cos(t1); val s1 = sin(t1)
-                    quad(
-                        a[0] + c0 * a[3], a[1], a[2] + s0 * a[4],
-                        a[0] + c1 * a[3], a[1], a[2] + s1 * a[4],
-                        c[0] + c1 * c[3], c[1], c[2] + s1 * c[4],
-                        c[0] + c0 * c[3], c[1], c[2] + s0 * c[4],
-                        bone, r * sh, g * sh, b * sh
-                    )
-                }
-            }
-        }
-
-        fun sphere(cx: Float, cy: Float, cz: Float, rx: Float, ry: Float, rz: Float, stacks: Int, slices: Int, bone: Int, r: Float, g: Float, b: Float) {
-            for (st in 0 until stacks) {
-                val p0 = -PI.toFloat() * 0.5f + PI.toFloat() * st / stacks
-                val p1 = -PI.toFloat() * 0.5f + PI.toFloat() * (st + 1) / stacks
-                val cp0 = cos(p0); val sp0 = sin(p0)
-                val cp1 = cos(p1); val sp1 = sin(p1)
-                val sh = 0.86f + 0.14f * (sp0 * 0.5f + 0.5f)
-                for (sl in 0 until slices) {
-                    val t0 = TWO_PI * sl / slices
-                    val t1 = TWO_PI * (sl + 1) / slices
-                    val ct0 = cos(t0); val st0 = sin(t0)
-                    val ct1 = cos(t1); val st1 = sin(t1)
-                    quad(
-                        cx + rx * cp0 * ct0, cy + ry * sp0, cz + rz * cp0 * st0,
-                        cx + rx * cp0 * ct1, cy + ry * sp0, cz + rz * cp0 * st1,
-                        cx + rx * cp1 * ct1, cy + ry * sp1, cz + rz * cp1 * st1,
-                        cx + rx * cp1 * ct0, cy + ry * sp1, cz + rz * cp1 * st0,
-                        bone, r * sh, g * sh, b * sh
-                    )
-                }
-            }
-        }
-
-        fun toArray(): FloatArray = verts.copyOf(size)
-    }
-
-    fun buildSawmillWheelMesh(): SawmillWheelMesh {
-        val wood = DynPartBuf()
-        val metal = DynPartBuf()
-        val cy = 3.25f // exact pivot height of MAIN_VS mode 24.0 bone 1!
-        val rOut = 2.75f
-        val rIn = 2.18f
-        val halfW = 0.48f
-        val segs = 16
-
-        // Central heavy oak hub & iron axle bands
-        wood.box(-halfW - 0.18f, cy - 0.42f, -0.42f, halfW + 0.18f, cy + 0.42f, 0.42f, 1, 0.52f, 0.36f, 0.22f)
-        metal.box(-halfW - 0.24f, cy - 0.24f, -0.24f, halfW + 0.24f, cy + 0.24f, 0.24f, 1, 0.24f, 0.26f, 0.30f)
-
-        // Twin wooden outer wheel shroud rims + 16 deep water-catching oak bucket paddles!
-        for (i in 0 until segs) {
-            val a0 = i.toFloat() / segs * TWO_PI
-            val a1 = (i + 1).toFloat() / segs * TWO_PI
-            val y0o = cy + sin(a0) * rOut; val z0o = cos(a0) * rOut
-            val y1o = cy + sin(a1) * rOut; val z1o = cos(a1) * rOut
-            val y0i = cy + sin(a0) * rIn; val z0i = cos(a0) * rIn
-            val y1i = cy + sin(a1) * rIn; val z1i = cos(a1) * rIn
-            // Twin side oak shroud rims (left -halfW & right +halfW)
-            for (sx in floatArrayOf(-halfW, halfW)) {
-                wood.quad(sx, y0i, z0i, sx, y0o, z0o, sx, y1o, z1o, sx, y1i, z1i, 1, 0.62f, 0.44f, 0.26f)
-                wood.quad(sx, y0o, z0o, sx, y0i, z0i, sx, y1i, z1i, sx, y1o, z1o, 1, 0.56f, 0.38f, 0.22f)
-            }
-            // Inner wooden backing drum
-            wood.quad(-halfW, y0i, z0i, halfW, y0i, z0i, halfW, y1i, z1i, -halfW, y1i, z1i, 1, 0.54f, 0.38f, 0.24f)
-            // Radial oak water-catching paddle blade spanning across the wheel width!
-            wood.quad(-halfW, y0i, z0i, halfW, y0i, z0i, halfW, y0o, z0o, -halfW, y0o, z0o, 1, 0.68f, 0.48f, 0.30f)
-            wood.quad(halfW, y0i, z0i, -halfW, y0i, z0i, -halfW, y0o, z0o, halfW, y0o, z0o, 1, 0.58f, 0.40f, 0.24f)
-            // Iron rim-tie strap bracket on outer edge
-            metal.quad(-halfW - 0.03f, y0o, z0o, -halfW + 0.08f, y0o, z0o, -halfW + 0.08f, y1o, z1o, -halfW - 0.03f, y1o, z1o, 1, 0.24f, 0.26f, 0.30f)
-            metal.quad(halfW - 0.08f, y0o, z0o, halfW + 0.03f, y0o, z0o, halfW + 0.03f, y1o, z1o, halfW - 0.08f, y1o, z1o, 1, 0.24f, 0.26f, 0.30f)
-        }
-        // 8 Heavy Radial Timber Wheel Spokes connecting hub to rims
-        for (s in 0 until 8) {
-            val a = s.toFloat() / 8f * TWO_PI
-            val dy = sin(a); val dz = cos(a)
-            val py = -dz * 0.09f; val pz = dy * 0.09f
-            for (sx in floatArrayOf(-halfW + 0.06f, halfW - 0.06f)) {
-                wood.quad(sx, cy + py, pz, sx, cy - py, -pz, sx, cy + dy * rIn - py, dz * rIn - pz, sx, cy + dy * rIn + py, dz * rIn + pz, 1, 0.58f, 0.40f, 0.24f)
-                wood.quad(sx, cy - py, -pz, sx, cy + py, pz, sx, cy + dy * rIn + py, dz * rIn + pz, sx, cy + dy * rIn - py, dz * rIn - pz, 1, 0.54f, 0.36f, 0.22f)
-            }
-        }
-
-        return SawmillWheelMesh(wood.toArray(), metal.toArray())
-    }
-
-    // =========================================================================
-    // LIVING ANIMATED SAWMILL SAWYERS & LUMBERJACKS (1.76m Photorealistic Humans)
-    // =========================================================================
-
-    fun buildSawmillWorkerUnitMesh(): SawmillWorkerUnitMesh {
-        val body = DynPartBuf()
-        val coat = DynPartBuf()
-        val metal = DynPartBuf()
-
-        val skinR = 0.88f; val skinG = 0.70f; val skinB = 0.56f
-        val bootR = 0.24f; val bootG = 0.16f; val bootB = 0.11f
-        val trouserR = 0.32f; val trouserG = 0.28f; val trouserB = 0.24f
-        val hairR = 0.24f; val hairG = 0.16f; val hairB = 0.10f
-
-        // Bone 0: Sturdy Logging Boots & Trousers
-        for (side in floatArrayOf(1f, -1f)) {
-            val lx = side * 0.108f
-            body.sphere(lx, 0.046f, 0.045f, 0.060f, 0.046f, 0.116f, 4, 7, 0, bootR, bootG, bootB)
-            body.loft(
-                arrayOf(
-                    floatArrayOf(lx, 0.05f, 0f, 0.058f, 0.064f),
-                    floatArrayOf(lx, 0.34f, -0.006f, 0.070f, 0.074f)
-                ),
-                8, 0, bootR * 1.08f, bootG * 1.08f, bootB * 1.08f
-            )
-            body.loft(
-                arrayOf(
-                    floatArrayOf(lx, 0.33f, -0.005f, 0.074f, 0.078f),
-                    floatArrayOf(lx, 0.54f, 0.006f, 0.080f, 0.084f),
-                    floatArrayOf(lx * 0.85f, 0.89f, 0f, 0.096f, 0.098f)
-                ),
-                9, 0, trouserR, trouserG, trouserB
-            )
-        }
-
-        // Bone 1: Flannel Lumberjack Shirt (coatVerts), Leather Suspenders, Sculpted Head & Wool Knit Cap
-        coat.loft(
-            arrayOf(
-                floatArrayOf(0f, 0.82f, 0f, 0.184f, 0.134f),
-                floatArrayOf(0f, 1.04f, 0.006f, 0.192f, 0.140f),
-                floatArrayOf(0f, 1.24f, 0.014f, 0.224f, 0.152f),
-                floatArrayOf(0f, 1.40f, 0.008f, 0.238f, 0.142f),
-                floatArrayOf(0f, 1.45f, 0.002f, 0.145f, 0.110f)
-            ),
-            12, 1, 0.94f, 0.94f, 0.94f
-        )
-        // Leather suspenders & waist belt
-        body.box(-0.12f, 0.92f, -0.145f, -0.075f, 1.42f, 0.150f, 1, 0.30f, 0.20f, 0.13f)
-        body.box(0.075f, 0.92f, -0.145f, 0.12f, 1.42f, 0.150f, 1, 0.30f, 0.20f, 0.13f)
-        body.loft(
-            arrayOf(
-                floatArrayOf(0f, 1.43f, 0.006f, 0.060f, 0.062f),
-                floatArrayOf(0f, 1.52f, 0.008f, 0.055f, 0.057f)
-            ),
-            8, 1, skinR * 0.95f, skinG * 0.94f, skinB * 0.92f
-        )
-        body.sphere(0f, 1.615f, 0.010f, 0.096f, 0.114f, 0.106f, 6, 10, 1, skinR, skinG, skinB)
-        body.sphere(0f, 1.602f, 0.115f, 0.018f, 0.026f, 0.022f, 3, 5, 1, skinR, skinG * 0.96f, skinB * 0.94f)
-        // Beard & eyes
-        body.sphere(0f, 1.535f, 0.072f, 0.058f, 0.044f, 0.050f, 3, 6, 1, hairR, hairG, hairB)
-        for (es in floatArrayOf(1f, -1f)) {
-            body.sphere(es * 0.036f, 1.625f, 0.096f, 0.016f, 0.012f, 0.010f, 3, 5, 1, 0.96f, 0.96f, 0.95f)
-            metal.sphere(es * 0.036f, 1.625f, 0.103f, 0.009f, 0.009f, 0.007f, 3, 5, 1, 0.12f, 0.10f, 0.10f)
-        }
-        // Knit logger beanie cap
-        body.loft(
-            arrayOf(
-                floatArrayOf(0f, 1.675f, 0.002f, 0.106f, 0.112f),
-                floatArrayOf(0f, 1.745f, -0.008f, 0.094f, 0.100f),
-                floatArrayOf(0f, 1.795f, -0.018f, 0.045f, 0.048f)
-            ),
-            10, 1, 0.76f, 0.22f, 0.20f
-        )
-
-        // Bone 2 (Left Arm) & Bone 3 (Right Arm + Steel Handsaw/Woodsman Hatchet!)
-        for (idx in 0 until 2) {
-            val isLeft = (idx == 0)
-            val bone = if (isLeft) 2 else 3
-            val ax = if (isLeft) 0.228f else -0.228f
-            coat.sphere(ax, 1.370f, 0.005f, 0.070f, 0.070f, 0.070f, 4, 7, bone, 0.94f, 0.94f, 0.94f)
-            coat.loft(
-                arrayOf(
-                    floatArrayOf(ax, 1.36f, 0.005f, 0.066f, 0.068f),
-                    floatArrayOf(ax * 1.05f, 1.18f, 0.014f, 0.058f, 0.060f)
-                ),
-                8, bone, 0.92f, 0.92f, 0.92f
-            )
-            body.loft(
-                arrayOf(
-                    floatArrayOf(ax * 1.05f, 1.18f, 0.014f, 0.052f, 0.054f),
-                    floatArrayOf(ax * 1.09f, 0.92f, 0.042f, 0.045f, 0.048f)
-                ),
-                7, bone, skinR, skinG, skinB
-            )
-            body.sphere(ax * 1.10f, 0.865f, 0.052f, 0.038f, 0.056f, 0.044f, 4, 6, bone, skinR, skinG, skinB)
-        }
-        // Gleaming Steel Carpenter's Hand Saw / Hatchet held in Right Hand (Bone 3)
-        val sx = -0.250f; val sy = 0.88f; val sz = 0.07f
-        body.box(sx - 0.022f, sy - 0.04f, sz - 0.04f, sx + 0.022f, sy + 0.04f, sz + 0.14f, 3, 0.60f, 0.42f, 0.24f)
-        metal.box(sx - 0.010f, sy - 0.055f, sz + 0.12f, sx + 0.010f, sy + 0.045f, sz + 0.62f, 3, 0.78f, 0.82f, 0.88f)
-
-        return SawmillWorkerUnitMesh(body.toArray(), coat.toArray(), metal.toArray())
-    }
+    fun buildSawmillWorkerUnitMesh(): SawmillWorkerUnitMesh =
+        WorldSawmillYardBuilder.buildSawmillWorkerUnitMesh()
 
     fun buildSawmillWorkerActors(): List<SawmillWorkerActor> = listOf(
         // 2 Crosscut Sawyers rhythmically sawing fresh pine logs at the two sawhorses!
         SawmillWorkerActor(SawmillWorkerRole.CROSSCUT_SAWYER, -1.8f, 6.75f, PI.toFloat(), 0.76f, 0.22f, 0.22f, 0.2f, 0),
         SawmillWorkerActor(SawmillWorkerRole.CROSSCUT_SAWYER, 3.8f, 6.75f, PI.toFloat(), 0.22f, 0.50f, 0.30f, 1.9f, 0),
-        // 2 Log Choppers trimming bark & splitting timber beside the raw log stacks!
+        // 2 Log Choppers trimming bark & splitting timber right over the twin oak chopping blocks!
         SawmillWorkerActor(SawmillWorkerRole.LOG_CHOPPER, -11.4f, 10.6f, (-PI * 0.5).toFloat(), 0.84f, 0.58f, 0.20f, 0.8f, 0),
         SawmillWorkerActor(SawmillWorkerRole.LOG_CHOPPER, -11.4f, -5.2f, (-PI * 0.5).toFloat(), 0.26f, 0.42f, 0.68f, 2.7f, 0),
-        // 2 Lumberyard Haulers walking between the Sawmill shed, plank stacks & Lumber Wagon!
+        // 2 Lumberyard Haulers walking cleanly between the Sawmill shed, covered drying shed & Lumber Wagon!
         SawmillWorkerActor(SawmillWorkerRole.LUMBER_HAULER, 1.0f, 1.5f, 0f, 0.68f, 0.32f, 0.24f, 0.0f, 0),
         SawmillWorkerActor(SawmillWorkerRole.LUMBER_HAULER, 11.0f, 8.0f, 0f, 0.34f, 0.52f, 0.38f, 2.8f, 1)
     )

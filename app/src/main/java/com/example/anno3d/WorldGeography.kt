@@ -1034,6 +1034,38 @@ object WorldGeography {
     const val SANCTUARY_HALF_W = 24.0f
     const val SANCTUARY_HALF_D = 19.5f
 
+    // Anno 1800 Victorian Brick Factory ("아노 벽돌 공장")
+    // Anchoring the East-Southeast clay-industrial terrace inside the Aurelia Citadel Wall
+    // (south of East Citadel Highway, southeast of Large Warehouse, right beside the Hero Clay Mudflat).
+    const val BRICK_FACTORY_X = 272f
+    const val BRICK_FACTORY_Z = 108f
+    const val BRICK_FACTORY_HALF_W = 22.5f
+    const val BRICK_FACTORY_HALF_D = 18.0f
+
+    // Anno 1800 Royal Combat Engineer Training Camp ("아노 공병 훈련소")
+    // Anchoring the dry SE Military-Industrial Terrace inside the Aurelia Citadel Wall
+    // (south of Medium Warehouse, west of Brick Factory, north of SE Citadel Highway).
+    const val ENGINEER_CAMP_X = 188f
+    const val ENGINEER_CAMP_Z = 136f
+    const val ENGINEER_CAMP_HALF_W = 22.0f
+    const val ENGINEER_CAMP_HALF_D = 18.0f
+
+    // Anno 1800 Woodland Frontier Scout & Reconnaissance Training Camp ("아노 척후병 훈련소")
+    // Anchoring the dry NE Frontier Meadow inside the Aurelia Citadel Wall
+    // (east of Grand Imperial Sanctuary, southwest of Emerald Lake).
+    const val SCOUT_CAMP_X = 332f
+    const val SCOUT_CAMP_Z = -138f
+    const val SCOUT_CAMP_HALF_W = 22.0f
+    const val SCOUT_CAMP_HALF_D = 18.0f
+
+    // Anno 1800 Grand Half-Timbered Tavern & Beer Garden ("아노 주점")
+    // Anchoring the sunlit Northern Royal Civic Boulevard inside the Aurelia Citadel Wall
+    // (between Cannon Foundry West Highway and Garment Workshop West Boutique Avenue).
+    const val TAVERN_X = 52f
+    const val TAVERN_Z = -172f
+    const val TAVERN_HALF_W = 19.5f
+    const val TAVERN_HALF_D = 15.5f
+
     // Anno 1800 Grand Maritime Trading Post ("아노 무역소"), Riverfront Harbor ("아노 항구") & Imperial Shipyard ("아노 조선소")
     // Anchored side-by-side along the west bank of the southbound river directly east of the locked village (river_south_sea).
     const val TRADING_POST_RIVER_T = 0.142f
@@ -1155,20 +1187,20 @@ object WorldGeography {
         if (isCentralSeaMode) {
             // Circular inland sea sits at center (r < SEA_RADIUS) and land surrounds it outward:
             // march radially OUTWARD from the inner sea edge until we reach the sunlit coastal terrace!
-            var siteR = CentralSeaSpec.SEA_RADIUS - 260f
-            bestX = dx * (CentralSeaSpec.SEA_RADIUS + 260f)
-            bestZ = dz * (CentralSeaSpec.SEA_RADIUS + 260f)
-            while (siteR < CentralSeaSpec.SEA_RADIUS + 2600f) {
+            var siteR = CentralSeaSpec.SEA_RADIUS - 320f
+            bestX = dx * (CentralSeaSpec.SEA_RADIUS + 600f)
+            bestZ = dz * (CentralSeaSpec.SEA_RADIUS + 600f)
+            while (siteR < CentralSeaSpec.SEA_RADIUS + 6400f) {
                 val px = dx * siteR
                 val pz = dz * siteR
                 val m = continentMask(px, pz)
                 val s = sampleTerrain(px, pz)
-                if (m >= inlandMask && s.waterDepth <= 0f && s.height >= 1.4f && !isNearAnyExpandedRiver(px, pz, 90f)) {
+                if (m >= inlandMask && s.waterDepth <= 0f && s.height >= 1.4f && !isNearAnyExpandedRiver(px, pz, 110f)) {
                     bestX = px
                     bestZ = pz
                     break
                 }
-                siteR += 20f
+                siteR += 32f
             }
         } else {
             // March radially outward from mainland toward the sunlit turquoise ocean shoreline
@@ -1360,15 +1392,16 @@ object WorldGeography {
             for ((idx, item) in ringReefs.withIndex()) {
                 val ang = item.third.first
                 val dx = cos(ang); val dz = sin(ang)
-                var r = CentralSeaSpec.SEA_RADIUS + 140f
-                var hitX = dx * (CentralSeaSpec.SEA_RADIUS - 320f)
-                var hitZ = dz * (CentralSeaSpec.SEA_RADIUS - 320f)
-                while (r > 5600f) {
+                var r = CentralSeaSpec.SEA_RADIUS + 260f
+                var hitX = dx * (CentralSeaSpec.SEA_RADIUS - 520f)
+                var hitZ = dz * (CentralSeaSpec.SEA_RADIUS - 520f)
+                val minSearchR = CentralSeaSpec.SEA_RADIUS - 4500f
+                while (r > minSearchR) {
                     val px = dx * r; val pz = dz * r
                     if (continentMask(px, pz) < -0.075f) {
-                        hitX = px - dx * 70f; hitZ = pz - dz * 70f; break
+                        hitX = px - dx * 90f; hitZ = pz - dz * 90f; break
                     }
-                    r -= 24f
+                    r -= 36f
                 }
                 list.add(
                     CoralReefSpec(
@@ -2522,7 +2555,17 @@ object WorldGeography {
         return false
     }
 
-    val citadelWallPlan: CitadelWallPlan by lazy {
+    private val citadelWallPlanCache = ModeCached {
+        if (isCentralSeaMode) {
+            return@ModeCached CitadelWallPlan(
+                allNodes = emptyList(),
+                drySpans = emptyList(),
+                minX = 0f,
+                maxX = 0f,
+                minZ = 0f,
+                maxZ = 0f
+            )
+        }
         // 1. Base closed outer perimeter enclosing locked village (±72 x ±62), 4 suburbs, & all 25 estates:
         //    - NW sweeps through FOREST (-280, -215, r=98) & across mudflat_nw_bog (-135, -265)
         //    - N/NE crosses Emerald Lake (425, -205) cleanly north->south along x=408 (clear of SW pier)
@@ -2754,12 +2797,20 @@ object WorldGeography {
         )
     }
 
+    val citadelWallPlan: CitadelWallPlan
+        get() = citadelWallPlanCache.get()
+
     /**
      * Returns true if (x, z) lies within [halfCorridor] units of any dry-land Citadel Fortress Wall span.
      * Used to clear forest & countryside trees cleanly along the wall path (Condition 2).
      */
     fun isNearCitadelWall(x: Float, z: Float, halfCorridor: Float = 11.5f): Boolean {
+        if (isCentralSeaMode) return false
+        if (x < -360f - halfCorridor || x > 480f + halfCorridor ||
+            z < -340f - halfCorridor || z > 300f + halfCorridor
+        ) return false
         val plan = citadelWallPlan
+        if (plan.drySpans.isEmpty()) return false
         if (x < plan.minX - halfCorridor || x > plan.maxX + halfCorridor ||
             z < plan.minZ - halfCorridor || z > plan.maxZ + halfCorridor
         ) return false
@@ -2982,6 +3033,22 @@ object WorldGeography {
         // Anno 1800 Grand Imperial Sanctuary footprint (East-Northeast Sacred Plateau)
         if (abs(x - SANCTUARY_X) <= SANCTUARY_HALF_W * s + pad &&
             abs(z - SANCTUARY_Z) <= SANCTUARY_HALF_D * s + pad
+        ) return true
+        // Anno 1800 Victorian Brick Factory footprint (East-Southeast Clay-Industrial Terrace)
+        if (abs(x - BRICK_FACTORY_X) <= BRICK_FACTORY_HALF_W * s + pad &&
+            abs(z - BRICK_FACTORY_Z) <= BRICK_FACTORY_HALF_D * s + pad
+        ) return true
+        // Anno 1800 Royal Combat Engineer Training Camp footprint (SE Military-Industrial Terrace)
+        if (abs(x - ENGINEER_CAMP_X) <= ENGINEER_CAMP_HALF_W * s + pad &&
+            abs(z - ENGINEER_CAMP_Z) <= ENGINEER_CAMP_HALF_D * s + pad
+        ) return true
+        // Anno 1800 Woodland Frontier Scout Training Camp footprint (NE Frontier Meadow)
+        if (abs(x - SCOUT_CAMP_X) <= SCOUT_CAMP_HALF_W * s + pad &&
+            abs(z - SCOUT_CAMP_Z) <= SCOUT_CAMP_HALF_D * s + pad
+        ) return true
+        // Anno 1800 Grand Half-Timbered Tavern & Beer Garden footprint (Northern Royal Civic Boulevard)
+        if (abs(x - TAVERN_X) <= TAVERN_HALF_W * s + pad &&
+            abs(z - TAVERN_Z) <= TAVERN_HALF_D * s + pad
         ) return true
         // Anno 1800 Riverfront Trading Post, Harbor & Shipyard footprints along the eastern southbound river
         if (isNearHarborOrShipyard(x, z, extraPad = 6f)) return true
@@ -4462,17 +4529,25 @@ object WorldGeography {
     private val landmarksCache = ModeCached {
         if (isCentralSeaMode) {
             val heroReef = coralReefSites.first()
+            val csCity = CentralSeaSpec.ringCities.associateBy { it.id }
+            val northPort = csCity["city_cs_north_port"]
+            val westPlain = csCity["city_cs_west_plain"]
+            val eastPlain = csCity["city_cs_east_plain"]
+            val nwTown = csCity["city_cs_nw_town"]
+            val neTown = csCity["city_cs_ne_town"]
+            val swTown = csCity["city_cs_sw_town"]
+            val seTown = csCity["city_cs_se_town"]
             return@ModeCached listOf(
-                WorldLandmarkPoint("central_sea_all", "중앙 내해 대륙 전경", "일본 국기 비율 3:2 원형 내해 대륙 · 9개 대륙 합산 규모 온대 육지", 0f, 0f, 48000f, 0xFF3E9FD4),
-                WorldLandmarkPoint("cs_south_capital", "남부 왕립 내해항", "중앙 원형 바다 남안 왕립 항구 도시 · 온대 평원 · 해안 대도로", CentralSeaSpec.SPAWN_X, CentralSeaSpec.SPAWN_Z, 320f, 0xFFE5C17B),
-                WorldLandmarkPoint("cs_central_sea", "중앙 원형 내해 (심해)", "대륙 한가운데 펼쳐진 둥근 에메랄드·사파이어 내해 · 고래·상어 서식지", whaleSeaSite[0], whaleSeaSite[1], 1400f, 0xFF1F7CB8),
-                WorldLandmarkPoint("cs_north_port", "북부 왕관 내해항", "중앙 바다 북안 온대 평원 항구 도시 · 북부 내해 대하천 하구", 0f, -8600f, 520f, 0xFF68B454),
-                WorldLandmarkPoint("cs_west_plain", "서부 화강암 대평원", "서부 광활한 온대 평원 · 서부 내해항 · 화강암 산맥", -13860f, -1320f, 4200f, 0xFF5FA84E),
-                WorldLandmarkPoint("cs_east_plain", "동부 비취 대평원", "동부 광활한 온대 평원 · 동부 내해항 · 비취 호수", 13860f, 1320f, 4200f, 0xFF64B252),
-                WorldLandmarkPoint("cs_nw_highland", "북서 침엽 고원", "북서 산악 구릉 · 원시 침엽수림 · 북서 호반 포구", -11440f, -8360f, 3800f, 0xFF4F9A58),
-                WorldLandmarkPoint("cs_ne_highland", "북동 햇살 고원", "북동 햇살 고원 · 철광산·석산 · 북동 햇살 포구", 11440f, -8360f, 3800f, 0xFF66B056),
-                WorldLandmarkPoint("cs_sw_highland", "남서 호박 구릉", "남서 구릉 평원 · 목초 성읍 · 남서 버들 포구", -11440f, 8360f, 3800f, 0xFF72B454),
-                WorldLandmarkPoint("cs_se_highland", "남동 진주 해안 구릉", "남동 곡창 성읍 · 해안 염전·사탕수수 재배지 · 남동 진주 포구", 11440f, 8360f, 3800f, 0xFF68B258),
+                WorldLandmarkPoint("central_sea_all", "중앙 내해 대륙 전경", "일본 국기 비율 3:2 원형 내해 대륙 · 9개 대륙 합산 10배 규모 온대 육지", 0f, 0f, 156000f, 0xFF3E9FD4),
+                WorldLandmarkPoint("cs_south_capital", "남부 왕립 내해항", "중앙 원형 바다 남안 왕립 항구 도시 · 온대 평원 · 해안 대도로", CentralSeaSpec.SPAWN_X, CentralSeaSpec.SPAWN_Z, CentralSeaSpec.SPAWN_DISTANCE, 0xFFE5C17B),
+                WorldLandmarkPoint("cs_central_sea", "중앙 원형 내해 (심해)", "대륙 한가운데 펼쳐진 둥근 에메랄드·사파이어 내해 · 고래·상어 서식지", whaleSeaSite[0], whaleSeaSite[1], 1800f, 0xFF1F7CB8),
+                WorldLandmarkPoint("cs_north_port", "북부 왕관 내해항", "중앙 바다 북안 온대 평원 항구 도시 · 북부 내해 대하천 하구", northPort?.x ?: 0f, northPort?.z ?: -26350f, 620f, 0xFF68B454),
+                WorldLandmarkPoint("cs_west_plain", "서부 화강암 대평원", "서부 광활한 온대 평원 · 서부 내해항 · 화강암 산맥", westPlain?.x ?: -44100f, westPlain?.z ?: -4200f, 6400f, 0xFF5FA84E),
+                WorldLandmarkPoint("cs_east_plain", "동부 비취 대평원", "동부 광활한 온대 평원 · 동부 내해항 · 비취 호수", eastPlain?.x ?: 44100f, eastPlain?.z ?: 4200f, 6400f, 0xFF64B252),
+                WorldLandmarkPoint("cs_nw_highland", "북서 침엽 고원", "북서 산악 구릉 · 원시 침엽수림 · 북서 호반 포구", nwTown?.x ?: -36400f, nwTown?.z ?: -26600f, 5800f, 0xFF4F9A58),
+                WorldLandmarkPoint("cs_ne_highland", "북동 햇살 고원", "북동 햇살 고원 · 철광산·석산 · 북동 햇살 포구", neTown?.x ?: 36400f, neTown?.z ?: -26600f, 5800f, 0xFF66B056),
+                WorldLandmarkPoint("cs_sw_highland", "남서 호박 구릉", "남서 구릉 평원 · 목초 성읍 · 남서 버들 포구", swTown?.x ?: -36400f, swTown?.z ?: 26600f, 5800f, 0xFF72B454),
+                WorldLandmarkPoint("cs_se_highland", "남동 진주 해안 구릉", "남동 곡창 성읍 · 해안 염전·사탕수수 재배지 · 남동 진주 포구", seTown?.x ?: 36400f, seTown?.z ?: 26600f, 5800f, 0xFF68B258),
                 WorldLandmarkPoint("salt_pan", "아노 염전", "중앙 내해 남동안 바닷물 증발지 · 하얀 천일염 산 · 해수 풍차", saltPanSite.centerX, saltPanSite.centerZ, 96f, 0xFFE8EEF2),
                 WorldLandmarkPoint("sugarcane_farm", "아노 사탕수수 재배지", "중앙 내해 남동안 사탕수수 밭 · 관개 수로 · 2층 제당소", sugarcaneSite.centerX, sugarcaneSite.centerZ, 96f, 0xFF7CC442),
                 WorldLandmarkPoint("sand_quarry", "아노 모래 채굴장", "중앙 내해 남동안 황금 해안 채사장 · 기중기 · 선적 잔교", sandQuarrySite.centerX, sandQuarrySite.centerZ, 102f, 0xFFE2BE6E),
@@ -4503,16 +4578,20 @@ object WorldGeography {
             WorldLandmarkPoint("spear_barracks", "아노 창병 병영", "창병 전용 병영 · 2층 창병 본관 · 장창 찌르기 훈련장 · 창 무기고 · 창병대", SPEAR_BARRACKS_X, SPEAR_BARRACKS_Z + 1f, 45f, 0xFF2E5DB8),
             WorldLandmarkPoint("cavalry_barracks", "아노 기병 훈련소", "기병 전용 훈련소 · 2층 왕립 마구간 · 타원 마장 질주 · 장애물 도약 · 기마 창병대", CAVALRY_BARRACKS_X, CAVALRY_BARRACKS_Z + 1f, 48f, 0xFF8C243B),
             WorldLandmarkPoint("siege_workshop", "아노 공성제작소", "대형 공성 병기 제작관 · 실시간 발사 투석기 · 공성추 · 공성탑 · 발리스타 · 대장간 · 공병대", SIEGE_WORKSHOP_X, SIEGE_WORKSHOP_Z + 1f, 48f, 0xFFD07A28),
-            WorldLandmarkPoint("armor_workshop", "아노 갑옷 제작소", "2층 석조·반목조 왕립 갑옷 공방 · 쌍둥이 벽돌 대장간 굴뚝 · 개방형 판금 화덕·모루·담금질 수조 · 6기 풀플레이트 갑옷 진열관 · 군수 보급 마차 · 갑옷 장인", ARMOR_WORKSHOP_X, ARMOR_WORKSHOP_Z + 1f, 46f, 0xFF7D8C9E),
+            WorldLandmarkPoint("armor_workshop", "아노 갑옷 제작소", "계단식 박공·반목조 황실 갑옷 길드홀 · 청록 구리 지붕·개방형 종루 첨탑 · 12날 상향 수차 구동 해머밀·돔형 열처리로·담금질 수조 · 철골 유리 아치 전시장·마상갑주 기사 조형물·풀플레이트 갑옷 4기 · 연마 숫돌·보급 마차 · 갑옷 장인 8명", ARMOR_WORKSHOP_X, ARMOR_WORKSHOP_Z + 1f, 46f, 0xFF3E7A9E),
             WorldLandmarkPoint("arrow_workshop", "아노 화살 제작소", "2층 반목조 왕립 궁시 공방 · 개방형 화살 깃·촉 작업대 · 주목나무 활 건조·진열관 · 화살 시험 사격 과녁 · 군수 화살 마차 · 궁시 장인", ARROW_WORKSHOP_X, ARROW_WORKSHOP_Z + 1f, 46f, 0xFF2F7D4A),
             WorldLandmarkPoint("pike_workshop", "아노 장창 제작소", "2층 석조·반목조 왕립 장창 공방 · 창날 화덕·모루·담금질 수조 · 물푸레 창대 선반 작업대 · 28자루 장창·할버드 진열관 · 군수 장창 마차 · 장창 장인", PIKE_WORKSHOP_X, PIKE_WORKSHOP_Z + 1f, 46f, 0xFF2B5698),
-            WorldLandmarkPoint("cannon_workshop", "아노 대포 제작소", "2층 벽돌·석조 왕립 청동 대포 주조관 · 쌍둥이 주물 굴뚝·갠트리 크레인 · 청동 용해로·포신 선반·냉각 수조 · 3문 바퀴 포가 청동 대포·포탄 피라미드 · 포병 마차 · 주조 장인", CANNON_WORKSHOP_X, CANNON_WORKSHOP_Z + 1f, 48f, 0xFFB8452C),
+            WorldLandmarkPoint("cannon_workshop", "아노 대포 제작소", "초정밀 24각 청동 주조 로툰다·청록 구리 립 돔·도가니 모노레일 · 16.2m 철띠 팔각 굴뚝(실시간 연기) · 톱니바퀴 수직 포신 천공탑·반사로·용해 구덩이(실시간 불꽃·불티) · 철도 턴테이블·포신 대차 · 요새 시사 포대·돌고래 손잡이 청동 대포 3문 · 포병 마차·공성 박격포·주조공 8명", CANNON_WORKSHOP_X, CANNON_WORKSHOP_Z + 1f, 48f, 0xFFB8452C),
             WorldLandmarkPoint("university", "아노 대학교", "U자형 신고전주의 왕립 종합대학교 · 6열 코린트 석주 중앙 강당·청록 구리 돔 · 왕립 대도서관·법학동 회랑 · 중앙 잔디 광장·학자의 분수대 · 야외 원형 철학 강연장 · 도서 마차 · 교수와 대학생", UNIVERSITY_X, UNIVERSITY_Z + 1f, 50f, 0xFF28588E),
             WorldLandmarkPoint("research_institute", "아노 연구소", "12각 빅토리아 왕립 과학연구소 · 회전 황동 천문대 돔·대형 굴절 망원경 · 황금 혼천의·태양계 오러리 광장 · 철골 유리 식물 온실·연금술 증류대 · 전자기 관측 첨탑 · 수력 터빈 수조 · 과학자", RESEARCH_INSTITUTE_X, RESEARCH_INSTITUTE_Z + 1f, 50f, 0xFF228C88),
             WorldLandmarkPoint("sanctuary", "아노 성소", "십자형 백대리석 고딕·비잔틴 대성소 · 12잎 스테인드글라스 장미창 · 8기 플라잉 버트레스 · 청옥 쌍둥이 종탑·청동 대종 · 서쪽 회랑 축복 수조 · 동쪽 8주 성유물전·3종 타종벽 · 사제와 순례자", SANCTUARY_X, SANCTUARY_Z + 1f, 52f, 0xFFD8B04A),
             WorldLandmarkPoint("rally_point", "아노 병력 집결지", "4개 병과 집결 구역 · 사령관 천막 · 중앙 나침반 광장 · 황실 대군기 · 군수 보급 마차 · 집결 개선문", RALLY_POINT_X, RALLY_POINT_Z + 1f, 52f, 0xFFC89B3C),
             WorldLandmarkPoint("marketplace", "아노 대시장", "초정밀 부채꼴 석재 광장 · 바로크 2층 아케이드 본관·4면 시계종탑 · 16각 사자 분수대 · 10개 길드 간판 노점 · 덮개 마차 · 상인·시민 20명", MARKETPLACE_X, MARKETPLACE_Z + 1f, 46f, 0xFFE29638),
             WorldLandmarkPoint("smelter", "아노 제련소", "초정밀 빅토리아 벽돌·리벳 강철 제련관 · 쌍둥이 벽돌 굴뚝 · 대형 용광로·열풍로·풀무 · 쇳물 주조장·도가니 기중기 · 광석 경사 레일·광차 · 모루·주괴 마차 · 제련공 8명", SMELTER_X, SMELTER_Z + 1f, 48f, 0xFFD95B26),
+            WorldLandmarkPoint("brick_factory", "아노 벽돌 공장", "빅토리아 호프만 연속 윤요(3연 아치 불꽃 가마) · 15m 테이퍼드 벽돌 굴뚝 · 점토 성형관·반죽기·점토 수비 수조 · 개방형 생벽돌 건조장 2동 · 협궤 가마 레일·벽돌 화차 · 벽돌 마차 · 벽돌공 8명", BRICK_FACTORY_X, BRICK_FACTORY_Z + 1f, 48f, 0xFFC84B31),
+            WorldLandmarkPoint("engineer_camp", "아노 공병 훈련소", "8각 총안 석조 요새 본관·청동 구리 측량 돔 · 반원형 강철 아치 배럴볼트 공병 조립고 · 도하 훈련 수로·부교·A형 항타기 · 보방식 토루·개비온·모래주머니·거마 · 공성 사다리·공병 마차 · 왕립 공병 8명", ENGINEER_CAMP_X, ENGINEER_CAMP_Z + 1f, 48f, 0xFF3E6A9C),
+            WorldLandmarkPoint("scout_camp", "아노 척후병 훈련소", "통나무 목책·고상식(기둥) 정찰 본부 장가 · 14.5m 개방 격자 6각 목조 봉화 망루(실시간 봉화 불꽃·망원경·수기 신호대) · 3동 원뿔 야전 천막·모닥불 솥 · 전서구 비둘기장 · 수로 균형대·암벽·위장 포복·과녁 사격장 · 척후병 8명", SCOUT_CAMP_X, SCOUT_CAMP_Z + 1f, 48f, 0xFF2E7842),
+            WorldLandmarkPoint("tavern", "아노 주점", "3층 돌출 반목조 대주점 본관·쌍둥이 벽돌 굴뚝 · 청록 구리 양파돔 8각 모퉁이 포탑·3D 황금 거품 맥주잔 간판 · 동측 오크통 저장고·야외 생맥주 바 · 포도덩굴 비어가든 파고라·4열 테이블·등불 · 야외 통구이 모닥불(실시간 불꽃) · 말 급수대·맥주통 마차 · 주점 주인·손님 10명", TAVERN_X, TAVERN_Z + 1f, 44f, 0xFFD98B2B),
             WorldLandmarkPoint("orchard", "아노 과수원", "24그루 사과·배·복숭아 과수 숲 · 2층 사과주 양조·선별관 · 수확 사다리·과일 마차 · 양봉장 · 농부", ORCHARD_X, ORCHARD_Z + 1f, 46f, 0xFF66A832),
             WorldLandmarkPoint("sawmill", "아노 제재소", "실시간 회전 물레방아 수로 · 개방형 제재소 본관 · 목재 기중기 · 통나무·각재 건조장 · 벌목·제재공", SAWMILL_X, SAWMILL_Z + 1f, 46f, 0xFFA8763E),
             WorldLandmarkPoint("clinic", "아노 의료소", "2층 적십자 중앙 병원관 · 구리 돔 종탑 · 약초 치유 정원·온실 · 구급 마차 · 의사와 간호사", CLINIC_X, CLINIC_Z + 1f, 44f, 0xFFD63B3B),
@@ -6634,6 +6713,95 @@ object WorldGeography {
     private val cachedBathyPixelsByMode = arrayOfNulls<IntArray>(WorldMapMode.entries.size)
 
     /**
+     * Generates ONLY the lightweight 2D World Atlas Minimap Bitmap (for MapSelectionScreen preview),
+     * skipping the heavy 512x512 ocean bathymetry pass until the 3D world is actually entered.
+     * Caches the pixel array in cachedAtlasPixelsByMode so 3D world entry reuses it with zero duplicate work.
+     */
+    fun generateAtlasBitmapOnly(pool: ExecutorService? = null): Bitmap {
+        val mw = when {
+            isRealEarthMode -> 400
+            isCentralSeaMode -> 360
+            else -> 300
+        }
+        val mh = if (isRealEarthMode) 200 else 240
+        val modeIdx = currentMapMode.ordinal
+        cachedAtlasPixelsByMode[modeIdx]?.let { cached ->
+            val atlasBmp = Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888)
+            atlasBmp.setPixels(cached, 0, mw, 0, 0, mw, mh)
+            return atlasBmp
+        }
+
+        val heights = FloatArray(mw * mh)
+        val baseR = FloatArray(mw * mh)
+        val baseG = FloatArray(mw * mh)
+        val baseB = FloatArray(mw * mh)
+        val isWater = BooleanArray(mw * mh)
+        val atlasW = activeWorldWidth
+        val atlasD = activeWorldDepth
+
+        fun fillAtlasRows(yStart: Int, yEnd: Int) {
+            for (py in yStart until yEnd) {
+                val wz = ((py + 0.5f) / mh - 0.5f) * atlasD
+                val rowOff = py * mw
+                for (px in 0 until mw) {
+                    val wx = ((px + 0.5f) / mw - 0.5f) * atlasW
+                    val s = sampleTerrain(wx, wz)
+                    val i = rowOff + px
+                    heights[i] = s.height
+                    if (s.biome == WorldBiome.RIVER_LAKE && s.waterDepth > 0.25f) {
+                        baseR[i] = 0.14f
+                        baseG[i] = 0.52f
+                        baseB[i] = 0.58f
+                    } else {
+                        baseR[i] = s.r
+                        baseG[i] = s.g
+                        baseB[i] = s.b
+                    }
+                    isWater[i] = s.waterDepth > 0f
+                }
+            }
+        }
+
+        if (pool != null) {
+            val strips = 4
+            val futs = ArrayList<java.util.concurrent.Future<Unit>>(strips)
+            for (s in 0 until strips) {
+                val ay0 = (mh * s) / strips
+                val ay1 = (mh * (s + 1)) / strips
+                futs.add(pool.submit(Callable { fillAtlasRows(ay0, ay1) }))
+            }
+            for (f in futs) f.get()
+        } else {
+            fillAtlasRows(0, mh)
+        }
+
+        val atlasPx = IntArray(mw * mh)
+        for (py in 0 until mh) {
+            val pyNext = (py + 1).coerceAtMost(mh - 1)
+            val rowOff = py * mw
+            val rowNext = pyNext * mw
+            for (px in 0 until mw) {
+                val pxNext = (px + 1).coerceAtMost(mw - 1)
+                val i = rowOff + px
+                val shade = if (isWater[i]) {
+                    1.0f
+                } else {
+                    val dh = (heights[i] - heights[rowOff + pxNext]) + (heights[i] - heights[rowNext + px])
+                    (1.0f + dh * 0.0042f).coerceIn(0.70f, 1.24f)
+                }
+                val r = (baseR[i] * shade * 255f).toInt().coerceIn(0, 255)
+                val g = (baseG[i] * shade * 255f).toInt().coerceIn(0, 255)
+                val b = (baseB[i] * shade * 255f).toInt().coerceIn(0, 255)
+                atlasPx[i] = Color.argb(255, r, g, b)
+            }
+        }
+        cachedAtlasPixelsByMode[modeIdx] = atlasPx
+        val atlasBmp = Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888)
+        atlasBmp.setPixels(atlasPx, 0, mw, 0, 0, mw, mh)
+        return atlasBmp
+    }
+
+    /**
      * Generates a crisp 2D World Atlas Minimap Bitmap (for UI navigation) AND a compact
      * Ocean Bathymetry & Shoreline Map (for real-time ocean foam & coral-reef water shading).
      * Reuses cached pixel arrays per WorldMapMode so MapSelection preview and 3D world entry never compute twice.
@@ -6662,11 +6830,12 @@ object WorldGeography {
             bathyBmp.setPixels(cachedBathy, 0, bw, 0, 0, bw, bh)
             return atlasBmp to bathyBmp
         }
-        val heights = FloatArray(mw * mh)
-        val baseR = FloatArray(mw * mh)
-        val baseG = FloatArray(mw * mh)
-        val baseB = FloatArray(mw * mh)
-        val isWater = BooleanArray(mw * mh)
+        val needAtlas = cachedAtlas == null
+        val heights = if (needAtlas) FloatArray(mw * mh) else FloatArray(0)
+        val baseR = if (needAtlas) FloatArray(mw * mh) else FloatArray(0)
+        val baseG = if (needAtlas) FloatArray(mw * mh) else FloatArray(0)
+        val baseB = if (needAtlas) FloatArray(mw * mh) else FloatArray(0)
+        val isWater = if (needAtlas) BooleanArray(mw * mh) else BooleanArray(0)
 
         val atlasW = activeWorldWidth
         val atlasD = activeWorldDepth
@@ -6752,40 +6921,43 @@ object WorldGeography {
 
         if (pool != null) {
             val strips = 8
-            val futs = ArrayList<java.util.concurrent.Future<Unit>>(strips * 2)
+            val futs = ArrayList<java.util.concurrent.Future<Unit>>(if (needAtlas) strips * 2 else strips)
             for (s in 0 until strips) {
-                val ay0 = (mh * s) / strips; val ay1 = (mh * (s + 1)) / strips
+                if (needAtlas) {
+                    val ay0 = (mh * s) / strips; val ay1 = (mh * (s + 1)) / strips
+                    futs.add(pool.submit(Callable { fillAtlasRows(ay0, ay1) }))
+                }
                 val by0 = (bh * s) / strips; val by1 = (bh * (s + 1)) / strips
-                futs.add(pool.submit(Callable { fillAtlasRows(ay0, ay1) }))
                 futs.add(pool.submit(Callable { fillBathyRows(by0, by1) }))
             }
             for (f in futs) f.get()
         } else {
-            fillAtlasRows(0, mh)
+            if (needAtlas) fillAtlasRows(0, mh)
             fillBathyRows(0, bh)
         }
 
-        val atlasPx = IntArray(mw * mh)
-        for (py in 0 until mh) {
-            val pyNext = (py + 1).coerceAtMost(mh - 1)
-            val rowOff = py * mw
-            val rowNext = pyNext * mw
-            for (px in 0 until mw) {
-                val pxNext = (px + 1).coerceAtMost(mw - 1)
-                val i = rowOff + px
-                val shade = if (isWater[i]) {
-                    1.0f
-                } else {
-                    val dh = (heights[i] - heights[rowOff + pxNext]) + (heights[i] - heights[rowNext + px])
-                    (1.0f + dh * 0.0042f).coerceIn(0.70f, 1.24f)
+        val atlasPx = cachedAtlas ?: IntArray(mw * mh).also { pxArr ->
+            for (py in 0 until mh) {
+                val pyNext = (py + 1).coerceAtMost(mh - 1)
+                val rowOff = py * mw
+                val rowNext = pyNext * mw
+                for (px in 0 until mw) {
+                    val pxNext = (px + 1).coerceAtMost(mw - 1)
+                    val i = rowOff + px
+                    val shade = if (isWater[i]) {
+                        1.0f
+                    } else {
+                        val dh = (heights[i] - heights[rowOff + pxNext]) + (heights[i] - heights[rowNext + px])
+                        (1.0f + dh * 0.0042f).coerceIn(0.70f, 1.24f)
+                    }
+                    val r = (baseR[i] * shade * 255f).toInt().coerceIn(0, 255)
+                    val g = (baseG[i] * shade * 255f).toInt().coerceIn(0, 255)
+                    val b = (baseB[i] * shade * 255f).toInt().coerceIn(0, 255)
+                    pxArr[i] = Color.argb(255, r, g, b)
                 }
-                val r = (baseR[i] * shade * 255f).toInt().coerceIn(0, 255)
-                val g = (baseG[i] * shade * 255f).toInt().coerceIn(0, 255)
-                val b = (baseB[i] * shade * 255f).toInt().coerceIn(0, 255)
-                atlasPx[i] = Color.argb(255, r, g, b)
             }
+            cachedAtlasPixelsByMode[modeIdx] = pxArr
         }
-        cachedAtlasPixelsByMode[modeIdx] = atlasPx
         cachedBathyPixelsByMode[modeIdx] = bathyPx
 
         val atlasBmp = Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888)
@@ -7196,8 +7368,8 @@ object WorldGeography {
      * Human-readable Korean region & landform title for the current camera focus point.
      */
     fun describeLocation(x: Float, z: Float, distance: Float): Pair<String, String> {
-        if (isCentralSeaMode && distance > 22000f) {
-            return "중앙 내해 대륙 지도" to "3:2 원형 내해 대륙 · 9개 대륙 합산 규모 온대 육지 · 8대 강 · 12대 호수"
+        if (isCentralSeaMode && distance > 68000f) {
+            return "중앙 내해 대륙 지도" to "3:2 원형 내해 대륙 · 9개 대륙 합산 10배 규모 온대 육지 · 8대 강 · 12대 호수"
         }
         if (isRealEarthMode && distance > 110000f) {
             return "실제 지구 대륙 지도 (1/1,000)" to "실제 지구본 대륙 형태 · 7대륙 · 실제 육지 면적 1/1,000 (~148,940 km²)"
@@ -7250,7 +7422,7 @@ object WorldGeography {
             return "아노 장창 제작소" to "왕립 장창 공방 · 창날 화덕·모루·담금질 수조 · 물푸레 창대 작업대 · 장창·할버드 진열관 · 군수 장창 마차 · 장창 장인"
         }
         if (distance < 420f && abs(x - CANNON_WORKSHOP_X) < CANNON_WORKSHOP_HALF_W + 22f && abs(z - CANNON_WORKSHOP_Z) < CANNON_WORKSHOP_HALF_D + 22f) {
-            return "아노 대포 제작소" to "왕립 청동 대포 주조관 · 쌍둥이 굴뚝·갠트리 크레인 · 청동 용해로·포신 선반 · 3문 바퀴 포가 청동 대포·포탄 피라미드 · 주조 장인"
+            return "아노 대포 제작소" to "초정밀 청동 주조 로툰다·구리 립 돔·도가니 호이스트 · 16.2m 팔각 굴뚝 · 톱니바퀴 수직 천공탑·반사로·주조 구덩이(실시간 불꽃) · 철도 턴테이블 · 요새 시사 포대·청동 대포 3문 · 주조공 8명"
         }
         if (distance < 420f && abs(x - UNIVERSITY_X) < UNIVERSITY_HALF_W + 22f && abs(z - UNIVERSITY_Z) < UNIVERSITY_HALF_D + 22f) {
             return "아노 대학교" to "U자형 신고전주의 왕립 종합대학교 · 코린트 석주 본관·청록 구리 돔 · 왕립 대도서관·회랑 · 학자의 분수대 · 야외 원형 철학 강연장 · 교수와 학생"
@@ -7269,6 +7441,18 @@ object WorldGeography {
         }
         if (distance < 420f && abs(x - SMELTER_X) < SMELTER_HALF_W + 22f && abs(z - SMELTER_Z) < SMELTER_HALF_D + 22f) {
             return "아노 제련소" to "초정밀 벽돌·리벳 강철 제련관 · 쌍둥이 굴뚝 · 용광로·열풍로·쇳물 주조장 · 도가니 기중기 · 광석 호이스트·광차 · 모루·주괴 마차"
+        }
+        if (distance < 420f && abs(x - BRICK_FACTORY_X) < BRICK_FACTORY_HALF_W + 22f && abs(z - BRICK_FACTORY_Z) < BRICK_FACTORY_HALF_D + 22f) {
+            return "아노 벽돌 공장" to "호프만 연속 윤요(3연 아치 불꽃 가마) · 대형 벽돌 굴뚝 · 점토 성형관·반죽기·수비 수조 · 생벽돌 건조장 2동 · 가마 레일·화차 · 벽돌 마차"
+        }
+        if (distance < 420f && abs(x - ENGINEER_CAMP_X) < ENGINEER_CAMP_HALF_W + 22f && abs(z - ENGINEER_CAMP_Z) < ENGINEER_CAMP_HALF_D + 22f) {
+            return "아노 공병 훈련소" to "8각 석조 요새 본관·구리 측량 돔 · 아치형 배럴볼트 공병 조립고 · 도하 부교 수로·항타기 · 토루·개비온·거마 · 왕립 공병 8명"
+        }
+        if (distance < 420f && abs(x - SCOUT_CAMP_X) < SCOUT_CAMP_HALF_W + 22f && abs(z - SCOUT_CAMP_Z) < SCOUT_CAMP_HALF_D + 22f) {
+            return "아노 척후병 훈련소" to "통나무 목책 · 고상식 정찰 본부 · 14.5m 격자 목조 봉화 망루(실시간 불꽃) · 야전 천막·모닥불 · 전서구장 · 장애물·과녁 훈련장 · 척후병 8명"
+        }
+        if (distance < 420f && abs(x - TAVERN_X) < TAVERN_HALF_W + 22f && abs(z - TAVERN_Z) < TAVERN_HALF_D + 22f) {
+            return "아노 주점" to "3층 돌출 반목조 대주점 · 구리 양파돔 포탑·황금 맥주잔 간판 · 오크통 야외 바 · 포도덩굴 비어가든 파고라·등불 · 야외 통구이 화덕(실시간 불꽃) · 주점 주인·손님 10명"
         }
         if (distance < 420f && abs(x - ORCHARD_X) < ORCHARD_HALF_W + 22f && abs(z - ORCHARD_Z) < ORCHARD_HALF_D + 22f) {
             return "아노 과수원" to "사과·배·복숭아 24그루 과수 숲 · 2층 사과주 양조·선별관 · 양봉장 · 수확 마차 · 과수원 농부"

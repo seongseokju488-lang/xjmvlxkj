@@ -500,7 +500,7 @@ object WorldWarehouseBuilder {
         val mb = WarehouseMeshBuilder(ox, oz)
 
         // Compact packed-dirt & cobblestone freight yard
-        mb.addTerrainPatch(MatId.DIRT_ROAD, CustomWorldMat.DIRT_ROAD, -12.4f, -10.4f, 12.4f, 10.4f, 6, 5, 0.040f, 0.25f, 0.94f, 0.88f, 0.78f)
+        mb.addTerrainPatch(MatId.DIRT_ROAD, CustomWorldMat.STABLE_SAND, -12.4f, -10.4f, 12.4f, 10.4f, 6, 5, 0.040f, 0.25f, 0.94f, 0.88f, 0.78f)
         mb.addTerrainPatch(MatId.STONE_LIGHT, CustomWorldMat.NONE, -7.8f, -1.0f, 7.8f, 7.2f, 4, 3, 0.062f, 0.30f, 0.92f, 0.90f, 0.84f)
 
         // Main 1-story + attic loft half-timbered wooden depot (11.2m x 7.4m)
@@ -602,7 +602,7 @@ object WorldWarehouseBuilder {
 
         // Cobblestone & timber-bordered trade courtyard
         mb.addTerrainPatch(MatId.STONE_LIGHT, CustomWorldMat.NONE, -16.8f, -13.8f, 16.8f, 13.8f, 7, 6, 0.044f, 0.24f, 0.88f, 0.85f, 0.80f)
-        mb.addTerrainPatch(MatId.DIRT_ROAD, CustomWorldMat.DIRT_ROAD, -16.2f, 2.2f, 16.2f, 8.6f, 6, 2, 0.062f, 0.26f, 0.90f, 0.84f, 0.74f)
+        mb.addTerrainPatch(MatId.DIRT_ROAD, CustomWorldMat.STABLE_SAND, -16.2f, 2.2f, 16.2f, 8.6f, 6, 2, 0.062f, 0.26f, 0.90f, 0.84f, 0.74f)
 
         // Main 2-Story Red-Brick & Half-Timber Merchant Storehouse (17.2m x 10.2m)
         val bz = -4.6f
@@ -717,206 +717,11 @@ object WorldWarehouseBuilder {
     }
 
     // =========================================================================
-    // 3. LARGE IMPERIAL GRAND WAREHOUSE ("대형 창고") — 45m x 37m 3-Story Rail Depot
+    // 3. LARGE IMPERIAL GRAND WAREHOUSE ("대형 창고") — Ultra-Precision 3-Story Rail Depot
+    //    Modularized in WorldLargeWarehouseBuilder + WorldLargeWarehouseDetails
     // =========================================================================
-    fun buildLargeWarehouse(): WorldWarehouseData {
-        val ox = WorldGeography.LARGE_WAREHOUSE_X
-        val oz = WorldGeography.LARGE_WAREHOUSE_Z
-        val mb = WarehouseMeshBuilder(ox, oz)
-
-        // Expansive Dressed-Cobblestone Imperial Logistics Plaza
-        mb.addTerrainPatch(MatId.STONE_LIGHT, CustomWorldMat.NONE, -22.6f, -18.6f, 22.6f, 18.6f, 9, 8, 0.045f, 0.22f, 0.86f, 0.84f, 0.80f)
-        mb.addTerrainPatch(MatId.STONE_LIGHT, CustomWorldMat.PALACE_LIMESTONE, -18.0f, -1.5f, 18.0f, 12.5f, 7, 4, 0.068f, 0.26f, 0.92f, 0.90f, 0.86f)
-
-        // =====================================================================
-        // A. MONUMENTAL 3-STORY IMPERIAL BRICK & IRON MAIN HALL + TWIN WINGS
-        // =====================================================================
-        val hCz = -7.6f
-        val hy = mb.gy(0f, hCz)
-        val mainHalfW = 13.4f; val mainHalfD = 6.2f
-        mb.addShadowBlob(0f, hCz, mainHalfW + 3.4f, mainHalfD + 3.2f)
-
-        // Heavy dressed limestone plinth + wide elevated freight platform across entire frontage
-        mb.addBox(MatId.STONE_LIGHT, -mainHalfW - 0.5f, hy - 0.7f, hCz - mainHalfD - 0.5f, mainHalfW + 0.5f, hy + 1.35f, hCz + mainHalfD + 0.5f, 0.90f, 0.88f, 0.84f)
-        mb.addBox(MatId.STONE_LIGHT, -mainHalfW - 0.5f, hy - 0.3f, hCz + mainHalfD + 0.45f, mainHalfW + 0.5f, hy + 1.38f, hCz + mainHalfD + 3.25f, 0.92f, 0.90f, 0.86f)
-
-        // 3-Story Deep Red-Brick Industrial Main Depot Hall (height = 11.4m above plinth!)
-        val floor2Y = hy + 5.15f
-        val floor3Y = hy + 8.65f
-        val wallTop = hy + 12.15f
-        mb.addBox(MatId.WALL_BRICK, -mainHalfW, hy + 1.35f, hCz - mainHalfD, mainHalfW, wallTop, hCz + mainHalfD, 0.95f, 0.80f, 0.74f)
-        // Dressed limestone horizontal stringcourses & grand upper entablature
-        mb.addBox(MatId.STONE_LIGHT, -mainHalfW - 0.24f, floor2Y - 0.16f, hCz - mainHalfD - 0.24f, mainHalfW + 0.24f, floor2Y + 0.22f, hCz + mainHalfD + 0.24f, 0.94f, 0.92f, 0.88f)
-        mb.addBox(MatId.STONE_LIGHT, -mainHalfW - 0.24f, floor3Y - 0.14f, hCz - mainHalfD - 0.24f, mainHalfW + 0.24f, floor3Y + 0.18f, hCz + mainHalfD + 0.24f, 0.94f, 0.92f, 0.88f)
-        mb.addBox(MatId.STONE_LIGHT, -mainHalfW - 0.38f, wallTop - 0.28f, hCz - mainHalfD - 0.38f, mainHalfW + 0.38f, wallTop + 0.34f, hCz + mainHalfD + 0.38f, 0.96f, 0.94f, 0.90f)
-        // Rhythmic heavy brick pilasters dividing the facade into 6 structural bays
-        for (px in floatArrayOf(-13.3f, -8.8f, -4.4f, 4.4f, 8.8f, 13.3f)) {
-            mb.addBox(MatId.STONE_LIGHT, px - 0.42f, hy + 1.35f, hCz + mainHalfD - 0.1f, px + 0.42f, wallTop, hCz + mainHalfD + 0.32f, 0.92f, 0.90f, 0.86f)
-            mb.addBox(MatId.STONE_LIGHT, px - 0.42f, hy + 1.35f, hCz - mainHalfD - 0.32f, px + 0.42f, wallTop, hCz - mainHalfD + 0.1f, 0.88f, 0.86f, 0.82f)
-        }
-
-        // Triple Grand Arched Ground-Floor Freight Portals + 2nd & 3rd Floor Industrial Windows
-        for (bx in floatArrayOf(-6.6f, 0f, 6.6f)) {
-            mb.addBox(MatId.STONE_LIGHT, bx - 2.35f, hy + 1.35f, hCz + mainHalfD - 0.04f, bx + 2.35f, hy + 4.78f, hCz + mainHalfD + 0.28f, 0.94f, 0.92f, 0.88f)
-            mb.addBox(MatId.CANVAS_COLOR, bx - 1.92f, hy + 1.35f, hCz + mainHalfD - 0.04f, bx + 1.92f, hy + 4.38f, hCz + mainHalfD + 0.32f, 0.14f, 0.12f, 0.12f)
-            // Stacked cargo right at the portal mouths
-            mb.addCrate(bx - 0.95f, hy + 1.38f, hCz + mainHalfD + 0.95f, 1.15f, 1.05f, 1.05f)
-            mb.addBarrel(bx + 0.88f, hy + 1.38f, hCz + mainHalfD + 1.05f, 0.44f, 1.08f)
-        }
-        for (wx in floatArrayOf(-11.0f, -6.6f, -2.2f, 2.2f, 6.6f, 11.0f)) {
-            for (fy in floatArrayOf(floor2Y + 0.55f, floor3Y + 0.52f)) {
-                mb.addBox(MatId.CANVAS_COLOR, wx - 0.95f, fy, hCz + mainHalfD + 0.02f, wx + 0.95f, fy + 2.25f, hCz + mainHalfD + 0.18f, 0.95f, 0.88f, 0.64f)
-                mb.addBox(MatId.CANVAS_COLOR, wx - 0.95f, fy, hCz - mainHalfD - 0.18f, wx + 0.95f, fy + 2.25f, hCz - mainHalfD - 0.02f, 0.92f, 0.85f, 0.62f)
-            }
-        }
-
-        // Grand Imperial Slate Mansard Roof + Continuous Raised Ridge Skylight Monitor
-        val roofPeak = wallTop + 4.25f
-        mb.addHippedMansardRoof(MatId.ROOF_SLATE, -mainHalfW - 0.65f, mainHalfW + 0.65f, hCz - mainHalfD - 0.65f, hCz + mainHalfD + 0.65f, wallTop + 0.25f, roofPeak, 2.8f, 2.4f, 0.78f, 0.82f, 0.90f, custom = CustomWorldMat.PALACE_MANSARD)
-        // Continuous Industrial Clerestory Skylight Monitor running along roof ridge
-        mb.addBox(MatId.CANVAS_COLOR, -9.8f, roofPeak - 0.05f, hCz - 1.55f, 9.8f, roofPeak + 1.55f, hCz + 1.55f, 0.84f, 0.92f, 0.96f)
-        mb.addHippedMansardRoof(MatId.ROOF_COPPER, -10.2f, 10.2f, hCz - 1.85f, hCz + 1.85f, roofPeak + 1.52f, roofPeak + 2.45f, 1.2f, 0.95f, 0.36f, 0.62f, 0.58f)
-
-        // Towering Central Brick & Copper Dispatch Clock Tower (Unmistakable Grand Depot Landmark!)
-        val twHalf = 3.15f
-        val twTop = roofPeak + 5.85f
-        mb.addBox(MatId.WALL_BRICK, -twHalf, wallTop - 0.4f, hCz - twHalf, twHalf, twTop, hCz + twHalf, 0.96f, 0.82f, 0.76f)
-        mb.addBox(MatId.STONE_LIGHT, -twHalf - 0.24f, twTop - 0.35f, hCz - twHalf - 0.24f, twHalf + 0.24f, twTop + 0.32f, hCz + twHalf + 0.24f, 0.96f, 0.94f, 0.90f)
-        // 4 Illuminated Gold-Rimmed Dispatch Clock Faces
-        val clockY = twTop - 1.65f
-        mb.addBox(MatId.CANVAS_COLOR, -1.25f, clockY - 1.25f, hCz + twHalf, 1.25f, clockY + 1.25f, hCz + twHalf + 0.18f, 0.98f, 0.96f, 0.88f)
-        mb.addBox(MatId.CANVAS_COLOR, -1.25f, clockY - 1.25f, hCz - twHalf - 0.18f, 1.25f, clockY + 1.25f, hCz - twHalf, 0.98f, 0.96f, 0.88f)
-        mb.addBox(MatId.CANVAS_COLOR, twHalf, clockY - 1.25f, hCz - 1.25f, twHalf + 0.18f, clockY + 1.25f, hCz + 1.25f, 0.98f, 0.96f, 0.88f)
-        mb.addBox(MatId.CANVAS_COLOR, -twHalf - 0.18f, clockY - 1.25f, hCz - 1.25f, -twHalf, clockY + 1.25f, hCz + 1.25f, 0.98f, 0.96f, 0.88f)
-        // Clock hands on front face
-        mb.addBox(MatId.CANVAS_COLOR, -0.08f, clockY - 0.08f, hCz + twHalf + 0.18f, 0.08f, clockY + 0.92f, hCz + twHalf + 0.24f, 0.14f, 0.14f, 0.18f)
-        mb.addBox(MatId.CANVAS_COLOR, -0.08f, clockY - 0.08f, hCz + twHalf + 0.18f, 0.74f, clockY + 0.08f, hCz + twHalf + 0.24f, 0.14f, 0.14f, 0.18f)
-        // Verdigris Copper Pyramidal Tower Roof & Golden Finial Spire
-        mb.addHippedMansardRoof(MatId.ROOF_COPPER, -twHalf - 0.45f, twHalf + 0.45f, hCz - twHalf - 0.45f, hCz + twHalf + 0.45f, twTop + 0.28f, twTop + 3.85f, 2.85f, 2.85f, 0.38f, 0.68f, 0.60f)
-        mb.addCylinder(MatId.CANVAS_COLOR, 0f, twTop + 3.75f, hCz, 0.22f, 0.05f, 2.25f, 6, 0.95f, 0.78f, 0.30f, custom = CustomWorldMat.PALACE_GOLD)
-
-        // Twin Projecting 2-Story Side Wing Halls (Forming Stately U-Shaped Freight Courtyard!)
-        for (side in floatArrayOf(-1f, 1f)) {
-            val wCx = side * 14.8f; val wCz = 1.6f
-            val wy = mb.gy(wCx, wCz)
-            mb.addShadowBlob(wCx, wCz, 4.6f, 5.8f)
-            mb.addBox(MatId.STONE_LIGHT, wCx - 3.6f, wy - 0.5f, wCz - 4.8f, wCx + 3.6f, wy + 1.05f, wCz + 4.8f, 0.90f, 0.88f, 0.84f)
-            mb.addBox(MatId.WALL_BRICK, wCx - 3.4f, wy + 1.05f, wCz - 4.6f, wCx + 3.4f, wy + 7.25f, wCz + 4.6f, 0.94f, 0.80f, 0.74f)
-            mb.addBox(MatId.STONE_LIGHT, wCx - 3.55f, wy + 4.15f, wCz - 4.75f, wCx + 3.55f, wy + 4.42f, wCz + 4.75f, 0.94f, 0.92f, 0.88f)
-            mb.addHippedMansardRoof(MatId.ROOF_SLATE, wCx - 3.85f, wCx + 3.85f, wCz - 5.05f, wCz + 5.05f, wy + 7.20f, wy + 9.95f, 1.55f, 1.75f, 0.80f, 0.84f, 0.92f)
-            // Inward-facing arched loading bays
-            val innerX = wCx - side * 3.42f
-            mb.addBox(MatId.CANVAS_COLOR, innerX - 0.14f, wy + 1.05f, wCz - 1.65f, innerX + 0.14f, wy + 3.85f, wCz + 1.65f, 0.14f, 0.12f, 0.12f)
-            mb.addBox(MatId.CANVAS_COLOR, innerX - 0.12f, wy + 4.85f, wCz - 1.15f, innerX + 0.12f, wy + 6.55f, wCz + 1.15f, 0.94f, 0.86f, 0.62f)
-        }
-
-        // =====================================================================
-        // B. NARROW-GAUGE IRON FREIGHT RAIL SPUR & 2 LOADED FLATCAR WAGONS!
-        // =====================================================================
-        val railZ = 4.6f
-        for (rz in floatArrayOf(railZ - 0.68f, railZ + 0.68f)) {
-            val ryL = mb.gy(-16.5f, rz) + 0.16f
-            val ryR = mb.gy(16.5f, rz) + 0.16f
-            mb.addBeam(MatId.CANVAS_COLOR, -16.5f, ryL, rz, 16.5f, ryR, rz, 0.065f, 0.065f, 6, 0.34f, 0.38f, 0.44f)
-        }
-        // Timber railway crossties
-        var tieX = -16.0f
-        while (tieX <= 16.0f) {
-            val ty = mb.gy(tieX, railZ)
-            mb.addBox(MatId.TIMBER_DARK, tieX - 0.14f, ty + 0.04f, railZ - 1.02f, tieX + 0.14f, ty + 0.14f, railZ + 1.02f, 0.46f, 0.34f, 0.24f)
-            tieX += 1.05f
-        }
-        // 2 Heavy Iron-Wheeled Freight Flatcars on the Spur!
-        for (carIdx in 0..1) {
-            val fcx = if (carIdx == 0) -5.4f else 4.8f
-            val fcy = mb.gy(fcx, railZ) + 0.16f
-            // 4 Cast-iron rail wheels
-            for (wx in floatArrayOf(fcx - 1.55f, fcx + 1.55f)) {
-                for (wz in floatArrayOf(railZ - 0.68f, railZ + 0.68f)) {
-                    mb.addCylinder(MatId.CANVAS_COLOR, wx, fcy, wz, 0.34f, 0.34f, 0.14f, 8, 0.22f, 0.24f, 0.28f)
-                }
-            }
-            // Steel-bound oak flatcar bed
-            mb.addBox(MatId.CANVAS_COLOR, fcx - 2.45f, fcy + 0.36f, railZ - 1.12f, fcx + 2.45f, fcy + 0.62f, railZ + 1.12f, 0.26f, 0.28f, 0.32f)
-            mb.addBox(MatId.TIMBER_BARN, fcx - 2.38f, fcy + 0.62f, railZ - 1.05f, fcx + 2.38f, fcy + 0.80f, railZ + 1.05f, 0.78f, 0.62f, 0.44f)
-            if (carIdx == 0) {
-                // Car 1: Bound imperial trade chests & strapped crates
-                mb.addCrate(fcx - 1.15f, fcy + 0.80f, railZ, 1.55f, 1.25f, 1.55f, 0.88f, 0.70f, 0.44f)
-                mb.addCrate(fcx + 0.95f, fcy + 0.80f, railZ, 1.65f, 1.15f, 1.50f, 0.82f, 0.66f, 0.42f)
-                mb.addCrate(fcx - 0.10f, fcy + 2.02f, railZ, 1.35f, 1.00f, 1.25f, 0.92f, 0.76f, 0.48f)
-            } else {
-                // Car 2: Stacked steel ingots, oak hogshead barrels & royal-blue tarped cargo
-                for (bi in -1..1) {
-                    mb.addBarrel(fcx - 1.1f + bi * 0.92f, fcy + 0.80f, railZ - 0.35f, 0.40f, 1.05f)
-                }
-                mb.addBox(MatId.CANVAS_COLOR, fcx + 0.25f, fcy + 0.80f, railZ - 0.88f, fcx + 2.15f, fcy + 2.15f, railZ + 0.88f, 0.20f, 0.36f, 0.68f)
-            }
-        }
-
-        // =====================================================================
-        // C. TWIN HEAVY STEEL GANTRY/JIB CRANES, FREIGHT DRAYS & CARGO PYRAMIDS
-        // =====================================================================
-        mb.addJibCrane(-8.4f, 10.6f, 6.8f, 4.6f, -0.75f, isSteel = true)
-        mb.addJibCrane(8.4f, 10.6f, 6.8f, 4.6f, -2.35f, isSteel = true)
-
-        // 2 Large 4-Wheeled Freight Drays in the South Courtyard
-        mb.addFreightWagon(-14.6f, 12.6f, 0.22f, 0.38f, 0.68f, hasCanvasTop = true)
-        mb.addFreightWagon(14.8f, 12.6f, 0.88f, 0.82f, 0.70f, hasCanvasTop = false)
-
-        // Towering Central-South Strapped Crate & Barrel Cargo Pyramids
-        val pyY = mb.gy(0f, 13.8f)
-        for (xi in -2..2) {
-            mb.addCrate(xi * 1.55f, pyY + 0.04f, 13.8f, 1.42f, 1.22f, 1.38f)
-        }
-        for (xi in -1..1) {
-            mb.addCrate(xi * 1.52f, pyY + 1.28f, 13.8f, 1.38f, 1.15f, 1.30f, 0.90f, 0.74f, 0.48f)
-        }
-        mb.addCrate(0f, pyY + 2.45f, 13.8f, 1.28f, 1.05f, 1.20f, 0.94f, 0.78f, 0.50f)
-
-        // =====================================================================
-        // D. MONUMENTAL IMPERIAL BRICK PERIMETER WALLS & ARCHED GATEHOUSES
-        // =====================================================================
-        val px = 22.0f; val pz = 18.0f
-        fun imperialWall(x0: Float, z0: Float, x1: Float, z1: Float, bays: Int) {
-            for (i in 0..bays) {
-                val t = i.toFloat() / bays
-                val cx = x0 + (x1 - x0) * t; val cz = z0 + (z1 - z0) * t
-                val cy = mb.gy(cx, cz)
-                mb.addBox(MatId.WALL_BRICK, cx - 0.50f, cy - 0.20f, cz - 0.50f, cx + 0.50f, cy + 2.65f, cz + 0.50f, 0.92f, 0.78f, 0.72f)
-                mb.addBox(MatId.STONE_LIGHT, cx - 0.60f, cy + 2.65f, cz - 0.60f, cx + 0.60f, cy + 2.92f, cz + 0.60f, 0.94f, 0.92f, 0.88f)
-                if (i < bays) {
-                    val nx = x0 + (x1 - x0) * ((i + 1f) / bays); val nz = z0 + (z1 - z0) * ((i + 1f) / bays)
-                    val my = mb.gy((cx + nx) * 0.5f, (cz + nz) * 0.5f)
-                    mb.addBox(MatId.WALL_BRICK, minOf(cx, nx) - 0.22f, my - 0.18f, minOf(cz, nz) - 0.22f, maxOf(cx, nx) + 0.22f, my + 1.85f, maxOf(cz, nz) + 0.22f, 0.90f, 0.76f, 0.70f)
-                }
-            }
-        }
-        imperialWall(-px, -pz, -4.2f, -pz, 3)   // North-West
-        imperialWall(4.2f, -pz, px, -pz, 3)     // North-East
-        imperialWall(px, -pz, px, pz, 5)        // East
-        imperialWall(-px, pz, px, pz, 6)        // South
-        imperialWall(-px, -pz, -px, -4.0f, 2)   // West-North
-        imperialWall(-px, 4.2f, -px, pz, 2)     // West-South
-
-        // Grand West Logistics Archway Gatehouse (connecting directly to Medium/Small Warehouses!)
-        val wgy = mb.gy(-px, 0.1f)
-        for (gz in floatArrayOf(-4.0f, 4.2f)) {
-            mb.addBox(MatId.WALL_BRICK, -px - 0.95f, wgy - 0.25f, gz - 0.95f, -px + 0.95f, wgy + 5.15f, gz + 0.95f, 0.94f, 0.80f, 0.74f)
-            mb.addBox(MatId.STONE_LIGHT, -px - 1.08f, wgy + 5.15f, gz - 1.08f, -px + 1.08f, wgy + 5.50f, gz + 1.08f, 0.96f, 0.94f, 0.90f)
-            mb.addCylinder(MatId.CANVAS_COLOR, -px, wgy + 5.50f, gz, 0.18f, 0.28f, 0.65f, 6, 1.0f, 0.90f, 0.54f)
-        }
-        mb.addBox(MatId.STONE_LIGHT, -px - 0.75f, wgy + 4.35f, -4.0f, -px + 0.75f, wgy + 5.25f, 4.2f, 0.94f, 0.92f, 0.88f)
-        mb.addBox(MatId.CANVAS_COLOR, -px - 0.84f, wgy + 4.55f, -1.9f, -px + 0.84f, wgy + 5.05f, 2.1f, 0.88f, 0.72f, 0.28f, custom = CustomWorldMat.PALACE_GOLD)
-
-        // North Highway Logistics Gate Pillars
-        val ngy = mb.gy(0f, -pz)
-        for (gx in floatArrayOf(-4.2f, 4.2f)) {
-            mb.addBox(MatId.WALL_BRICK, gx - 0.85f, ngy - 0.25f, -pz - 0.85f, gx + 0.85f, ngy + 4.55f, -pz + 0.85f, 0.94f, 0.80f, 0.74f)
-            mb.addCylinder(MatId.CANVAS_COLOR, gx, ngy + 4.55f, -pz, 0.16f, 0.24f, 0.56f, 6, 1.0f, 0.90f, 0.54f)
-        }
-
-        return mb.build()
-    }
+    fun buildLargeWarehouse(): WorldWarehouseData =
+        WorldLargeWarehouseBuilder.buildLargeWarehouse()
 
     // =========================================================================
     // LIVING ANIMATED WAREHOUSE PORTERS & TALLY CLERKS (1.76m Photorealistic)

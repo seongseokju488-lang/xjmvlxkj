@@ -1371,6 +1371,26 @@ object WorldTerrainZonesBuilder {
             val cx = WorldGeography.SANCTUARY_X; val cz = WorldGeography.SANCTUARY_Z
             WorldArsenalMeshData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
+        val brickFactoryF = if (buildAureliaCore) pool.submit(Callable {
+            val d = WorldBrickFactoryBuilder.buildBrickFactory()
+            val cx = WorldGeography.BRICK_FACTORY_X; val cz = WorldGeography.BRICK_FACTORY_Z
+            WorldArsenalMeshData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        val engineerCampF = if (buildAureliaCore) pool.submit(Callable {
+            val d = WorldEngineerCampBuilder.buildEngineerCamp()
+            val cx = WorldGeography.ENGINEER_CAMP_X; val cz = WorldGeography.ENGINEER_CAMP_Z
+            WorldArsenalMeshData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        val scoutCampF = if (buildAureliaCore) pool.submit(Callable {
+            val d = WorldScoutCampBuilder.buildScoutCamp()
+            val cx = WorldGeography.SCOUT_CAMP_X; val cz = WorldGeography.SCOUT_CAMP_Z
+            WorldArsenalMeshData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
+        val tavernF = if (buildAureliaCore) pool.submit(Callable {
+            val d = WorldTavernBuilder.buildTavern()
+            val cx = WorldGeography.TAVERN_X; val cz = WorldGeography.TAVERN_Z
+            WorldArsenalMeshData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
         val flowerMeadowsF = pool.submit(Callable {
             WorldFlowerMeadowsBuilder.buildFlowerMeadows(includeAurelia, includeOuter)
         })
@@ -1434,6 +1454,10 @@ object WorldTerrainZonesBuilder {
             val university = universityF?.get()
             val researchInstitute = researchInstituteF?.get()
             val sanctuary = sanctuaryF?.get()
+            val brickFactory = brickFactoryF?.get()
+            val engineerCamp = engineerCampF?.get()
+            val scoutCamp = scoutCampF?.get()
+            val tavern = tavernF?.get()
             val flowerMeadows = flowerMeadowsF.get()
             val coralReefs = coralReefsF.get()
             val mudflats = mudflatsF.get()
@@ -1484,6 +1508,10 @@ object WorldTerrainZonesBuilder {
             university?.let { allChunks.addAll(it.matChunks) }
             researchInstitute?.let { allChunks.addAll(it.matChunks) }
             sanctuary?.let { allChunks.addAll(it.matChunks) }
+            brickFactory?.let { allChunks.addAll(it.matChunks) }
+            engineerCamp?.let { allChunks.addAll(it.matChunks) }
+            scoutCamp?.let { allChunks.addAll(it.matChunks) }
+            tavern?.let { allChunks.addAll(it.matChunks) }
             allChunks.addAll(flowerMeadows.matChunks)
             allChunks.addAll(coralReefs.matChunks)
             allChunks.addAll(mudflats.matChunks)
@@ -1532,6 +1560,10 @@ object WorldTerrainZonesBuilder {
                     (university?.shadowVerts?.size ?: 0) +
                     (researchInstitute?.shadowVerts?.size ?: 0) +
                     (sanctuary?.shadowVerts?.size ?: 0) +
+                    (brickFactory?.shadowVerts?.size ?: 0) +
+                    (engineerCamp?.shadowVerts?.size ?: 0) +
+                    (scoutCamp?.shadowVerts?.size ?: 0) +
+                    (tavern?.shadowVerts?.size ?: 0) +
                     flowerMeadows.shadowVerts.size +
                     mudflats.shadowVerts.size +
                     (citadelWall?.shadowVerts?.size ?: 0)
@@ -1585,6 +1617,10 @@ object WorldTerrainZonesBuilder {
             university?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
             researchInstitute?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
             sanctuary?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            brickFactory?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            engineerCamp?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            scoutCamp?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            tavern?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
             if (flowerMeadows.shadowVerts.isNotEmpty()) {
                 System.arraycopy(flowerMeadows.shadowVerts, 0, combinedShadows, sOff, flowerMeadows.shadowVerts.size)
                 sOff += flowerMeadows.shadowVerts.size
@@ -1635,6 +1671,10 @@ object WorldTerrainZonesBuilder {
                     (university?.waterVerts?.size ?: 0) +
                     (researchInstitute?.waterVerts?.size ?: 0) +
                     (sanctuary?.waterVerts?.size ?: 0) +
+                    (brickFactory?.waterVerts?.size ?: 0) +
+                    (engineerCamp?.waterVerts?.size ?: 0) +
+                    (scoutCamp?.waterVerts?.size ?: 0) +
+                    (tavern?.waterVerts?.size ?: 0) +
                     mudflats.waterVerts.size
             )
             var wOff = 0
@@ -1672,6 +1712,10 @@ object WorldTerrainZonesBuilder {
             university?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
             researchInstitute?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
             sanctuary?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            brickFactory?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            engineerCamp?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            scoutCamp?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            tavern?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
             if (mudflats.waterVerts.isNotEmpty()) {
                 System.arraycopy(mudflats.waterVerts, 0, combinedWater, wOff, mudflats.waterVerts.size)
                 wOff += mudflats.waterVerts.size

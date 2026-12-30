@@ -1009,11 +1009,11 @@ class OuterWorldLoadRobolectricTest {
             }
             val nineTotalLandArea = (nineLandCount.toDouble() / (gridN * gridN)) * nineW.toDouble() * nineD.toDouble()
 
-            // 2. Switch to CENTRAL_SEA and validate Japanese-flag proportions & combined land area
+            // 2. Switch to CENTRAL_SEA and validate Japanese-flag proportions & 10x expanded land area
             WorldGeography.setMapMode(WorldMapMode.CENTRAL_SEA)
             assertTrue("CENTRAL_SEA must use locked temperate unified graphics style", WorldGeography.isTemperateUnifiedStyle)
-            assertEquals("CENTRAL_SEA width must be 39,600", 39_600f, WorldGeography.activeWorldWidth, 0.1f)
-            assertEquals("CENTRAL_SEA depth must be 26,400", 26_400f, WorldGeography.activeWorldDepth, 0.1f)
+            assertEquals("CENTRAL_SEA width must be 126,000", 126_000f, WorldGeography.activeWorldWidth, 0.1f)
+            assertEquals("CENTRAL_SEA depth must be 84,000", 84_000f, WorldGeography.activeWorldDepth, 0.1f)
             assertEquals(
                 "CENTRAL_SEA must preserve exact Japanese-flag 3:2 aspect ratio",
                 1.5f,
@@ -1033,27 +1033,27 @@ class OuterWorldLoadRobolectricTest {
                 val rad = Math.toRadians(deg.toDouble())
                 val c = kotlin.math.cos(rad).toFloat()
                 val s = kotlin.math.sin(rad).toFloat()
-                val innerM = WorldGeography.continentMask(c * 7_600f, s * 7_600f)
-                val outerM = WorldGeography.continentMask(c * 8_300f, s * 8_300f)
-                assertTrue("Angle $deg inside r=7600 must be circular sea (mask=$innerM)", innerM < -0.02f)
-                assertTrue("Angle $deg outside r=8300 must be surrounding land (mask=$outerM)", outerM > 0.02f)
+                val innerM = WorldGeography.continentMask(c * 24_400f, s * 24_400f)
+                val outerM = WorldGeography.continentMask(c * 26_000f, s * 26_000f)
+                assertTrue("Angle $deg inside r=24400 must be circular sea (mask=$innerM)", innerM < -0.02f)
+                assertTrue("Angle $deg outside r=26000 must be surrounding land (mask=$outerM)", outerM > 0.02f)
             }
             val corners = arrayOf(
-                -19_500f to -12_950f,
-                19_500f to -12_950f,
-                -19_500f to 12_950f,
-                19_500f to 12_950f,
-                0f to 12_950f,
-                0f to -12_950f,
-                -19_500f to 0f,
-                19_500f to 0f
+                -62_000f to -41_000f,
+                62_000f to -41_000f,
+                -62_000f to 41_000f,
+                62_000f to 41_000f,
+                0f to 41_000f,
+                0f to -41_000f,
+                -62_000f to 0f,
+                62_000f to 0f
             )
             for ((cx, cz) in corners) {
                 val m = WorldGeography.continentMask(cx, cz)
                 assertTrue("Outer border ($cx, $cz) must be solid land (mask=$m)", m > 0.25f)
             }
 
-            // Verify sampled land area matches combined 9-continent land area (~1.00x)
+            // Verify sampled land area equals ~10.0x combined 9-continent land area
             val csW = WorldGeography.activeWorldWidth
             val csD = WorldGeography.activeWorldDepth
             var csLandCount = 0
@@ -1084,8 +1084,8 @@ class OuterWorldLoadRobolectricTest {
             val csTotalLandArea = (csLandCount.toDouble() / (gridN * gridN)) * csW.toDouble() * csD.toDouble()
             val areaRatio = csTotalLandArea / nineTotalLandArea
             assertTrue(
-                "CENTRAL_SEA land area ($csTotalLandArea) must match combined 9-continent land area ($nineTotalLandArea); ratio=$areaRatio",
-                areaRatio in 0.95..1.05
+                "CENTRAL_SEA land area ($csTotalLandArea) must be ~10x combined 9-continent land area ($nineTotalLandArea); ratio=$areaRatio",
+                areaRatio in 9.5..10.5
             )
 
             // 3. Verify spawn, rivers, lakes, coral reefs, coastal estates, catalog & landmarks
@@ -1115,7 +1115,7 @@ class OuterWorldLoadRobolectricTest {
                 assertEquals("Bathymetry bitmap must be POT 512x512", 512, core.bathyBitmap.width)
                 assertEquals("Bathymetry bitmap must be POT 512x512", 512, core.bathyBitmap.height)
                 // Verify ocean mesh chunk centers stay strictly inside the circular sea (+ small shoreline overlap)
-                val maxAllowedOceanR = CentralSeaSpec.SEA_RADIUS + 2_200f
+                val maxAllowedOceanR = CentralSeaSpec.SEA_RADIUS + 3_500f
                 core.oceanChunks.forEach { chunk ->
                     val r = kotlin.math.hypot(chunk.cx.toDouble(), chunk.cz.toDouble()).toFloat()
                     assertTrue(

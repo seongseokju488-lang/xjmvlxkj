@@ -383,7 +383,7 @@ object WorldMilitaryBarracksBuilder {
                     val isLane = !sandArena && (abs(mx) < 2.65f || abs(mz - 1.2f) < 2.1f)
                     val useCobble = isEdge || isLane
                     val mat = if (useCobble) MatId.STONE_LIGHT else MatId.DIRT_ROAD
-                    val custom = if (useCobble) CustomWorldMat.NONE else CustomWorldMat.DIRT_ROAD
+                    val custom = if (useCobble) CustomWorldMat.NONE else CustomWorldMat.STABLE_SAND
                     val rCol = when {
                         inOvalArena -> 0.96f
                         useCobble -> 0.87f

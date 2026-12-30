@@ -89,7 +89,8 @@ object WorldCoastalEstatesBuilder {
             halfW = 23.0f, halfD = 18.5f,
             cols = 10, rows = 8,
             sr = 0.88f, sg = 0.82f, sb = 0.68f,
-            yBias = 0.06f
+            yBias = 0.06f,
+            custom = CustomWorldMat.STABLE_SAND
         )
 
         // Low coastal wooden retaining bund along perimeter with open inland & shore access

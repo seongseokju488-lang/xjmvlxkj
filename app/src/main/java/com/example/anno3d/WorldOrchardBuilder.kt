@@ -482,10 +482,10 @@ object WorldOrchardBuilder {
 
     private fun buildOrchardGroundsAndFences(m: OrchardMeshBuilder) {
         // Warm farmyard cobble/loam apron around Cider Barn & central harvest lane to East Gate
-        m.addTerrainPatch(MatId.DIRT_ROAD, CustomWorldMat.NONE, -20.5f, -15.5f, -3.5f, -1.5f, 6, 5, 0.042f, 0.26f, 0.88f, 0.80f, 0.68f)
-        m.addTerrainPatch(MatId.DIRT_ROAD, CustomWorldMat.NONE, -5.0f, -2.2f, 21.8f, 2.2f, 10, 3, 0.042f, 0.28f, 0.88f, 0.80f, 0.68f)
+        m.addTerrainPatch(MatId.DIRT_ROAD, CustomWorldMat.STABLE_SAND, -20.5f, -15.5f, -3.5f, -1.5f, 6, 5, 0.042f, 0.26f, 0.88f, 0.80f, 0.68f)
+        m.addTerrainPatch(MatId.DIRT_ROAD, CustomWorldMat.STABLE_SAND, -5.0f, -2.2f, 21.8f, 2.2f, 10, 3, 0.042f, 0.28f, 0.88f, 0.80f, 0.68f)
         // Cross harvest footpath down the orchard rows
-        m.addTerrainPatch(MatId.DIRT_ROAD, CustomWorldMat.NONE, -1.8f, -15.5f, 1.8f, 15.8f, 3, 10, 0.038f, 0.28f, 0.84f, 0.78f, 0.66f)
+        m.addTerrainPatch(MatId.DIRT_ROAD, CustomWorldMat.STABLE_SAND, -1.8f, -15.5f, 1.8f, 15.8f, 3, 10, 0.038f, 0.28f, 0.84f, 0.78f, 0.66f)
 
         // Low rustic dry-stone farm wall + wooden split-rail top fence around the 42m x 34m estate
         fun fenceRun(x0: Float, z0: Float, x1: Float, z1: Float) {
@@ -653,7 +653,7 @@ object WorldOrchardBuilder {
             m.addShadowBlob(t.lx, t.lz, 2.05f * sc, 2.05f * sc)
 
             // Mulched soil ring around tree base
-            m.addCylinder(MatId.DIRT_ROAD, t.lx, y0 + 0.06f, t.lz, 0.78f * sc, 0.72f * sc, 0.08f, 8, 0.62f, 0.48f, 0.36f)
+            m.addCylinder(MatId.DIRT_ROAD, t.lx, y0 + 0.06f, t.lz, 0.78f * sc, 0.72f * sc, 0.08f, 8, 0.62f, 0.48f, 0.36f, custom = CustomWorldMat.PIG_MUD_GROUND)
             // Organic gnarled orchard trunk + 2 forked limbs
             m.addCylinder(MatId.TREE_BARK, t.lx, y0, t.lz, 0.26f * sc, 0.18f * sc, 1.85f * sc, 7, 0.82f, 0.72f, 0.62f, capTop = false)
             m.addBeam(MatId.TREE_BARK, t.lx, y0 + 1.55f * sc, t.lz, t.lx + 0.65f * sc, y0 + 2.45f * sc, t.lz + 0.35f * sc, 0.10f * sc, 0.06f * sc, 5, 0.80f, 0.70f, 0.60f)

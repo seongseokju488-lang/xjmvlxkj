@@ -14,6 +14,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,12 +65,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -104,6 +110,7 @@ import com.example.ui.theme.SlateAbyss
 import com.example.ui.theme.SlateSecondaryText
 import com.example.ui.theme.SlateSurface
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.hypot
 
@@ -126,41 +133,34 @@ fun MapSelectionScreen(
     var selectedWeather by remember(selectedMap.id) {
         mutableStateOf(selectedMap.defaultWeather)
     }
-    var atlasBitmap by remember(selectedMap.mapMode) { mutableStateOf<Bitmap?>(null) }
+    var atlasBitmap by remember(selectedMap.mapMode) {
+        mutableStateOf(SavedMapCatalog.getCachedAtlasBitmapOrNull(selectedMap.mapMode))
+    }
     val appContext = LocalContext.current.applicationContext
 
     LaunchedEffect(selectedMap.mapMode) {
         val targetMode = selectedMap.mapMode
-        // Align WorldGeography & prewarm generation BEFORE building preview atlas so mode switches never race!
-        WorldGeography.setMapMode(targetMode)
+        // Immediately cancel any stale map prewarm before building the lightweight 2D atlas preview.
         AnnoGlRenderer.syncPrewarmForMapMode(targetMode)
-        atlasBitmap = withContext(Dispatchers.Default) {
-            SavedMapCatalog.getOrBuildAtlasBitmap(targetMode)
+        if (atlasBitmap == null) {
+            atlasBitmap = withContext(Dispatchers.Default) {
+                SavedMapCatalog.getOrBuildAtlasBitmap(targetMode)
+            }
         }
+        // Debounce heavy 3D world prewarming until user pauses on a map so rapid map browsing stays 60fps.
+        delay(650L)
         AnnoGlRenderer.prewarmForMapMode(appContext, targetMode)
     }
 
     val atlasImage = remember(atlasBitmap) { atlasBitmap?.asImageBitmap() }
 
-    val infinite = rememberInfiniteTransition(label = "map_select_anim")
-    val beaconPulse by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1700, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "beacon_pulse"
-    )
-    val ctaSheen by infinite.animateFloat(
-        initialValue = -0.35f,
-        targetValue = 1.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "launch_sheen"
-    )
+    val backdropGradient = remember {
+        Brush.verticalGradient(
+            0.0f to ObsidianDeep.copy(alpha = 0.92f),
+            0.5f to SlateAbyss.copy(alpha = 0.86f),
+            1.0f to ObsidianDeep.copy(alpha = 0.96f)
+        )
+    }
 
     val previewPainter = if (LocalInspectionMode.current) {
         painterResource(R.drawable.img_game_cover_art_1798286468232)
@@ -189,13 +189,7 @@ fun MapSelectionScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to ObsidianDeep.copy(alpha = 0.92f),
-                        0.5f to SlateAbyss.copy(alpha = 0.86f),
-                        1.0f to ObsidianDeep.copy(alpha = 0.96f)
-                    )
-                )
+                .background(backdropGradient)
         )
 
         Column(
@@ -245,8 +239,6 @@ fun MapSelectionScreen(
                     spotlightContinent = spotlightContinent,
                     selectedWeather = selectedWeather,
                     atlasImage = atlasImage,
-                    beaconPulse = beaconPulse,
-                    ctaSheen = ctaSheen,
                     isCompactHeight = isCompactHeight,
                     onSelectContinent = { spotlightContinent = it },
                     onSelectWeather = { selectedWeather = it },
@@ -475,6 +467,14 @@ private fun SavedMapCard(
     isCompactHeight: Boolean,
     onClick: () -> Unit
 ) {
+    val selectedBrush = remember {
+        Brush.horizontalGradient(
+            listOf(
+                ParchmentGold.copy(alpha = 0.14f),
+                Color.Transparent
+            )
+        )
+    }
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
@@ -483,7 +483,7 @@ private fun SavedMapCard(
             width = if (isSelected) 1.6.dp else 1.dp,
             color = if (isSelected) ParchmentGoldBright else ParchmentGold.copy(alpha = 0.24f)
         ),
-        shadowElevation = if (isSelected) 8.dp else 0.dp,
+        shadowElevation = if (isSelected) 4.dp else 0.dp,
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 84.dp)
@@ -492,18 +492,7 @@ private fun SavedMapCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    if (isSelected) {
-                        Brush.horizontalGradient(
-                            listOf(
-                                ParchmentGold.copy(alpha = 0.14f),
-                                Color.Transparent
-                            )
-                        )
-                    } else {
-                        Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
-                    }
-                )
+                .then(if (isSelected) Modifier.background(selectedBrush) else Modifier)
                 .padding(if (isCompactHeight) 11.dp else 14.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -582,11 +571,14 @@ private fun SavedMapCard(
                 }
             }
 
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                contentPadding = PaddingValues(top = 2.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(top = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                items(map.highlightsKo, key = { it }) { tag ->
+                map.highlightsKo.forEach { tag ->
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = ObsidianDeep.copy(alpha = 0.65f),
@@ -671,8 +663,6 @@ private fun SavedMapDetailPane(
     spotlightContinent: ContinentMarker,
     selectedWeather: WeatherType,
     atlasImage: androidx.compose.ui.graphics.ImageBitmap?,
-    beaconPulse: Float,
-    ctaSheen: Float,
     isCompactHeight: Boolean,
     onSelectContinent: (ContinentMarker) -> Unit,
     onSelectWeather: (WeatherType) -> Unit,
@@ -684,7 +674,7 @@ private fun SavedMapDetailPane(
         shape = RoundedCornerShape(18.dp),
         color = SlateAbyss.copy(alpha = 0.84f),
         border = BorderStroke(1.dp, ParchmentGold.copy(alpha = 0.30f)),
-        shadowElevation = 8.dp
+        shadowElevation = 4.dp
     ) {
         Column(
             modifier = Modifier
@@ -739,6 +729,7 @@ private fun SavedMapDetailPane(
                             bitmap = atlasImage,
                             contentDescription = selectedMap.nameKo,
                             contentScale = ContentScale.FillBounds,
+                            filterQuality = FilterQuality.High,
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
@@ -755,59 +746,100 @@ private fun SavedMapDetailPane(
                         }
                     }
 
-                    // Plot all continent/region markers with pulsing spotlight beacon
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        selectedMap.continents.forEach { continent ->
-                            val px = ((continent.x / previewWorldW) + 0.5f)
-                                .coerceIn(0.05f, 0.95f) * size.width
-                            val py = ((continent.z / previewWorldD) + 0.5f)
-                                .coerceIn(0.06f, 0.94f) * size.height
-                            val center = Offset(px, py)
-                            val isSpotlight = continent.id == spotlightContinent.id
-                            val pinColor = Color(continent.accentHex)
-
-                            if (isSpotlight) {
-                                drawCircle(
-                                    color = ParchmentGoldBright.copy(alpha = (1f - beaconPulse) * 0.65f),
-                                    radius = (8.dp + 14.dp * beaconPulse).toPx(),
-                                    center = center,
-                                    style = Stroke(width = 2.dp.toPx())
-                                )
-                                drawCircle(
-                                    color = Color.White,
-                                    radius = 7.dp.toPx(),
-                                    center = center,
-                                    style = Stroke(width = 2.dp.toPx())
-                                )
-                                drawCircle(
-                                    color = pinColor,
-                                    radius = 5.dp.toPx(),
-                                    center = center
-                                )
-                            } else {
-                                drawCircle(
-                                    color = ObsidianDeep.copy(alpha = 0.85f),
-                                    radius = 4.8.dp.toPx(),
-                                    center = center
-                                )
-                                drawCircle(
-                                    color = pinColor,
-                                    radius = 3.2.dp.toPx(),
-                                    center = center
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Gold border frame around the entire preview box
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    drawRoundRect(
-                        color = ParchmentGold.copy(alpha = 0.55f),
-                        cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx()),
-                        style = Stroke(width = 1.5.dp.toPx())
+                    // Plot all continent/region markers with draw-phase-only pulsing spotlight beacon (zero recompositions/sec)
+                    AtlasContinentMarkersOverlay(
+                        continents = selectedMap.continents,
+                        spotlightContinentId = spotlightContinent.id,
+                        previewWorldW = previewWorldW,
+                        previewWorldD = previewWorldD
                     )
                 }
+
+                // Subtle maritime graticule, compass rose & double-bezel cartographic frame (cached, zero allocations)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithCache {
+                            val outerCorner = CornerRadius(14.dp.toPx(), 14.dp.toPx())
+                            val innerInset = 4.dp.toPx()
+                            val innerCorner = CornerRadius(10.dp.toPx(), 10.dp.toPx())
+                            val outerStroke = Stroke(width = 1.6.dp.toPx())
+                            val innerStroke = Stroke(width = 0.75.dp.toPx())
+                            val outerGold = ParchmentGold.copy(alpha = 0.62f)
+                            val innerGold = ParchmentGold.copy(alpha = 0.24f)
+                            val gridColor = ParchmentGoldBright.copy(alpha = 0.08f)
+                            val gridStrokeWidth = 0.75.dp.toPx()
+
+                            // Compass rose geometry anchored at bottom-left
+                            val cRadius = 17.dp.toPx()
+                            val cx = 28.dp.toPx()
+                            val cy = size.height - 28.dp.toPx()
+                            val compassBg = ObsidianDeep.copy(alpha = 0.64f)
+                            val compassRing = ParchmentGold.copy(alpha = 0.52f)
+                            val compassNorth = ParchmentGoldBright
+                            val compassMinor = ParchmentText.copy(alpha = 0.55f)
+                            val northNeedle = Path().apply {
+                                moveTo(cx, cy - cRadius * 0.78f)
+                                lineTo(cx + cRadius * 0.20f, cy)
+                                lineTo(cx, cy - cRadius * 0.14f)
+                                lineTo(cx - cRadius * 0.20f, cy)
+                                close()
+                            }
+                            val southNeedle = Path().apply {
+                                moveTo(cx, cy + cRadius * 0.78f)
+                                lineTo(cx + cRadius * 0.18f, cy)
+                                lineTo(cx, cy + cRadius * 0.14f)
+                                lineTo(cx - cRadius * 0.18f, cy)
+                                close()
+                            }
+                            val eastWestNeedle = Path().apply {
+                                moveTo(cx - cRadius * 0.68f, cy)
+                                lineTo(cx, cy - cRadius * 0.14f)
+                                lineTo(cx + cRadius * 0.68f, cy)
+                                lineTo(cx, cy + cRadius * 0.14f)
+                                close()
+                            }
+                            val innerSize = Size(
+                                (size.width - innerInset * 2f).coerceAtLeast(0f),
+                                (size.height - innerInset * 2f).coerceAtLeast(0f)
+                            )
+
+                            onDrawBehind {
+                                // Subtle latitude & longitude graticule lines
+                                for (i in 1..3) {
+                                    val y = size.height * (i / 4f)
+                                    drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = gridStrokeWidth)
+                                }
+                                for (i in 1..5) {
+                                    val x = size.width * (i / 6f)
+                                    drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = gridStrokeWidth)
+                                }
+
+                                // Double-bezel imperial cartographic frame
+                                drawRoundRect(
+                                    color = innerGold,
+                                    topLeft = Offset(innerInset, innerInset),
+                                    size = innerSize,
+                                    cornerRadius = innerCorner,
+                                    style = innerStroke
+                                )
+                                drawRoundRect(
+                                    color = outerGold,
+                                    cornerRadius = outerCorner,
+                                    style = outerStroke
+                                )
+
+                                // Compact vector nautical compass rose (bottom-left)
+                                drawCircle(color = compassBg, radius = cRadius, center = Offset(cx, cy))
+                                drawCircle(color = compassRing, radius = cRadius, center = Offset(cx, cy), style = innerStroke)
+                                drawCircle(color = innerGold, radius = cRadius * 0.68f, center = Offset(cx, cy), style = innerStroke)
+                                drawPath(eastWestNeedle, color = compassMinor)
+                                drawPath(southNeedle, color = compassMinor)
+                                drawPath(northNeedle, color = compassNorth)
+                                drawCircle(color = IvoryText, radius = 1.8.dp.toPx(), center = Offset(cx, cy))
+                            }
+                        }
+                )
 
                 // Top-left active spotlight continent label
                 Surface(
@@ -939,7 +971,6 @@ private fun SavedMapDetailPane(
 
                     LaunchMapButton(
                         label = stringResource(R.string.map_select_launch_button_format, selectedMap.nameKo),
-                        sheenProgress = ctaSheen,
                         onClick = onLaunch
                     )
                 }
@@ -949,27 +980,168 @@ private fun SavedMapDetailPane(
 }
 
 @Composable
+private fun AtlasContinentMarkersOverlay(
+    continents: List<ContinentMarker>,
+    spotlightContinentId: String,
+    previewWorldW: Float,
+    previewWorldD: Float
+) {
+    val infinite = rememberInfiniteTransition(label = "atlas_beacon_anim")
+    val beaconPulseState = infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1700, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "beacon_pulse"
+    )
+
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        // Read animated state ONLY in DrawScope -> zero recompositions per frame!
+        val pulse = beaconPulseState.value
+        val pulseStroke = Stroke(width = 2.dp.toPx())
+        val thinRingStroke = Stroke(width = 1.2.dp.toPx())
+        val baseRadius = 8.dp.toPx()
+        val pulseSpan = 15.dp.toPx()
+        val spotlightRingR = 7.4.dp.toPx()
+        val spotlightDotR = 5.2.dp.toPx()
+        val capitalOuterR = 6.2.dp.toPx()
+        val normalBgR = 5.2.dp.toPx()
+        val normalDotR = 3.4.dp.toPx()
+        val shadowOffset = Offset(1.dp.toPx(), 1.6.dp.toPx())
+        val pinShadowColor = Color.Black.copy(alpha = 0.55f)
+        val pinBgColor = ObsidianDeep.copy(alpha = 0.90f)
+
+        continents.forEach { continent ->
+            val px = ((continent.x / previewWorldW) + 0.5f)
+                .coerceIn(0.05f, 0.95f) * size.width
+            val py = ((continent.z / previewWorldD) + 0.5f)
+                .coerceIn(0.06f, 0.94f) * size.height
+            val center = Offset(px, py)
+            val pinColor = Color(continent.accentHex)
+
+            if (continent.id == spotlightContinentId) {
+                drawCircle(
+                    color = ParchmentGoldBright.copy(alpha = (1f - pulse) * 0.72f),
+                    radius = baseRadius + pulseSpan * pulse,
+                    center = center,
+                    style = pulseStroke
+                )
+                drawCircle(
+                    color = pinShadowColor,
+                    radius = spotlightRingR + 1.4.dp.toPx(),
+                    center = center + shadowOffset
+                )
+                drawCircle(
+                    color = pinBgColor,
+                    radius = spotlightRingR,
+                    center = center
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = spotlightRingR,
+                    center = center,
+                    style = pulseStroke
+                )
+                drawCircle(
+                    color = pinColor,
+                    radius = spotlightDotR,
+                    center = center
+                )
+            } else {
+                drawCircle(
+                    color = pinShadowColor,
+                    radius = (if (continent.isCapital) capitalOuterR else normalBgR) + 0.8.dp.toPx(),
+                    center = center + shadowOffset
+                )
+                drawCircle(
+                    color = pinBgColor,
+                    radius = if (continent.isCapital) capitalOuterR else normalBgR,
+                    center = center
+                )
+                if (continent.isCapital) {
+                    drawCircle(
+                        color = ParchmentGoldBright.copy(alpha = 0.85f),
+                        radius = capitalOuterR,
+                        center = center,
+                        style = thinRingStroke
+                    )
+                }
+                drawCircle(
+                    color = pinColor,
+                    radius = if (continent.isCapital) 4.0.dp.toPx() else normalDotR,
+                    center = center
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun LaunchMapButton(
     label: String,
-    sheenProgress: Float,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = remember { RoundedCornerShape(14.dp) }
     val interactionSource = remember { MutableInteractionSource() }
+    val buttonBg = remember {
+        Brush.horizontalGradient(
+            colors = listOf(
+                Color(0xFFD6A84E),
+                Color(0xFFF0CB7B),
+                Color(0xFFC9953B)
+            )
+        )
+    }
+    val infinite = rememberInfiniteTransition(label = "launch_cta_anim")
+    val sheenState = infinite.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.35f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "launch_sheen"
+    )
 
     Box(
         modifier = Modifier
             .heightIn(min = 52.dp)
             .clip(shape)
-            .background(
-                Brush.horizontalGradient(
+            .background(buttonBg)
+            .drawWithCache {
+                val sheenWidth = 120.dp.toPx()
+                val sheenBrush = Brush.linearGradient(
                     colors = listOf(
-                        Color(0xFFD6A84E),
-                        Color(0xFFF0CB7B),
-                        Color(0xFFC9953B)
-                    )
+                        Color.Transparent,
+                        Color.White.copy(alpha = 0.28f),
+                        Color.Transparent
+                    ),
+                    start = Offset(0f, 0f),
+                    end = Offset(sheenWidth, size.height)
                 )
-            )
+                val borderCorner = CornerRadius(14.dp.toPx(), 14.dp.toPx())
+                val borderStroke = Stroke(width = 1.2.dp.toPx())
+                val borderColor = Color(0xFFFFF2CF).copy(alpha = 0.65f)
+                onDrawWithContent {
+                    drawContent()
+                    // Read sheenState ONLY during draw phase -> zero recompositions & zero Brush allocations!
+                    val sheenX = size.width * sheenState.value - sheenWidth * 0.5f
+                    translate(left = sheenX) {
+                        drawRect(
+                            brush = sheenBrush,
+                            topLeft = Offset.Zero,
+                            size = Size(sheenWidth, size.height)
+                        )
+                    }
+                    drawRoundRect(
+                        color = borderColor,
+                        cornerRadius = borderCorner,
+                        style = borderStroke
+                    )
+                }
+            }
             .clickable(
                 interactionSource = interactionSource,
                 indication = ripple(color = IvoryText),
@@ -978,26 +1150,6 @@ private fun LaunchMapButton(
             .testTag("map_select_launch_button"),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.matchParentSize()) {
-            val sheenX = size.width * sheenProgress
-            drawRect(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color.White.copy(alpha = 0.28f),
-                        Color.Transparent
-                    ),
-                    start = Offset(sheenX - 60.dp.toPx(), 0f),
-                    end = Offset(sheenX + 60.dp.toPx(), size.height)
-                )
-            )
-            drawRoundRect(
-                color = Color(0xFFFFF2CF).copy(alpha = 0.65f),
-                cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx()),
-                style = Stroke(width = 1.2.dp.toPx())
-            )
-        }
-
         Row(
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,

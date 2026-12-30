@@ -937,14 +937,22 @@ object WorldSmelterBuilder {
         m.addBox(MatId.STONE_LIGHT, -3.45f, hy0 + 0.08f, hz1 - 0.04f, -3.05f, hy0 + 4.30f, hz1 + 0.24f, 0.86f, 0.83f, 0.78f, CustomWorldMat.PALACE_LIMESTONE)
         m.addBox(MatId.STONE_LIGHT, 3.05f, hy0 + 0.08f, hz1 - 0.04f, 3.45f, hy0 + 4.30f, hz1 + 0.24f, 0.86f, 0.83f, 0.78f, CustomWorldMat.PALACE_LIMESTONE)
         m.addBox(MatId.STONE_LIGHT, -3.55f, hy0 + 4.00f, hz1 - 0.04f, 3.55f, hy0 + 4.34f, hz1 + 0.28f, 0.88f, 0.85f, 0.80f, CustomWorldMat.PALACE_LIMESTONE)
-        // Blazing molten hearth visible through the slightly-parted center blast doors!
+        // Deep recessed dark foundry interior behind the parted blast doors + glowing lower coal hearth
+        // (paired with live 3D flickering flames & rising sparks from SmelterFireRenderer!)
         m.addQuad(
             MatId.CANVAS_COLOR,
-            -3.05f, hy0 + 0.14f, hz1 + 0.04f,
-            3.05f, hy0 + 0.14f, hz1 + 0.04f,
-            3.05f, hy0 + 4.00f, hz1 + 0.04f,
-            -3.05f, hy0 + 4.00f, hz1 + 0.04f,
-            0f, 0f, 1.8f, 1.4f, 1.06f, 0.84f, 0.54f, CustomWorldMat.SMELTER_MOLTEN
+            -3.05f, hy0 + 0.14f, hz1 + 0.02f,
+            3.05f, hy0 + 0.14f, hz1 + 0.02f,
+            3.05f, hy0 + 4.00f, hz1 + 0.02f,
+            -3.05f, hy0 + 4.00f, hz1 + 0.02f,
+            0f, 0f, 1.4f, 1.4f, 0.16f, 0.07f, 0.04f, CustomWorldMat.SMELTER_BRICK
+        )
+        // Incandescent lower ember hearth bed glowing at the threshold of the parted blast doors
+        m.addBox(
+            MatId.CANVAS_COLOR,
+            -1.02f, hy0 + 0.12f, hz1 + 0.03f,
+            1.02f, hy0 + 0.56f, hz1 + 0.22f,
+            1.14f, 0.88f, 0.48f, CustomWorldMat.SMELTER_MOLTEN
         )
         // Left & Right Heavy Riveted Steel Sliding Door Leaves (parted open ~1.7m in center!)
         for ((xL, xR) in listOf(-3.45f to -0.88f, 0.88f to 3.45f)) {
@@ -1205,10 +1213,10 @@ object WorldSmelterBuilder {
             m.addBeam(MatId.CANVAS_COLOR, rx0, catY + 0.94f, rz0, rx1, catY + 0.94f, rz1, 0.036f, 0.036f, 5, 0.78f, 0.80f, 0.84f, CustomWorldMat.SMELTER_IRON)
             m.addBeam(MatId.CANVAS_COLOR, rx0, catY + 0.48f, rz0, rx1, catY + 0.48f, rz1, 0.028f, 0.028f, 5, 0.76f, 0.78f, 0.82f, CustomWorldMat.SMELTER_IRON)
         }
-        // Top Charging Bell-Hopper Cone & Blazing Furnace Throat Core (y + 9.65m — aligns with smoke origin y + 10.10!)
+        // Top Charging Bell-Hopper Cone & Glowing Furnace Throat Ember Bed (live 3D flare flames rise above!)
         m.addCylinder(MatId.CANVAS_COLOR, fx, fy0 + 8.83f, fz, 1.72f, 1.56f, 0.82f, 14, 0.76f, 0.78f, 0.82f, CustomWorldMat.SMELTER_IRON, capTop = false)
-        m.addCylinder(MatId.CANVAS_COLOR, fx, fy0 + 9.50f, fz, 1.44f, 1.44f, 0.16f, 14, 1.08f, 0.90f, 0.58f, CustomWorldMat.SMELTER_MOLTEN, capTop = true)
-        m.addCylinder(MatId.CANVAS_COLOR, fx, fy0 + 9.65f, fz, 0.96f, 0.42f, 0.48f, 12, 1.12f, 0.96f, 0.68f, CustomWorldMat.SMELTER_MOLTEN, capTop = true)
+        m.addCylinder(MatId.CANVAS_COLOR, fx, fy0 + 9.50f, fz, 1.42f, 1.42f, 0.14f, 14, 1.12f, 0.84f, 0.42f, CustomWorldMat.SMELTER_MOLTEN, capTop = true)
+        m.addCylinder(MatId.CANVAS_COLOR, fx, fy0 + 9.60f, fz, 0.62f, 0.24f, 0.26f, 10, 0.42f, 0.34f, 0.30f, CustomWorldMat.SMELTER_IRON, capTop = true)
         // 4 Iron Spark-Arrestor Hood Columns + Overhead Conical Spark Deflector Canopy
         for (k in 0 until 4) {
             val a = k * PI.toFloat() * 0.5f + PI.toFloat() * 0.25f
@@ -1259,12 +1267,48 @@ object WorldSmelterBuilder {
         m.addBeam(MatId.CANVAS_COLOR, bx - 0.45f, by0 + 2.55f, bz, bx - 0.45f, by0 + 3.68f, bz, 0.055f, 0.055f, 6, 0.82f, 0.84f, 0.88f, CustomWorldMat.SMELTER_IRON)
         m.addCylinder(MatId.CANVAS_COLOR, bx + 2.65f, by0 + 3.55f, bz, 0.44f, 0.44f, 0.42f, 10, 0.80f, 0.82f, 0.86f, CustomWorldMat.SMELTER_IRON)
 
-        // 7. BLAZING MOLTEN TAPPING ARCH & REFRACTORY PIG-IRON CASTING SAND BED!
-        // Recessed Refractory Brick Tapping Arch at (-4.2, -0.35) facing Stokers at (-5.8, 1.0) & (-2.5, 1.2)
-        m.addBox(MatId.WALL_BRICK, fx - 1.38f, fy0 + 0.06f, fz + 2.18f, fx + 1.38f, fy0 + 2.48f, fz + 2.86f, 0.90f, 0.82f, 0.78f, CustomWorldMat.SMELTER_BRICK)
-        m.addBox(MatId.STONE_LIGHT, fx - 1.48f, fy0 + 2.44f, fz + 2.14f, fx + 1.48f, fy0 + 2.74f, fz + 2.94f, 0.86f, 0.83f, 0.78f, CustomWorldMat.PALACE_LIMESTONE)
-        // Blinding white-hot furnace tap mouth (`SMELTER_MOLTEN`)
-        m.addBox(MatId.CANVAS_COLOR, fx - 0.86f, fy0 + 0.10f, fz + 2.52f, fx + 0.86f, fy0 + 1.88f, fz + 2.92f, 1.12f, 0.98f, 0.78f, CustomWorldMat.SMELTER_MOLTEN)
+        // 7. TRUE 3D RECESSED ARCHED FIREBOX HEARTH & REFRACTORY PIG-IRON CASTING SAND BED!
+        // Real open arched masonry firebox at (-4.2, -0.35) facing Stokers at (-5.8, 1.0) & (-2.5, 1.2)
+        // Filled with a sculpted incandescent coal/molten bed + LIVE 3D flickering volumetric fire & sparks!
+        val archZBack = fz + 2.02f
+        val archZFront = fz + 2.90f
+        val archOpenHalfW = 0.86f
+        val archSpringY = fy0 + 1.16f
+        // Left & Right heavy refractory brick jamb piers framing the deep open firebox
+        m.addBox(MatId.WALL_BRICK, fx - 1.44f, fy0 + 0.04f, archZBack, fx - archOpenHalfW, fy0 + 2.48f, archZFront, 0.90f, 0.82f, 0.78f, CustomWorldMat.SMELTER_BRICK)
+        m.addBox(MatId.WALL_BRICK, fx + archOpenHalfW, fy0 + 0.04f, archZBack, fx + 1.44f, fy0 + 2.48f, archZFront, 0.90f, 0.82f, 0.78f, CustomWorldMat.SMELTER_BRICK)
+        // Upper masonry spandrel above the arch crown + stepped dressed limestone mantle cornice
+        m.addBox(MatId.WALL_BRICK, fx - 1.44f, fy0 + 2.00f, archZBack, fx + 1.44f, fy0 + 2.48f, archZFront, 0.86f, 0.78f, 0.74f, CustomWorldMat.SMELTER_BRICK)
+        m.addBox(MatId.STONE_LIGHT, fx - 1.54f, fy0 + 2.44f, archZBack - 0.04f, fx + 1.54f, fy0 + 2.76f, archZFront + 0.08f, 0.86f, 0.83f, 0.78f, CustomWorldMat.PALACE_LIMESTONE)
+        // Deep soot-darkened curved refractory back wall & arched ceiling inside the firebox cavity
+        m.addBox(MatId.WALL_BRICK, fx - archOpenHalfW - 0.04f, fy0 + 0.08f, archZBack - 0.06f, fx + archOpenHalfW + 0.04f, fy0 + 2.06f, archZBack + 0.16f, 0.22f, 0.09f, 0.05f, CustomWorldMat.SMELTER_BRICK)
+        // True 8-segment semicircular forged-iron & firebrick voussoir arch rim + overhanging smoke-deflector hood
+        val archSegs = 8
+        for (ai in 0 until archSegs) {
+            val a0 = PI.toFloat() * ai / archSegs
+            val a1 = PI.toFloat() * (ai + 1) / archSegs
+            val vr = archOpenHalfW + 0.08f
+            val ax0 = fx + cos(a0) * vr; val ay0 = archSpringY + sin(a0) * (vr * 0.92f)
+            val ax1 = fx + cos(a1) * vr; val ay1 = archSpringY + sin(a1) * (vr * 0.92f)
+            m.addBeam(
+                MatId.CANVAS_COLOR,
+                ax0, ay0, archZFront + 0.03f,
+                ax1, ay1, archZFront + 0.03f,
+                0.11f, 0.11f, 6, 0.74f, 0.76f, 0.80f, CustomWorldMat.SMELTER_IRON, capEnds = true
+            )
+        }
+        // Forged iron vertical buckstay frame straps & iron hearth threshold side-dogs
+        m.addBox(MatId.CANVAS_COLOR, fx - 1.48f, fy0 + 0.06f, archZFront - 0.06f, fx - 1.32f, fy0 + 2.48f, archZFront + 0.06f, 0.78f, 0.80f, 0.84f, CustomWorldMat.SMELTER_IRON)
+        m.addBox(MatId.CANVAS_COLOR, fx + 1.32f, fy0 + 0.06f, archZFront - 0.06f, fx + 1.48f, fy0 + 2.48f, archZFront + 0.06f, 0.78f, 0.80f, 0.84f, CustomWorldMat.SMELTER_IRON)
+        // Sculpted 3D mounded bed of white-hot live coals & bubbling molten iron in the firebox base
+        m.addBox(MatId.CANVAS_COLOR, fx - 0.82f, fy0 + 0.08f, archZBack + 0.14f, fx + 0.82f, fy0 + 0.34f, archZFront + 0.12f, 1.18f, 0.96f, 0.62f, CustomWorldMat.SMELTER_MOLTEN)
+        m.addSphere(MatId.CANVAS_COLOR, fx, fy0 + 0.34f, archZBack + 0.44f, 0.72f, 0.24f, 0.42f, 4, 8, 1.24f, 1.04f, 0.72f, CustomWorldMat.SMELTER_MOLTEN)
+        m.addSphere(MatId.CANVAS_COLOR, fx - 0.42f, fy0 + 0.28f, archZBack + 0.56f, 0.36f, 0.18f, 0.28f, 4, 6, 1.16f, 0.84f, 0.42f, CustomWorldMat.SMELTER_MOLTEN)
+        m.addSphere(MatId.CANVAS_COLOR, fx + 0.42f, fy0 + 0.28f, archZBack + 0.56f, 0.36f, 0.18f, 0.28f, 4, 6, 1.16f, 0.84f, 0.42f, CustomWorldMat.SMELTER_MOLTEN)
+        // Charred dark iron-grate firebox retainer bars flanking the tapping spout
+        for (gx in listOf(-0.68f, -0.46f, 0.46f, 0.68f)) {
+            m.addBeam(MatId.CANVAS_COLOR, fx + gx, fy0 + 0.14f, archZFront + 0.02f, fx + gx, fy0 + 0.62f, archZFront - 0.06f, 0.036f, 0.032f, 5, 0.34f, 0.30f, 0.28f, CustomWorldMat.SMELTER_IRON)
+        }
 
         // Framed Refractory Casting Sand Bed (`STABLE_SAND`, x = -6.7..-1.7, z = 0.0..6.9)
         val bedY = m.gy(fx, 3.5f) + 0.08f

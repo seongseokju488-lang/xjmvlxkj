@@ -554,7 +554,7 @@ object WorldBarracksBuilder {
                     val isMarchingLane = abs(mx) < 2.65f || abs(mz - 1.8f) < 2.15f
                     val useCobble = isEdge || isMarchingLane
                     val mat = if (useCobble) MatId.STONE_LIGHT else MatId.DIRT_ROAD
-                    val custom = if (useCobble) CustomWorldMat.NONE else CustomWorldMat.DIRT_ROAD
+                    val custom = if (useCobble) CustomWorldMat.NONE else CustomWorldMat.STABLE_SAND
                     val rCol = if (useCobble) 0.87f else 0.90f
                     val gCol = if (useCobble) 0.85f else 0.86f
                     val bCol = if (useCobble) 0.80f else 0.78f

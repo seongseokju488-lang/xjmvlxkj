@@ -455,7 +455,8 @@ internal object WorldTextileCommon {
             halfW: Float, halfD: Float,
             cols: Int = 8, rows: Int = 6,
             sr: Float = 0.86f, sg: Float = 0.84f, sb: Float = 0.78f,
-            yBias: Float = 0.055f
+            yBias: Float = 0.055f,
+            custom: CustomWorldMat = CustomWorldMat.NONE
         ) {
             val dx = (halfW * 2f) / cols
             val dz = (halfD * 2f) / rows
@@ -476,7 +477,8 @@ internal object WorldTextileCommon {
                         ox + lx1, y11, oz + lz1,
                         ox + lx1, y10, oz + lz0,
                         0f, 0f, dx * 0.35f, dz * 0.35f,
-                        sr, sg, sb
+                        sr, sg, sb,
+                        custom = custom
                     )
                 }
             }

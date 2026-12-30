@@ -842,7 +842,7 @@ object WorldMarketplaceBuilder {
             // Sculpted octagonal limestone tree-well planter with soil bed & small living ground-cover sprays
             addHollowOctagonWall(MatId.STONE_LIGHT, lx, y0 + 0.04f, lz, 1.16f * scale, 0.88f * scale, 0.44f, 8, 0.92f, 0.90f, 0.84f, CustomWorldMat.PALACE_LIMESTONE)
             addHollowOctagonWall(MatId.STONE_LIGHT, lx, y0 + 0.46f, lz, 1.24f * scale, 0.84f * scale, 0.09f, 8, 0.99f, 0.96f, 0.90f, CustomWorldMat.PALACE_LIMESTONE)
-            addCylinder(MatId.DIRT_ROAD, lx, y0 + 0.28f, lz, 0.89f * scale, 0.89f * scale, 0.08f, 8, 0.52f, 0.42f, 0.32f)
+            addCylinder(MatId.DIRT_ROAD, lx, y0 + 0.28f, lz, 0.89f * scale, 0.89f * scale, 0.08f, 8, 0.52f, 0.42f, 0.32f, custom = CustomWorldMat.PIG_MUD_GROUND)
             for (gi in 0 until 4) {
                 val ga = gi * 1.57f + 0.65f
                 val gx = lx + cos(ga) * 0.66f * scale; val gz = lz + sin(ga) * 0.66f * scale
@@ -886,9 +886,6 @@ object WorldMarketplaceBuilder {
     }
 
     private fun buildCobblestoneSquare(m: MarketMeshBuilder) {
-        // Outer warm compacted stone apron blending cleanly into surrounding terrain
-        m.addTerrainPatch(MatId.DIRT_ROAD, CustomWorldMat.NONE, -21.8f, -17.8f, 21.8f, 17.8f, 10, 8, 0.030f, 0.24f, 0.90f, 0.86f, 0.78f)
-
         // Main sunlit fan-laid European cobblestone market square (41m x 33m) with dedicated photorealistic PBR!
         m.addTerrainPatch(
             MatId.STONE_LIGHT, CustomWorldMat.MARKET_COBBLESTONE,
