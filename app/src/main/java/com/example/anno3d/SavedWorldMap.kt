@@ -476,15 +476,16 @@ object SavedMapCatalog {
             cachedAtlasBitmaps[idx]?.let { if (!it.isRecycled) return it }
             val prevMode = WorldGeography.currentMapMode
             val switched = prevMode != mode
-            if (switched) WorldGeography.setMapMode(mode)
-            return try {
+            val atlas = WorldGeography.runInMapMode(mode) {
                 WorldGeography.warmUpCaches(atlasPreviewPool)
-                val atlas = WorldMapPreviewRenderer.generateHdPreviewBitmap(atlasPreviewPool)
-                cachedAtlasBitmaps[idx] = atlas
-                atlas
-            } finally {
-                if (switched) WorldGeography.setMapMode(prevMode)
+                WorldMapPreviewRenderer.generateHdPreviewBitmap(atlasPreviewPool)
             }
+            cachedAtlasBitmaps[idx] = atlas
+            // Only restore prevMode while idle on MapSelectionScreen — never flip mode out from under a launched 3D world!
+            if (switched && !AnnoGlRenderer.isForegroundWorldActive()) {
+                WorldGeography.setMapMode(prevMode)
+            }
+            return atlas
         }
     }
 }

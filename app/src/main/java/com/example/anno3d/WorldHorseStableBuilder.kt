@@ -603,21 +603,23 @@ object WorldHorseStableBuilder {
             emit(x0, z0); emit(x1, z1); emit(x1, z0)
         }
 
-        fun addShadowDisc(lx: Float, lz: Float, radius: Float, segs: Int = 10) {
-            val need = shadowSize + segs * 9
+        fun addShadowDisc(lx: Float, lz: Float, radius: Float, @Suppress("UNUSED_PARAMETER") segs: Int = 10) {
+            val need = shadowSize + 30
             if (need > shadowArr.size) shadowArr = shadowArr.copyOf(max(shadowArr.size * 2, need))
-            val cy = gy(lx, lz) + 0.09f
-            for (i in 0 until segs) {
-                val a0 = (i.toFloat() / segs) * TWO_PI
-                val a1 = ((i + 1).toFloat() / segs) * TWO_PI
-                val x0 = lx + cos(a0) * radius; val z0 = lz + sin(a0) * radius
-                val x1 = lx + cos(a1) * radius; val z1 = lz + sin(a1) * radius
-                var o = shadowSize
-                shadowArr[o++] = ox + lx; shadowArr[o++] = cy; shadowArr[o++] = oz + lz
-                shadowArr[o++] = ox + x1; shadowArr[o++] = gy(x1, z1) + 0.09f; shadowArr[o++] = oz + z1
-                shadowArr[o++] = ox + x0; shadowArr[o++] = gy(x0, z0) + 0.09f; shadowArr[o++] = oz + z0
-                shadowSize = o
+            val lx0 = lx - radius; val lx1 = lx + radius
+            val lz0 = lz - radius; val lz1 = lz + radius
+            val y00 = gy(lx0, lz0) + 0.09f
+            val y10 = gy(lx1, lz0) + 0.09f
+            val y11 = gy(lx1, lz1) + 0.09f
+            val y01 = gy(lx0, lz1) + 0.09f
+            val wx0 = ox + lx0; val wx1 = ox + lx1
+            val wz0 = oz + lz0; val wz1 = oz + lz1
+            fun emit(px: Float, py: Float, pz: Float, u: Float, v: Float) {
+                shadowArr[shadowSize++] = px; shadowArr[shadowSize++] = py; shadowArr[shadowSize++] = pz
+                shadowArr[shadowSize++] = u; shadowArr[shadowSize++] = v
             }
+            emit(wx0, y00, wz0, -1f, -1f); emit(wx1, y10, wz0, 1f, -1f); emit(wx1, y11, wz1, 1f, 1f)
+            emit(wx0, y00, wz0, -1f, -1f); emit(wx1, y11, wz1, 1f, 1f); emit(wx0, y01, wz1, -1f, 1f)
         }
 
         fun build(): WorldHorseStableData {

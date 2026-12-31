@@ -374,36 +374,42 @@ internal class BrickFactoryMeshBuilder(
     }
 
     fun addWaterRect(x0: Float, z0: Float, x1: Float, z1: Float, yLocal: Float, flowDir: Float = 0.25f) {
-        val need = waterSize + 6 * 9
+        val need = waterSize + 30
         if (need > waterArr.size) waterArr = waterArr.copyOf(max(waterArr.size * 2, need))
         val wx0 = ox + x0; val wx1 = ox + x1
         val wz0 = oz + z0; val wz1 = oz + z1
         val wy = baseY + yLocal
-        fun push(px: Float, py: Float, pz: Float, u: Float, v: Float) {
-            waterArr[waterSize++] = px; waterArr[waterSize++] = py; waterArr[waterSize++] = pz
-            waterArr[waterSize++] = 0f; waterArr[waterSize++] = 1f; waterArr[waterSize++] = 0f
-            waterArr[waterSize++] = u; waterArr[waterSize++] = v; waterArr[waterSize++] = flowDir
+        val uDepth = -0.38f
+        val vFlow = flowDir.coerceIn(0f, 1f)
+        fun push(px: Float, pz: Float) {
+            waterArr[waterSize++] = px; waterArr[waterSize++] = wy; waterArr[waterSize++] = pz
+            waterArr[waterSize++] = uDepth; waterArr[waterSize++] = vFlow
         }
-        push(wx0, wy, wz1, 0f, 1f); push(wx1, wy, wz1, 1f, 1f); push(wx1, wy, wz0, 1f, 0f)
-        push(wx0, wy, wz1, 0f, 1f); push(wx1, wy, wz0, 1f, 0f); push(wx0, wy, wz0, 0f, 0f)
+        push(wx0, wz1); push(wx1, wz1); push(wx1, wz0)
+        push(wx0, wz1); push(wx1, wz0); push(wx0, wz0)
     }
 
-    fun addShadowBlob(cx: Float, cz: Float, rx: Float, rz: Float, alpha: Float = 0.42f, segs: Int = 12) {
-        val need = shadowSize + segs * 3 * 4
+    fun addShadowBlob(
+        cx: Float, cz: Float, rx: Float, rz: Float,
+        @Suppress("UNUSED_PARAMETER") alpha: Float = 0.42f,
+        @Suppress("UNUSED_PARAMETER") segs: Int = 12
+    ) {
+        val need = shadowSize + 30
         if (need > shadowArr.size) shadowArr = shadowArr.copyOf(max(shadowArr.size * 2, need))
-        val cy = baseY + gy(cx, cz) + 0.055f
-        val wxC = ox + cx; val wzC = oz + cz
-        for (i in 0 until segs) {
-            val a0 = TWO_PI * i / segs
-            val a1 = TWO_PI * (i + 1) / segs
-            val lx0 = cx + cos(a0) * rx; val lz0 = cz + sin(a0) * rz
-            val lx1 = cx + cos(a1) * rx; val lz1 = cz + sin(a1) * rz
-            val y0 = baseY + gy(lx0, lz0) + 0.055f
-            val y1 = baseY + gy(lx1, lz1) + 0.055f
-            shadowArr[shadowSize++] = wxC; shadowArr[shadowSize++] = cy; shadowArr[shadowSize++] = wzC; shadowArr[shadowSize++] = alpha
-            shadowArr[shadowSize++] = ox + lx0; shadowArr[shadowSize++] = y0; shadowArr[shadowSize++] = oz + lz0; shadowArr[shadowSize++] = 0f
-            shadowArr[shadowSize++] = ox + lx1; shadowArr[shadowSize++] = y1; shadowArr[shadowSize++] = oz + lz1; shadowArr[shadowSize++] = 0f
+        val lx0 = cx - rx; val lx1 = cx + rx
+        val lz0 = cz - rz; val lz1 = cz + rz
+        val y00 = baseY + gy(lx0, lz0) + 0.065f
+        val y10 = baseY + gy(lx1, lz0) + 0.065f
+        val y11 = baseY + gy(lx1, lz1) + 0.065f
+        val y01 = baseY + gy(lx0, lz1) + 0.065f
+        val wx0 = ox + lx0; val wx1 = ox + lx1
+        val wz0 = oz + lz0; val wz1 = oz + lz1
+        fun emit(px: Float, py: Float, pz: Float, u: Float, v: Float) {
+            shadowArr[shadowSize++] = px; shadowArr[shadowSize++] = py; shadowArr[shadowSize++] = pz
+            shadowArr[shadowSize++] = u; shadowArr[shadowSize++] = v
         }
+        emit(wx0, y00, wz0, -1f, -1f); emit(wx1, y10, wz0, 1f, -1f); emit(wx1, y11, wz1, 1f, 1f)
+        emit(wx0, y00, wz0, -1f, -1f); emit(wx1, y11, wz1, 1f, 1f); emit(wx0, y01, wz1, -1f, 1f)
     }
 
     fun addPitchedRoof(

@@ -185,7 +185,7 @@ internal object CentralSeaSpec {
         fun radialWaypoints(
             angleRad: Float,
             startR: Float,
-            endR: Float = SEA_RADIUS - 780f,
+            endR: Float = SEA_RADIUS - 140f,
             steps: Int = 8,
             wiggleAmp: Float = 760f,
             phase: Float = 0f

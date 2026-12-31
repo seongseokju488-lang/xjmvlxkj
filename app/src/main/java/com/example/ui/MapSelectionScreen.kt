@@ -147,8 +147,8 @@ fun MapSelectionScreen(
                 SavedMapCatalog.getOrBuildAtlasBitmap(targetMode)
             }
         }
-        // Debounce heavy 3D world prewarming until user pauses on a map so rapid map browsing stays 60fps.
-        delay(650L)
+        // Debounce heavy 3D world prewarming briefly so rapid map browsing stays 60fps while giving an early head-start.
+        delay(250L)
         AnnoGlRenderer.prewarmForMapMode(appContext, targetMode)
     }
 

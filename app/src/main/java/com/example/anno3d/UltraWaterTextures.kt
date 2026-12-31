@@ -1,7 +1,7 @@
 package com.example.anno3d
 
 import android.graphics.Bitmap
-import android.graphics.Color
+import java.lang.ref.SoftReference
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
@@ -37,8 +37,12 @@ object UltraWaterTextures {
     private const val MASK = SIZE - 1
     private const val TWO_PI = (2.0 * PI).toFloat()
 
+    private val waterCacheLock = Object()
+    private var cachedWaterPixelsRef: SoftReference<Pair<IntArray, IntArray>>? = null
+    private var waterComputing = false
+
     private val rowPool: ThreadPoolExecutor by lazy {
-        val threads = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 6)
+        val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
         ThreadPoolExecutor(
             threads,
             threads,
@@ -46,7 +50,16 @@ object UltraWaterTextures {
             TimeUnit.SECONDS,
             LinkedBlockingQueue()
         ) { r ->
-            Thread(r, "UltraWaterRowWorker").apply {
+            Thread(
+                {
+                    try {
+                        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT)
+                    } catch (_: Throwable) {
+                    }
+                    r.run()
+                },
+                "UltraWaterRowWorker"
+            ).apply {
                 isDaemon = true
                 priority = Thread.NORM_PRIORITY
             }
@@ -56,7 +69,7 @@ object UltraWaterTextures {
     }
 
     private inline fun parallelRows(totalRows: Int, crossinline block: (yStart: Int, yEnd: Int) -> Unit) {
-        val strips = min(6, Runtime.getRuntime().availableProcessors().coerceAtLeast(1))
+        val strips = min(8, Runtime.getRuntime().availableProcessors().coerceAtLeast(1))
         if (strips <= 1) {
             block(0, totalRows)
             return
@@ -172,7 +185,48 @@ object UltraWaterTextures {
      * `first` = waterNormalBmp (RG = wave slopes, B = crest height, A = 255)
      * `second` = waterOpticsBmp (R = caustic web A, G = caustic web B, B = lacy bubble foam, A = 255)
      */
+    private fun waterPixelsToBitmaps(normalPixels: IntArray, opticsPixels: IntArray): Pair<Bitmap, Bitmap> {
+        val waterNormalBmp = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+        waterNormalBmp.setPixels(normalPixels, 0, SIZE, 0, 0, SIZE, SIZE)
+        val waterOpticsBmp = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+        waterOpticsBmp.setPixels(opticsPixels, 0, SIZE, 0, 0, SIZE, SIZE)
+        return waterNormalBmp to waterOpticsBmp
+    }
+
     fun createUltraWaterPbr512(): Pair<Bitmap, Bitmap> {
+        synchronized(waterCacheLock) {
+            while (waterComputing) {
+                try {
+                    waterCacheLock.wait()
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+            cachedWaterPixelsRef?.get()?.let { (normalPx, opticsPx) ->
+                return waterPixelsToBitmaps(normalPx, opticsPx)
+            }
+            waterComputing = true
+        }
+        return try {
+            val (normalPx, opticsPx) = buildUltraWaterPixels512()
+            synchronized(waterCacheLock) {
+                if (Runtime.getRuntime().maxMemory() >= 384L * 1024L * 1024L) {
+                    cachedWaterPixelsRef = SoftReference(normalPx to opticsPx)
+                }
+                waterComputing = false
+                waterCacheLock.notifyAll()
+            }
+            waterPixelsToBitmaps(normalPx, opticsPx)
+        } catch (t: Throwable) {
+            synchronized(waterCacheLock) {
+                waterComputing = false
+                waterCacheLock.notifyAll()
+            }
+            throw t
+        }
+    }
+
+    private fun buildUltraWaterPixels512(): Pair<IntArray, IntArray> {
         val n = SIZE
         val invN = 1f / n
 
@@ -281,13 +335,10 @@ object UltraWaterTextures {
                     val r = ((nx * 0.5f + 0.5f) * 255f).toInt().coerceIn(0, 255)
                     val g = ((nz * 0.5f + 0.5f) * 255f).toInt().coerceIn(0, 255)
                     val b = (crest * 255f).toInt().coerceIn(0, 255)
-                    normalPixels[rowC + x] = Color.argb(255, r, g, b)
+                    normalPixels[rowC + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
                 }
             }
         }
-
-        val waterNormalBmp = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
-        waterNormalBmp.setPixels(normalPixels, 0, n, 0, 0, n, n)
 
         // ---------------------------------------------------------------------
         // 2. DUAL-OCTAVE VORONOI CAUSTICS + ORGANIC LACY SEA-FOAM BUBBLE MASK
@@ -342,14 +393,11 @@ object UltraWaterTextures {
                     val r = (causticA * 255f).toInt().coerceIn(0, 255)
                     val g = (causticB * 255f).toInt().coerceIn(0, 255)
                     val b = (foamLace * 255f).toInt().coerceIn(0, 255)
-                    opticsPixels[rowOff + x] = Color.argb(255, r, g, b)
+                    opticsPixels[rowOff + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
                 }
             }
         }
 
-        val waterOpticsBmp = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
-        waterOpticsBmp.setPixels(opticsPixels, 0, n, 0, 0, n, n)
-
-        return waterNormalBmp to waterOpticsBmp
+        return normalPixels to opticsPixels
     }
 }

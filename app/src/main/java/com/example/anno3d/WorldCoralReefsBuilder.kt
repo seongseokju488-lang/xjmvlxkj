@@ -98,9 +98,12 @@ object WorldCoralReefsBuilder {
         val sc = if (site.isAurelia) 1.25f else 1.55f
         val seedBase = site.seed * 131
 
+        val subCeilingY = OCEAN_Y - 0.42f
+
         // Helper: Branching Staghorn / Acropora Coral ("사슴뿔 산호")
         fun addStaghornCoral(wx: Float, baseY: Float, wz: Float, cr: Float, cg: Float, cb: Float, cSc: Float, sSeed: Int) {
-            val hMain = (1.65f + hash01(sSeed, 1) * 0.95f) * cSc
+            val maxAvailH = max(0.24f, subCeilingY - baseY)
+            val hMain = min(maxAvailH, (1.65f + hash01(sSeed, 1) * 0.95f) * cSc)
             val trunkR = 0.24f * cSc
             // Solid calcified stalk
             mb.addCylinderW(
@@ -114,22 +117,25 @@ object WorldCoralReefsBuilder {
             for (b in 0 until numBranches) {
                 val a = rot0 + (b.toFloat() / numBranches) * TWO_PI + (hash01(sSeed, 10 + b) - 0.5f) * 0.35f
                 val reach = (0.85f + hash01(sSeed, 20 + b) * 0.65f) * cSc
-                val bTopY = min(OCEAN_Y - 0.18f, baseY + hMain * (0.85f + hash01(sSeed, 30 + b) * 0.42f))
+                val bTopY = min(subCeilingY, baseY + hMain * (0.82f + hash01(sSeed, 30 + b) * 0.24f))
                 val bx = wx + cos(a) * reach
                 val bz = wz + sin(a) * reach
                 val midY = baseY + (bTopY - baseY) * 0.45f
                 val mx = wx + cos(a) * reach * 0.46f
                 val mz = wz + sin(a) * reach * 0.46f
                 // Primary tilted coral arm
+                val armY0 = baseY + 0.12f * cSc
+                val armH = max(0.18f, min(bTopY - armY0, (midY - baseY) + 0.28f * cSc))
                 mb.addRotBoxW(
-                    MatId.CANVAS_COLOR, (wx + mx) * 0.5f, baseY + 0.15f * cSc, (wz + mz) * 0.5f,
-                    0.34f * cSc, (midY - baseY) + 0.35f * cSc, 0.34f * cSc, a,
+                    MatId.CANVAS_COLOR, (wx + mx) * 0.5f, armY0, (wz + mz) * 0.5f,
+                    0.34f * cSc, armH, 0.34f * cSc, a,
                     cr * 0.92f, cg * 0.92f, cb * 0.92f
                 )
                 // Upper antler spire + bright pale coral growth tip
-                val tipH = max(0.35f * cSc, bTopY - midY)
+                val tipBaseY = midY - 0.10f * cSc
+                val tipH = max(0.16f, bTopY - tipBaseY)
                 mb.addCylinderW(
-                    MatId.CANVAS_COLOR, bx, midY - 0.12f * cSc, bz,
+                    MatId.CANVAS_COLOR, bx, tipBaseY, bz,
                     0.22f * cSc, 0.09f * cSc, tipH, 6,
                     min(1f, cr * 1.08f), min(1f, cg * 1.08f), min(1f, cb * 1.08f)
                 )
@@ -137,10 +143,11 @@ object WorldCoralReefsBuilder {
                 val a2 = a + 0.55f
                 val fx = mx + cos(a2) * reach * 0.68f
                 val fz = mz + sin(a2) * reach * 0.68f
-                val forkTop = min(OCEAN_Y - 0.22f, bTopY - 0.18f * cSc)
+                val forkTop = min(subCeilingY - 0.04f, bTopY - 0.12f * cSc)
+                val forkH = max(0.14f, forkTop - midY)
                 mb.addCylinderW(
                     MatId.CANVAS_COLOR, fx, midY, fz,
-                    0.16f * cSc, 0.07f * cSc, max(0.28f * cSc, forkTop - midY), 5,
+                    0.16f * cSc, 0.07f * cSc, forkH, 5,
                     min(1f, cr * 1.15f + 0.12f), min(1f, cg * 1.12f + 0.10f), min(1f, cb * 1.12f + 0.10f)
                 )
             }
@@ -150,14 +157,15 @@ object WorldCoralReefsBuilder {
         fun addTableCoral(wx: Float, baseY: Float, wz: Float, cr: Float, cg: Float, cb: Float, cSc: Float, sSeed: Int) {
             val tiers = 3
             val rot0 = hash01(sSeed, 4) * TWO_PI
-            val stalkH = (0.75f + hash01(sSeed, 5) * 0.35f) * cSc
+            val stalkH = min(max(0.24f, subCeilingY - 0.34f * cSc - baseY), (0.75f + hash01(sSeed, 5) * 0.35f) * cSc)
             mb.addCylinderW(
                 MatId.STONE_LIGHT, wx, baseY - 0.22f, wz,
                 0.55f * cSc, 0.38f * cSc, stalkH, 7,
                 0.78f, 0.74f, 0.66f
             )
+            val plateMaxY = subCeilingY - 0.36f * cSc
             for (t in 0 until tiers) {
-                val ty = min(OCEAN_Y - 0.26f, baseY + stalkH * 0.65f + t * 0.42f * cSc)
+                val ty = min(plateMaxY, baseY + stalkH * 0.65f + t * 0.36f * cSc)
                 val tRad = (1.65f - t * 0.34f) * cSc * (0.90f + hash01(sSeed, 10 + t) * 0.24f)
                 val offR = t * 0.35f * cSc
                 val ang = rot0 + t * 2.15f
@@ -166,12 +174,12 @@ object WorldCoralReefsBuilder {
                 val bright = 0.90f + t * 0.08f
                 mb.addCylinderW(
                     MatId.CANVAS_COLOR, tx, ty, tz,
-                    tRad * 0.86f, tRad, 0.26f * cSc, 9,
+                    tRad * 0.86f, tRad, 0.24f * cSc, 9,
                     min(1f, cr * bright), min(1f, cg * bright), min(1f, cb * bright)
                 )
                 // Luminous pale coral rim ring along top plate edge
                 mb.addCylinderW(
-                    MatId.CANVAS_COLOR, tx, ty + 0.22f * cSc, tz,
+                    MatId.CANVAS_COLOR, tx, ty + 0.20f * cSc, tz,
                     tRad * 0.96f, tRad * 0.72f, 0.12f * cSc, 9,
                     min(1f, cr * 1.14f + 0.10f), min(1f, cg * 1.12f + 0.10f), min(1f, cb * 1.10f + 0.08f)
                 )
@@ -182,8 +190,9 @@ object WorldCoralReefsBuilder {
         fun addBrainCoral(wx: Float, baseY: Float, wz: Float, cr: Float, cg: Float, cb: Float, cSc: Float, sSeed: Int) {
             val rx = (1.15f + hash01(sSeed, 1) * 0.55f) * cSc
             val rz = rx * (0.86f + hash01(sSeed, 2) * 0.28f)
-            val maxH = max(0.55f * cSc, (OCEAN_Y - 0.26f) - baseY)
-            val ry = min(maxH, rx * (0.68f + hash01(sSeed, 3) * 0.22f))
+            // Ellipsoid top is at baseY + 1.42 * ry, so cap ry strictly to keep top <= subCeilingY!
+            val maxRy = max(0.24f, (subCeilingY - baseY) / 1.44f)
+            val ry = min(maxRy, rx * (0.68f + hash01(sSeed, 3) * 0.22f))
             mb.addEllipsoidW(
                 MatId.CANVAS_COLOR, wx, baseY + ry * 0.42f, wz,
                 rx, ry, rz, rings = 4, segs = 9,
@@ -209,10 +218,8 @@ object WorldCoralReefsBuilder {
                 val dist = if (p == 0) 0f else (0.48f + hash01(sSeed, 10 + p) * 0.36f) * cSc
                 val px = wx + cos(a) * dist
                 val pz = wz + sin(a) * dist
-                val h = min(
-                    max(0.50f * cSc, (OCEAN_Y - 0.20f) - baseY),
-                    (1.15f + hash01(sSeed, 20 + p) * 1.10f) * cSc
-                )
+                val maxH = max(0.24f, subCeilingY - baseY)
+                val h = min(maxH, (1.15f + hash01(sSeed, 20 + p) * 1.10f) * cSc)
                 val rBot = (0.22f + hash01(sSeed, 30 + p) * 0.12f) * cSc
                 val rTop = rBot * 1.24f
                 val v = 0.88f + hash01(sSeed, 40 + p) * 0.20f
@@ -233,8 +240,10 @@ object WorldCoralReefsBuilder {
         // Helper: Gorgonian Sea Fan Plume ("부채 산호")
         fun addSeaFan(wx: Float, baseY: Float, wz: Float, cr: Float, cg: Float, cb: Float, cSc: Float, sSeed: Int) {
             val rot = hash01(sSeed, 1) * TWO_PI
-            val h = min(max(0.65f * cSc, (OCEAN_Y - 0.20f) - baseY), (1.75f + hash01(sSeed, 2) * 0.85f) * cSc)
+            val maxH = max(0.28f, (subCeilingY - baseY) * 0.84f)
+            val h = min(maxH, (1.65f + hash01(sSeed, 2) * 0.75f) * cSc)
             val fanW = (1.65f + hash01(sSeed, 3) * 0.85f) * cSc
+            val crestY = min(subCeilingY, baseY + h * 1.16f)
             // 2 slightly angled overlapping sea-fan fronds creating rich volume from every camera angle
             for (k in 0..1) {
                 val a = rot + k * 0.42f
@@ -258,8 +267,8 @@ object WorldCoralReefsBuilder {
                     MatId.CANVAS_COLOR,
                     xL, baseY + h * 0.92f, zL,
                     xR, baseY + h * 0.92f, zR,
-                    wx + ca * fanW * 0.25f, min(OCEAN_Y - 0.16f, baseY + h * 1.18f), wz + sa * fanW * 0.25f,
-                    wx - ca * fanW * 0.25f, min(OCEAN_Y - 0.16f, baseY + h * 1.18f), wz - sa * fanW * 0.25f,
+                    wx + ca * fanW * 0.25f, crestY, wz + sa * fanW * 0.25f,
+                    wx - ca * fanW * 0.25f, crestY, wz - sa * fanW * 0.25f,
                     0f, 1f, 1f, 0f,
                     min(1f, cr * 1.12f), min(1f, cg * 1.10f), min(1f, cb * 1.10f), doubleSided = true
                 )
@@ -284,10 +293,11 @@ object WorldCoralReefsBuilder {
         // Helper: Swaying Emerald Ocean Kelp / Seagrass Bed ("해초 숲")
         fun addKelpCluster(wx: Float, baseY: Float, wz: Float, cSc: Float, sSeed: Int) {
             val blades = 4
+            val maxKelpH = max(0.24f, subCeilingY - baseY)
             for (k in 0 until blades) {
                 val a = hash01(sSeed, 10 + k) * TWO_PI
                 val bW = 0.55f * cSc
-                val bH = min(max(0.65f * cSc, (OCEAN_Y - 0.18f) - baseY), (1.85f + hash01(sSeed, 20 + k) * 1.15f) * cSc)
+                val bH = min(maxKelpH, (1.65f + hash01(sSeed, 20 + k) * 0.95f) * cSc)
                 val bx = wx + cos(a) * 0.35f * cSc
                 val bz = wz + sin(a) * 0.35f * cSc
                 val ca = cos(a + 0.6f); val sa = sin(a + 0.6f)
@@ -343,14 +353,17 @@ object WorldCoralReefsBuilder {
                 0.86f, 0.85f, 0.75f
             )
 
-            // On 3 key bommies, add a picturesque sunlit coral-rock tide head kissing the turquoise surface!
+            // On 3 key bommies, add a submerged sunlit coral-rock shelf glowing beneath the turquoise waves
+            // (always kept cleanly below OCEAN_Y so zero brown rock lumps poke above open ocean!)
             if (bi % 4 == 1) {
                 val tx = bx + (hash01(s, 5) - 0.5f) * bRad * 0.55f
                 val tz = bz + (hash01(s, 6) - 0.5f) * bRad * 0.55f
-                val headTopY = OCEAN_Y + (0.12f + hash01(s, 7) * 0.28f)
+                val headTopY = OCEAN_Y - (0.48f + hash01(s, 7) * 0.28f)
+                val headBaseY = tableY - 0.4f
+                val headH = max(0.25f, headTopY - headBaseY)
                 mb.addCylinderW(
-                    MatId.STONE_LIGHT, tx, tableY - 0.4f, tz,
-                    bRad * 0.36f, bRad * 0.22f, (headTopY - (tableY - 0.4f)), 8,
+                    MatId.STONE_LIGHT, tx, headBaseY, tz,
+                    bRad * 0.36f, bRad * 0.22f, headH, 8,
                     0.90f, 0.86f, 0.74f
                 )
             }

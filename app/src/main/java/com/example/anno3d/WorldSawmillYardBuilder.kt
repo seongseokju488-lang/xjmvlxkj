@@ -169,6 +169,34 @@ internal object WorldSawmillYardBuilder {
             bk.pushTri(i0, i1, i2); bk.pushTri(i0, i2, i3)
         }
 
+        fun addGradientQuad(
+            mat: MatId,
+            x0: Float, y0: Float, z0: Float,
+            x1: Float, y1: Float, z1: Float,
+            x2: Float, y2: Float, z2: Float,
+            x3: Float, y3: Float, z3: Float,
+            rBot: Float, gBot: Float, bBot: Float,
+            rTop: Float, gTop: Float, bTop: Float,
+            custom: CustomWorldMat = CustomWorldMat.NONE
+        ) {
+            val ux = x1 - x0; val uy = y1 - y0; val uz = z1 - z0
+            val vx = x2 - x0; val vy = y2 - y0; val vz = z2 - z0
+            var nx = uy * vz - uz * vy
+            var ny = uz * vx - ux * vz
+            var nz = ux * vy - uy * vx
+            val len = sqrt(nx * nx + ny * ny + nz * nz)
+            if (len < 1e-6f) return
+            nx /= len; ny /= len; nz /= len
+            val rb = lin(rBot); val gb = lin(gBot); val bb = lin(bBot)
+            val rt = lin(rTop); val gt = lin(gTop); val bt = lin(bTop)
+            val bk = bucket(mat, custom, 4)
+            val i0 = bk.pushVert(ox + x0, y0, oz + z0, nx, ny, nz, 0f, 0f, rb, gb, bb)
+            val i1 = bk.pushVert(ox + x1, y1, oz + z1, nx, ny, nz, 1f, 0f, rb, gb, bb)
+            val i2 = bk.pushVert(ox + x2, y2, oz + z2, nx, ny, nz, 1f, 1f, rt, gt, bt)
+            val i3 = bk.pushVert(ox + x3, y3, oz + z3, nx, ny, nz, 0f, 1f, rt, gt, bt)
+            bk.pushTri(i0, i1, i2); bk.pushTri(i0, i2, i3)
+        }
+
         fun addBox(
             mat: MatId,
             x0: Float, y0: Float, z0: Float,
@@ -336,34 +364,236 @@ internal object WorldSawmillYardBuilder {
             }
         }
 
-        fun addWaterRect(x0: Float, z0: Float, x1: Float, z1: Float, wy: Float) {
-            val need = waterSize + 30
+        fun addWaterRect(
+            x0: Float, z0: Float, x1: Float, z1: Float, wy: Float,
+            depth: Float = 0.88f, flow: Float = 0.45f,
+            subX: Int = 4, subZ: Int = 6
+        ) {
+            val sx = max(1, subX)
+            val sz = max(1, subZ)
+            val need = waterSize + sx * sz * 30
             if (need > waterArr.size) waterArr = waterArr.copyOf(max(waterArr.size * 2, need))
-            fun push(px: Float, pz: Float, u: Float, v: Float) {
+            val dUv = -depth.coerceIn(0.18f, 0.96f)
+            val fUv = flow.coerceIn(0.05f, 0.95f)
+            fun push(px: Float, pz: Float) {
                 waterArr[waterSize++] = ox + px
                 waterArr[waterSize++] = wy
                 waterArr[waterSize++] = oz + pz
-                waterArr[waterSize++] = u
-                waterArr[waterSize++] = v
+                waterArr[waterSize++] = dUv
+                waterArr[waterSize++] = fUv
             }
-            push(x0, z1, 0f, 1f); push(x1, z1, 1f, 1f); push(x1, z0, 1f, 0f)
-            push(x0, z1, 0f, 1f); push(x1, z0, 1f, 0f); push(x0, z0, 0f, 0f)
+            val dx = (x1 - x0) / sx
+            val dz = (z1 - z0) / sz
+            for (iz in 0 until sz) {
+                val za = z0 + iz * dz; val zb = za + dz
+                for (ix in 0 until sx) {
+                    val xa = x0 + ix * dx; val xb = xa + dx
+                    push(xa, zb); push(xb, zb); push(xb, za)
+                    push(xa, zb); push(xb, za); push(xa, za)
+                }
+            }
+        }
+
+        /** Photorealistic 6-pane European casement window on a North/South facade (Z-normal). */
+        fun addCasementWindowZ(
+            wx: Float, wyBot: Float, wzWall: Float,
+            w: Float, h: Float,
+            facingSouth: Boolean,
+            withShutters: Boolean = true,
+            withFlowerBox: Boolean = false
+        ) {
+            val dir = if (facingSouth) 1f else -1f
+            val hw = w * 0.5f
+            val wyTop = wyBot + h
+            // Molded limestone sill + twin stone corbels + stone lintel & keystone
+            addBox(MatId.STONE_LIGHT, wx - hw - 0.14f, wyBot - 0.13f, wzWall - 0.04f, wx + hw + 0.14f, wyBot + 0.03f, wzWall + dir * 0.22f, 0.88f, 0.86f, 0.80f, 0.55f, CustomWorldMat.PALACE_LIMESTONE)
+            for (sx in floatArrayOf(-hw + 0.12f, hw - 0.12f)) {
+                addBox(MatId.STONE_LIGHT, wx + sx - 0.08f, wyBot - 0.28f, wzWall, wx + sx + 0.08f, wyBot - 0.12f, wzWall + dir * 0.16f, 0.84f, 0.82f, 0.76f, 0.6f, CustomWorldMat.PALACE_LIMESTONE)
+            }
+            addBox(MatId.STONE_LIGHT, wx - hw - 0.14f, wyTop + 0.02f, wzWall - 0.04f, wx + hw + 0.14f, wyTop + 0.19f, wzWall + dir * 0.18f, 0.88f, 0.86f, 0.80f, 0.55f, CustomWorldMat.PALACE_LIMESTONE)
+            addBox(MatId.STONE_LIGHT, wx - 0.13f, wyTop - 0.02f, wzWall - 0.04f, wx + 0.13f, wyTop + 0.24f, wzWall + dir * 0.22f, 0.93f, 0.91f, 0.85f, 0.6f, CustomWorldMat.PALACE_LIMESTONE)
+            // Dark oak outer surround frame
+            addBox(MatId.TIMBER_DARK, wx - hw - 0.07f, wyBot, wzWall - 0.02f, wx + hw + 0.07f, wyTop + 0.05f, wzWall + dir * 0.12f, 0.64f, 0.50f, 0.36f)
+            // Sky-reflective gradient glass pane (deep slate-navy base -> sky-blue upper reflection)
+            val gz = wzWall + dir * 0.13f
+            if (facingSouth) {
+                addGradientQuad(MatId.CANVAS_COLOR, wx - hw + 0.05f, wyBot + 0.05f, gz, wx + hw - 0.05f, wyBot + 0.05f, gz, wx + hw - 0.05f, wyTop - 0.04f, gz, wx - hw + 0.05f, wyTop - 0.04f, gz, 0.22f, 0.32f, 0.44f, 0.62f, 0.78f, 0.92f)
+                // Sunlit diagonal glass reflection & parted warm cream interior curtains
+                addQuad(MatId.CANVAS_COLOR, wx - hw + 0.10f, wyBot + h * 0.42f, gz + 0.006f, wx - hw + 0.36f, wyBot + h * 0.42f, gz + 0.006f, wx + hw - 0.18f, wyTop - 0.08f, gz + 0.006f, wx + hw - 0.44f, wyTop - 0.08f, gz + 0.006f, 0f, 0f, 1f, 1f, 0.88f, 0.94f, 1.00f)
+                addQuad(MatId.CANVAS_COLOR, wx - hw + 0.05f, wyBot + 0.06f, gz + 0.004f, wx - hw + 0.20f, wyBot + 0.06f, gz + 0.004f, wx - hw + 0.26f, wyTop - 0.05f, gz + 0.004f, wx - hw + 0.05f, wyTop - 0.05f, gz + 0.004f, 0f, 0f, 1f, 1f, 0.94f, 0.88f, 0.74f)
+                addQuad(MatId.CANVAS_COLOR, wx + hw - 0.20f, wyBot + 0.06f, gz + 0.004f, wx + hw - 0.05f, wyBot + 0.06f, gz + 0.004f, wx + hw - 0.05f, wyTop - 0.05f, gz + 0.004f, wx + hw - 0.26f, wyTop - 0.05f, gz + 0.004f, 0f, 0f, 1f, 1f, 0.94f, 0.88f, 0.74f)
+            } else {
+                addGradientQuad(MatId.CANVAS_COLOR, wx + hw - 0.05f, wyBot + 0.05f, gz, wx - hw + 0.05f, wyBot + 0.05f, gz, wx - hw + 0.05f, wyTop - 0.04f, gz, wx + hw - 0.05f, wyTop - 0.04f, gz, 0.20f, 0.30f, 0.42f, 0.56f, 0.72f, 0.86f)
+            }
+            // Crisp white-painted 6-pane wooden sash muntins (center vertical + 2 horizontal bars)
+            val mz0 = if (facingSouth) gz else gz - 0.04f
+            val mz1 = if (facingSouth) gz + 0.04f else gz
+            addBox(MatId.WALL_CREAM, wx - 0.032f, wyBot + 0.04f, mz0, wx + 0.032f, wyTop - 0.02f, mz1, 0.96f, 0.94f, 0.88f)
+            for (f in floatArrayOf(0.36f, 0.68f)) {
+                addBox(MatId.WALL_CREAM, wx - hw + 0.03f, wyBot + h * f - 0.026f, mz0, wx + hw - 0.03f, wyBot + h * f + 0.026f, mz1, 0.96f, 0.94f, 0.88f)
+            }
+            // Slatted alpine pine-green louvered shutters with forged-iron strap hinges
+            if (withShutters) {
+                for (s in floatArrayOf(-1f, 1f)) {
+                    val sx0 = if (s < 0f) wx - hw - 0.44f else wx + hw + 0.04f
+                    val sx1 = sx0 + 0.40f
+                    val szA = if (facingSouth) wzWall + 0.04f else wzWall - 0.14f
+                    val szB = if (facingSouth) wzWall + 0.14f else wzWall - 0.04f
+                    addBox(MatId.FOLIAGE, sx0, wyBot + 0.03f, szA, sx1, wyTop - 0.01f, szB, 0.32f, 0.52f, 0.36f)
+                    for (hy in floatArrayOf(wyBot + 0.22f, wyTop - 0.26f)) {
+                        addBox(MatId.CANVAS_COLOR, sx0 + 0.03f, hy, szA - 0.01f, sx1 - 0.03f, hy + 0.055f, szB + 0.01f, 0.22f, 0.24f, 0.28f, 1f, CustomWorldMat.SMELTER_IRON)
+                    }
+                }
+            }
+            // Terracotta sill planter box with lush foliage & scarlet-gold geranium blossoms
+            if (withFlowerBox && facingSouth) {
+                addBox(MatId.ROOF_TERRACOTTA, wx - hw + 0.06f, wyBot - 0.12f, wzWall + 0.10f, wx + hw - 0.06f, wyBot + 0.10f, wzWall + 0.34f, 0.84f, 0.48f, 0.34f)
+                for (fi in 0..4) {
+                    val fx = wx - hw + 0.20f + fi * ((w - 0.40f) / 4f)
+                    addSphere(MatId.FOLIAGE, fx, wyBot + 0.16f, wzWall + 0.23f, 0.15f, 0.12f, 0.14f, 3, 5, 0.36f, 0.62f, 0.32f)
+                    val isRed = fi % 2 == 0
+                    addSphere(MatId.CANVAS_COLOR, fx + 0.02f, wyBot + 0.24f, wzWall + 0.25f, 0.075f, 0.065f, 0.075f, 3, 5, if (isRed) 0.94f else 0.98f, if (isRed) 0.28f else 0.78f, if (isRed) 0.26f else 0.24f)
+                }
+            }
+        }
+
+        /** Photorealistic 6-pane European casement window on an East/West facade (X-normal). */
+        fun addCasementWindowX(
+            wxWall: Float, wyBot: Float, wz: Float,
+            w: Float, h: Float,
+            facingEast: Boolean,
+            withShutters: Boolean = true
+        ) {
+            val dir = if (facingEast) 1f else -1f
+            val hw = w * 0.5f
+            val wyTop = wyBot + h
+            addBox(MatId.STONE_LIGHT, wxWall - 0.04f, wyBot - 0.13f, wz - hw - 0.14f, wxWall + dir * 0.22f, wyBot + 0.03f, wz + hw + 0.14f, 0.88f, 0.86f, 0.80f, 0.55f, CustomWorldMat.PALACE_LIMESTONE)
+            addBox(MatId.STONE_LIGHT, wxWall - 0.04f, wyTop + 0.02f, wz - hw - 0.14f, wxWall + dir * 0.18f, wyTop + 0.19f, wz + hw + 0.14f, 0.88f, 0.86f, 0.80f, 0.55f, CustomWorldMat.PALACE_LIMESTONE)
+            addBox(MatId.TIMBER_DARK, wxWall - 0.02f, wyBot, wz - hw - 0.07f, wxWall + dir * 0.12f, wyTop + 0.05f, wz + hw + 0.07f, 0.64f, 0.50f, 0.36f)
+            val gx = wxWall + dir * 0.13f
+            if (facingEast) {
+                addGradientQuad(MatId.CANVAS_COLOR, gx, wyBot + 0.05f, wz + hw - 0.05f, gx, wyBot + 0.05f, wz - hw + 0.05f, gx, wyTop - 0.04f, wz - hw + 0.05f, gx, wyTop - 0.04f, wz + hw - 0.05f, 0.22f, 0.32f, 0.44f, 0.62f, 0.78f, 0.92f)
+            } else {
+                addGradientQuad(MatId.CANVAS_COLOR, gx, wyBot + 0.05f, wz - hw + 0.05f, gx, wyBot + 0.05f, wz + hw - 0.05f, gx, wyTop - 0.04f, wz + hw - 0.05f, gx, wyTop - 0.04f, wz - hw + 0.05f, 0.22f, 0.32f, 0.44f, 0.60f, 0.76f, 0.90f)
+            }
+            val mx0 = if (facingEast) gx else gx - 0.04f
+            val mx1 = if (facingEast) gx + 0.04f else gx
+            addBox(MatId.WALL_CREAM, mx0, wyBot + 0.04f, wz - 0.032f, mx1, wyTop - 0.02f, wz + 0.032f, 0.96f, 0.94f, 0.88f)
+            for (f in floatArrayOf(0.36f, 0.68f)) {
+                addBox(MatId.WALL_CREAM, mx0, wyBot + h * f - 0.026f, wz - hw + 0.03f, mx1, wyBot + h * f + 0.026f, wz + hw - 0.03f, 0.96f, 0.94f, 0.88f)
+            }
+            if (withShutters) {
+                for (s in floatArrayOf(-1f, 1f)) {
+                    val sz0 = if (s < 0f) wz - hw - 0.44f else wz + hw + 0.04f
+                    val sz1 = sz0 + 0.40f
+                    val sxA = if (facingEast) wxWall + 0.04f else wxWall - 0.14f
+                    val sxB = if (facingEast) wxWall + 0.14f else wxWall - 0.04f
+                    addBox(MatId.FOLIAGE, sxA, wyBot + 0.03f, sz0, sxB, wyTop - 0.01f, sz1, 0.32f, 0.52f, 0.36f)
+                }
+            }
+        }
+
+        /** Double-sided alpha-cutout botanical leaf bough card (uses MatId.TREE_LEAVES atlas!). */
+        fun addLeafBoughCard(
+            cx: Float, cy: Float, cz: Float,
+            w: Float, h: Float,
+            yaw: Float, tilt: Float,
+            r: Float, g: Float, b: Float,
+            row: Int = 0, col: Int = 0
+        ) {
+            val cY = cos(yaw); val sY = sin(yaw)
+            val cT = cos(tilt); val sT = sin(tilt)
+            val hw = w * 0.5f; val hh = h * 0.5f
+            val rx = cY * hw; val rz = -sY * hw
+            val ux = sY * sT * hh; val uy = cT * hh; val uz = cY * sT * hh
+            val u0 = (col % 3) / 3f + 0.01f; val u1 = u0 + 1f / 3f - 0.02f
+            val v0 = (row % 2) * 0.5f + 0.01f; val v1 = v0 + 0.48f
+            val x0 = cx - rx - ux; val y0 = cy - uy; val z0 = cz - rz - uz
+            val x1 = cx + rx - ux; val y1 = cy - uy; val z1 = cz + rz - uz
+            val x2 = cx + rx + ux; val y2 = cy + uy; val z2 = cz + rz + uz
+            val x3 = cx - rx + ux; val y3 = cy + uy; val z3 = cz - rz + uz
+            addQuad(MatId.TREE_LEAVES, x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, u0, v1, u1, v0, r, g, b)
+            addQuad(MatId.TREE_LEAVES, x1, y1, z1, x0, y0, z0, x3, y3, z3, x2, y2, z2, u1, v1, u0, v0, r * 0.90f, g * 0.90f, b * 0.90f)
+        }
+
+        /** Living multi-branch Broadleaf Oak Tree with furrowed trunk, root buttresses & sunlit bough canopy. */
+        fun addLivingOakTree(cx: Float, cz: Float, scale: Float = 1.0f, seed: Int = 1) {
+            val y0 = gy(cx, cz)
+            addShadowBlob(cx, cz, 2.75f * scale, 2.75f * scale)
+            // Root flares + tapered bark trunk
+            for (k in 0..3) {
+                val a = k * 1.57f + seed * 0.4f
+                addBeam(MatId.TREE_BARK, cx + cos(a) * 0.48f * scale, y0 - 0.08f, cz + sin(a) * 0.48f * scale, cx, y0 + 0.72f * scale, cz, 0.14f * scale, 0.11f * scale, 5, 0.68f, 0.54f, 0.40f)
+            }
+            addCylinder(MatId.TREE_BARK, cx, y0 - 0.10f, cz, 0.30f * scale, 0.20f * scale, 2.95f * scale, 8, 0.70f, 0.56f, 0.42f)
+            val limbs = 5
+            for (i in 0 until limbs) {
+                val a = i * (TWO_PI / limbs) + seed * 0.55f
+                val reach = (1.55f + (i % 2) * 0.42f) * scale
+                val tipX = cx + cos(a) * reach
+                val tipY = y0 + (4.25f + (i % 3) * 0.45f) * scale
+                val tipZ = cz + sin(a) * reach
+                addBeam(MatId.TREE_BARK, cx, y0 + 2.55f * scale, cz, tipX, tipY, tipZ, 0.13f * scale, 0.065f * scale, 6, 0.68f, 0.54f, 0.40f)
+                // Sunlit layered alpha-cutout leaf boughs around each limb tip
+                for (c in 0..2) {
+                    val ca = a + (c - 1) * 0.85f
+                    val br = 0.52f * scale
+                    val bx = tipX + cos(ca) * br
+                    val by = tipY + (0.28f + c * 0.22f) * scale
+                    val bz = tipZ + sin(ca) * br
+                    val shade = 0.78f + ((i + c) % 3) * 0.08f
+                    addLeafBoughCard(bx, by, bz, 2.15f * scale, 1.75f * scale, ca + 0.5f, 0.36f, 0.44f * shade, 0.74f * shade, 0.32f * shade, row = 0, col = (i + c + seed) % 3)
+                }
+            }
+            // Sunlit upper crown dome boughs
+            for (k in 0..3) {
+                val a = k * 1.57f + seed * 0.3f
+                addLeafBoughCard(cx + cos(a) * 0.45f * scale, y0 + 5.15f * scale, cz + sin(a) * 0.45f * scale, 2.35f * scale, 1.85f * scale, a, 0.44f, 0.46f, 0.78f, 0.34f, row = 0, col = (k + seed) % 3)
+            }
+        }
+
+        /** Tall Alpine Woodland Conifer / English Yew with whorled layered evergreen boughs. */
+        fun addLivingYewTree(cx: Float, cz: Float, height: Float = 6.4f, seed: Int = 1) {
+            val y0 = gy(cx, cz)
+            val s = height / 6.4f
+            addShadowBlob(cx, cz, 1.85f * s, 1.85f * s)
+            addCylinder(MatId.TREE_BARK, cx, y0 - 0.10f, cz, 0.22f * s, 0.08f * s, height * 0.84f, 7, 0.66f, 0.52f, 0.38f)
+            val tiers = 5
+            for (t in 0 until tiers) {
+                val frac = t.toFloat() / (tiers - 1)
+                val ty = y0 + (1.45f + frac * (height - 2.15f))
+                val rad = (1.38f - frac * 0.82f) * s
+                val cards = if (t < 3) 4 else 3
+                for (c in 0 until cards) {
+                    val a = c * (TWO_PI / cards) + t * 0.65f + seed * 0.4f
+                    val shade = 0.74f + frac * 0.24f
+                    addLeafBoughCard(
+                        cx + cos(a) * rad * 0.52f, ty, cz + sin(a) * rad * 0.52f,
+                        rad * 1.85f, rad * 1.35f, a + 1.57f, 0.48f,
+                        0.28f * shade, 0.62f * shade, 0.34f * shade, row = 1, col = (t + c + seed) % 3
+                    )
+                }
+            }
+            addLeafBoughCard(cx, y0 + height - 0.32f, cz, 1.15f * s, 1.35f * s, seed * 0.7f, 0.12f, 0.32f, 0.68f, 0.36f, row = 1, col = seed % 3)
         }
 
         fun addShadowBlob(lx: Float, lz: Float, rx: Float, rz: Float) {
-            val segs = 12
-            val need = shadowSize + segs * 9
+            val need = shadowSize + 30
             if (need > shadowArr.size) shadowArr = shadowArr.copyOf(max(shadowArr.size * 2, need))
-            val cy = gy(lx, lz) + 0.048f
-            for (i in 0 until segs) {
-                val a0 = i.toFloat() / segs * TWO_PI
-                val a1 = (i + 1).toFloat() / segs * TWO_PI
-                val x0 = lx + cos(a0) * rx; val z0 = lz + sin(a0) * rz
-                val x1 = lx + cos(a1) * rx; val z1 = lz + sin(a1) * rz
-                shadowArr[shadowSize++] = ox + lx; shadowArr[shadowSize++] = cy; shadowArr[shadowSize++] = oz + lz
-                shadowArr[shadowSize++] = ox + x1; shadowArr[shadowSize++] = gy(x1, z1) + 0.048f; shadowArr[shadowSize++] = oz + z1
-                shadowArr[shadowSize++] = ox + x0; shadowArr[shadowSize++] = gy(x0, z0) + 0.048f; shadowArr[shadowSize++] = oz + z0
+            val lx0 = lx - rx; val lx1 = lx + rx
+            val lz0 = lz - rz; val lz1 = lz + rz
+            val y00 = gy(lx0, lz0) + 0.065f
+            val y10 = gy(lx1, lz0) + 0.065f
+            val y11 = gy(lx1, lz1) + 0.065f
+            val y01 = gy(lx0, lz1) + 0.065f
+            val wx0 = ox + lx0; val wx1 = ox + lx1
+            val wz0 = oz + lz0; val wz1 = oz + lz1
+            fun emit(px: Float, py: Float, pz: Float, u: Float, v: Float) {
+                shadowArr[shadowSize++] = px; shadowArr[shadowSize++] = py; shadowArr[shadowSize++] = pz
+                shadowArr[shadowSize++] = u; shadowArr[shadowSize++] = v
             }
+            emit(wx0, y00, wz0, -1f, -1f); emit(wx1, y10, wz0, 1f, -1f); emit(wx1, y11, wz1, 1f, 1f)
+            emit(wx0, y00, wz0, -1f, -1f); emit(wx1, y11, wz1, 1f, 1f); emit(wx0, y01, wz1, -1f, 1f)
         }
 
         /** Iron-rimmed heavy wooden spoked wheel or gearwheel (axis along X). */
@@ -578,21 +808,26 @@ internal object WorldSawmillYardBuilder {
         m.addBeam(MatId.TIMBER_DARK, cx, boomY, cz, tipX, boomY + 0.32f, tipZ, 0.145f, 0.12f, 6, 0.80f, 0.68f, 0.54f)
         m.addBeam(MatId.TIMBER_DARK, cx, cy + 3.05f, cz, cx + 2.55f, boomY + 0.15f, cz + 0.88f, 0.13f, 0.115f, 6, 0.76f, 0.64f, 0.50f)
         m.addBeam(MatId.TIMBER_BARN, cx, cy + 4.95f, cz, cx + 1.45f, cy + 4.85f, cz + 0.50f, 0.09f, 0.09f, 5, 0.84f, 0.72f, 0.56f)
-        // Iron winch drum & crank wheel bolted to the mast base
-        m.addBeam(MatId.TIMBER_BARN, cx + 0.32f, cy + 1.55f, cz - 0.36f, cx + 0.32f, cy + 1.55f, cz + 0.36f, 0.17f, 0.17f, 8, 0.82f, 0.72f, 0.52f, capEnds = true)
-        m.addSpokedWheel(cx + 0.36f, cy + 1.55f, cz + 0.44f, 0.34f, 0.06f, 6, withCogTeeth = true)
-        // Twin iron pulley sheaves + taut hemp hoist rope running from winch -> masthead -> boom tip -> hook!
-        m.addBeam(MatId.CANVAS_COLOR, cx + 0.30f, cy + 1.65f, cz, cx + 0.18f, cy + 6.72f, cz + 0.06f, 0.026f, 0.026f, 4, 0.76f, 0.68f, 0.48f)
-        m.addBeam(MatId.CANVAS_COLOR, cx + 0.18f, cy + 6.72f, cz + 0.06f, tipX, boomY + 0.34f, tipZ, 0.026f, 0.026f, 4, 0.76f, 0.68f, 0.48f)
-        m.addCylinder(MatId.CANVAS_COLOR, tipX, boomY + 0.08f, tipZ, 0.19f, 0.19f, 0.12f, 8, 0.28f, 0.30f, 0.34f, CustomWorldMat.SMELTER_IRON)
-        m.addBeam(MatId.CANVAS_COLOR, tipX, boomY + 0.10f, tipZ, tipX, cy + 2.75f, tipZ, 0.032f, 0.032f, 5, 0.76f, 0.68f, 0.48f)
-        // Iron spreader bar & twin rope/chain log-slings cradling a massive suspended pine trunk!
-        m.addBox(MatId.CANVAS_COLOR, tipX - 0.88f, cy + 2.68f, tipZ - 0.05f, tipX + 0.88f, cy + 2.78f, tipZ + 0.05f, 0.28f, 0.30f, 0.35f, 1f, CustomWorldMat.SMELTER_IRON)
-        for (sx in floatArrayOf(-0.82f, 0.82f)) {
-            m.addBeam(MatId.CANVAS_COLOR, tipX + sx, cy + 2.70f, tipZ, tipX + sx, cy + 2.15f, tipZ, 0.025f, 0.025f, 4, 0.74f, 0.66f, 0.46f)
-            m.addCylinder(MatId.CANVAS_COLOR, tipX + sx, cy + 1.88f, tipZ, 0.30f, 0.30f, 0.08f, 8, 0.28f, 0.30f, 0.35f, CustomWorldMat.SMELTER_IRON, capTop = false)
+        // Iron double-drum winch, crank handle & ratchet gear bolted to the mast base
+        m.addBeam(MatId.TIMBER_BARN, cx + 0.34f, cy + 1.55f, cz - 0.40f, cx + 0.34f, cy + 1.55f, cz + 0.40f, 0.17f, 0.17f, 8, 0.82f, 0.72f, 0.52f, capEnds = true)
+        m.addSpokedWheel(cx + 0.38f, cy + 1.55f, cz + 0.48f, 0.36f, 0.06f, 6, withCogTeeth = true)
+        m.addSpokedWheel(cx + 0.38f, cy + 1.55f, cz - 0.48f, 0.24f, 0.05f, 6, withCogTeeth = true)
+        m.addBeam(MatId.CANVAS_COLOR, cx + 0.38f, cy + 1.55f, cz + 0.52f, cx + 0.38f, cy + 1.55f, cz + 0.84f, 0.032f, 0.032f, 5, 0.26f, 0.29f, 0.34f, CustomWorldMat.SMELTER_IRON)
+        // Twin iron pulley sheaves + taut braided hemp hoist rope running from winch -> masthead -> boom tip -> tongs!
+        m.addBeam(MatId.CANVAS_COLOR, cx + 0.32f, cy + 1.68f, cz, cx + 0.18f, cy + 6.72f, cz + 0.06f, 0.028f, 0.028f, 4, 0.76f, 0.68f, 0.48f)
+        m.addBeam(MatId.CANVAS_COLOR, cx + 0.18f, cy + 6.72f, cz + 0.06f, tipX, boomY + 0.34f, tipZ, 0.028f, 0.028f, 4, 0.76f, 0.68f, 0.48f)
+        m.addCylinder(MatId.CANVAS_COLOR, tipX, boomY + 0.08f, tipZ, 0.21f, 0.21f, 0.13f, 8, 0.28f, 0.30f, 0.34f, CustomWorldMat.SMELTER_IRON)
+        m.addBeam(MatId.CANVAS_COLOR, tipX, boomY + 0.10f, tipZ, tipX, cy + 2.75f, tipZ, 0.034f, 0.034f, 5, 0.76f, 0.68f, 0.48f)
+        // Iron spreader bar & twin forged-iron scissor log-tongs clamping a massive suspended pine trunk!
+        m.addBox(MatId.CANVAS_COLOR, tipX - 0.92f, cy + 2.68f, tipZ - 0.055f, tipX + 0.92f, cy + 2.79f, tipZ + 0.055f, 0.28f, 0.30f, 0.35f, 1f, CustomWorldMat.SMELTER_IRON)
+        for (sx in floatArrayOf(-0.84f, 0.84f)) {
+            m.addBeam(MatId.CANVAS_COLOR, tipX + sx, cy + 2.70f, tipZ, tipX + sx, cy + 2.38f, tipZ, 0.026f, 0.026f, 4, 0.74f, 0.66f, 0.46f)
+            // Twin curved forged-iron log-gripping scissor jaws
+            m.addBeam(MatId.CANVAS_COLOR, tipX + sx, cy + 2.42f, tipZ, tipX + sx, cy + 2.15f, tipZ + 0.30f, 0.030f, 0.024f, 5, 0.24f, 0.27f, 0.32f, CustomWorldMat.SMELTER_IRON)
+            m.addBeam(MatId.CANVAS_COLOR, tipX + sx, cy + 2.42f, tipZ, tipX + sx, cy + 2.15f, tipZ - 0.30f, 0.030f, 0.024f, 5, 0.24f, 0.27f, 0.32f, CustomWorldMat.SMELTER_IRON)
+            m.addCylinder(MatId.CANVAS_COLOR, tipX + sx, cy + 1.88f, tipZ, 0.31f, 0.31f, 0.08f, 8, 0.28f, 0.30f, 0.35f, CustomWorldMat.SMELTER_IRON, capTop = false)
         }
-        m.addBeam(MatId.TREE_BARK, tipX - 2.25f, cy + 2.15f, tipZ, tipX + 2.25f, cy + 2.15f, tipZ, 0.29f, 0.27f, 10, 0.80f, 0.68f, 0.54f, capEnds = true)
+        m.addBeam(MatId.TREE_BARK, tipX - 2.30f, cy + 2.15f, tipZ, tipX + 2.30f, cy + 2.15f, tipZ, 0.29f, 0.27f, 10, 0.80f, 0.68f, 0.54f, capEnds = true)
 
         // 2. 3 Massive Raw Bark-Clad Pine Log Pyramids + 2 Active Oak Chopping Blocks right in front of Choppers!
         m.addRawLogPyramid(-14.8f, -5.2f, 4.9f, 5)
@@ -601,27 +836,42 @@ internal object WorldSawmillYardBuilder {
         m.addChoppingBlock(-12.25f, 10.6f)
         m.addChoppingBlock(-12.25f, -5.2f)
 
-        // 3. Covered Open-Sided Timber Seasoning Drying Shed (x: 4.8..10.2, z: 9.8..15.2) sheltering twin plank stacks!
+        // 3. Covered Open-Sided Timber Seasoning Drying Shed (x: 4.8..10.2, z: 9.8..15.2) with King-Post Trusses & Lantern!
         val sx0 = 4.9f; val sx1 = 10.1f; val sz0 = 9.9f; val sz1 = 15.1f
         val sy0 = m.gy(7.5f, 12.5f) + 0.04f
-        val sEave = sy0 + 3.05f; val sRidge = sy0 + 4.25f
+        val sEave = sy0 + 3.08f; val sRidge = sy0 + 4.35f
+        val sMidZ = (sz0 + sz1) * 0.5f
         for (px in floatArrayOf(sx0 + 0.18f, sx1 - 0.18f)) {
             for (pz in floatArrayOf(sz0 + 0.18f, sz1 - 0.18f)) {
                 val py = m.gy(px, pz)
-                m.addBox(MatId.STONE_LIGHT, px - 0.22f, py - 0.06f, pz - 0.22f, px + 0.22f, py + 0.24f, pz + 0.22f, 0.78f, 0.76f, 0.70f, 0.5f, CustomWorldMat.FORTRESS_ASHLAR)
-                m.addCylinder(MatId.TIMBER_DARK, px, py + 0.22f, pz, 0.13f, 0.12f, sEave - py - 0.22f, 7, 0.76f, 0.64f, 0.50f)
+                m.addBox(MatId.STONE_LIGHT, px - 0.24f, py - 0.06f, pz - 0.24f, px + 0.24f, py + 0.26f, pz + 0.24f, 0.80f, 0.78f, 0.72f, 0.5f, CustomWorldMat.FORTRESS_ASHLAR)
+                m.addCylinder(MatId.TIMBER_DARK, px, py + 0.24f, pz, 0.135f, 0.125f, sEave - py - 0.24f, 7, 0.76f, 0.64f, 0.50f)
             }
-            m.addBeam(MatId.TIMBER_DARK, px, sEave - 0.10f, sz0, px, sEave - 0.10f, sz1, 0.11f, 0.11f, 5, 0.76f, 0.64f, 0.50f)
-            m.addBeam(MatId.TIMBER_DARK, px, sEave - 0.85f, sz0 + 0.18f, px, sEave - 0.10f, sz0 + 0.95f, 0.075f, 0.075f, 4, 0.78f, 0.66f, 0.52f)
-            m.addBeam(MatId.TIMBER_DARK, px, sEave - 0.85f, sz1 - 0.18f, px, sEave - 0.10f, sz1 - 0.95f, 0.075f, 0.075f, 4, 0.78f, 0.66f, 0.52f)
+            // Exposed king-post roof truss at both gable ends of the drying shed!
+            m.addBeam(MatId.TIMBER_DARK, px, sEave - 0.10f, sz0, px, sEave - 0.10f, sz1, 0.115f, 0.115f, 5, 0.76f, 0.64f, 0.50f)
+            m.addCylinder(MatId.TIMBER_DARK, px, sEave - 0.10f, sMidZ, 0.09f, 0.085f, sRidge - sEave + 0.08f, 6, 0.76f, 0.64f, 0.50f)
+            m.addBeam(MatId.TIMBER_BARN, px, sEave + 0.08f, sMidZ, px, sEave + 0.82f, sMidZ + 1.28f, 0.065f, 0.065f, 4, 0.84f, 0.72f, 0.56f)
+            m.addBeam(MatId.TIMBER_BARN, px, sEave + 0.08f, sMidZ, px, sEave + 0.82f, sMidZ - 1.28f, 0.065f, 0.065f, 4, 0.84f, 0.72f, 0.56f)
+            m.addBeam(MatId.TIMBER_DARK, px, sEave - 0.88f, sz0 + 0.18f, px, sEave - 0.10f, sz0 + 0.98f, 0.075f, 0.075f, 4, 0.78f, 0.66f, 0.52f)
+            m.addBeam(MatId.TIMBER_DARK, px, sEave - 0.88f, sz1 - 0.18f, px, sEave - 0.10f, sz1 - 0.98f, 0.075f, 0.075f, 4, 0.78f, 0.66f, 0.52f)
         }
-        m.addBeam(MatId.TIMBER_DARK, sx0, sEave - 0.10f, sz0 + 0.18f, sx1, sEave - 0.10f, sz0 + 0.18f, 0.11f, 0.11f, 5, 0.76f, 0.64f, 0.50f)
-        m.addBeam(MatId.TIMBER_DARK, sx0, sEave - 0.10f, sz1 - 0.18f, sx1, sEave - 0.10f, sz1 - 0.18f, 0.11f, 0.11f, 5, 0.76f, 0.64f, 0.50f)
-        // Pitched terracotta drying shed canopy roof with copper ridge cap
-        val sMidZ = (sz0 + sz1) * 0.5f
-        m.addQuad(MatId.ROOF_TERRACOTTA, sx0 - 0.45f, sEave - 0.05f, sz1 + 0.45f, sx1 + 0.45f, sEave - 0.05f, sz1 + 0.45f, sx1 + 0.45f, sRidge, sMidZ, sx0 - 0.45f, sRidge, sMidZ, 0f, 0f, 4f, 2f, 0.84f, 0.56f, 0.36f)
-        m.addQuad(MatId.ROOF_TERRACOTTA, sx1 + 0.45f, sEave - 0.05f, sz0 - 0.45f, sx0 - 0.45f, sEave - 0.05f, sz0 - 0.45f, sx0 - 0.45f, sRidge, sMidZ, sx1 + 0.45f, sRidge, sMidZ, 0f, 0f, 4f, 2f, 0.78f, 0.52f, 0.32f)
-        m.addBox(MatId.ROOF_COPPER, sx0 - 0.48f, sRidge - 0.02f, sMidZ - 0.10f, sx1 + 0.48f, sRidge + 0.12f, sMidZ + 0.10f, 0.54f, 0.74f, 0.68f)
+        m.addBeam(MatId.TIMBER_DARK, sx0, sEave - 0.10f, sz0 + 0.18f, sx1, sEave - 0.10f, sz0 + 0.18f, 0.115f, 0.115f, 5, 0.76f, 0.64f, 0.50f)
+        m.addBeam(MatId.TIMBER_DARK, sx0, sEave - 0.10f, sz1 - 0.18f, sx1, sEave - 0.10f, sz1 - 0.18f, 0.115f, 0.115f, 5, 0.76f, 0.64f, 0.50f)
+        // Projecting rafter tails + warm hanging drying-shed inspection lantern + timber tally plaque
+        for (ri in 0..4) {
+            val rxT = sx0 + 0.10f + ri * ((sx1 - sx0 - 0.20f) / 4f)
+            m.addBeam(MatId.TIMBER_DARK, rxT, sEave + 0.04f, sz1 - 0.10f, rxT, sEave - 0.16f, sz1 + 0.44f, 0.050f, 0.046f, 4, 0.72f, 0.60f, 0.46f)
+            m.addBeam(MatId.TIMBER_DARK, rxT, sEave + 0.04f, sz0 + 0.10f, rxT, sEave - 0.16f, sz0 - 0.44f, 0.050f, 0.046f, 4, 0.70f, 0.58f, 0.44f)
+        }
+        m.addLantern(sx0 + 0.18f, sEave - 0.62f, sz0 - 0.12f, 0.80f)
+        // Pitched terracotta drying shed canopy roof with carved bargeboards & copper ridge cap
+        m.addQuad(MatId.ROOF_TERRACOTTA, sx0 - 0.48f, sEave - 0.06f, sz1 + 0.48f, sx1 + 0.48f, sEave - 0.06f, sz1 + 0.48f, sx1 + 0.48f, sRidge, sMidZ, sx0 - 0.48f, sRidge, sMidZ, 0f, 0f, 4f, 2f, 0.84f, 0.56f, 0.36f)
+        m.addQuad(MatId.ROOF_TERRACOTTA, sx1 + 0.48f, sEave - 0.06f, sz0 - 0.48f, sx0 - 0.48f, sEave - 0.06f, sz0 - 0.48f, sx0 - 0.48f, sRidge, sMidZ, sx1 + 0.48f, sRidge, sMidZ, 0f, 0f, 4f, 2f, 0.78f, 0.52f, 0.32f)
+        for (gxS in floatArrayOf(sx0 - 0.45f, sx1 + 0.45f)) {
+            m.addBeam(MatId.TIMBER_DARK, gxS, sEave - 0.08f, sz1 + 0.48f, gxS, sRidge + 0.04f, sMidZ, 0.075f, 0.075f, 4, 0.70f, 0.56f, 0.42f)
+            m.addBeam(MatId.TIMBER_DARK, gxS, sEave - 0.08f, sz0 - 0.48f, gxS, sRidge + 0.04f, sMidZ, 0.075f, 0.075f, 4, 0.70f, 0.56f, 0.42f)
+        }
+        m.addBox(MatId.ROOF_COPPER, sx0 - 0.50f, sRidge - 0.02f, sMidZ - 0.10f, sx1 + 0.50f, sRidge + 0.13f, sMidZ + 0.10f, 0.54f, 0.74f, 0.68f)
         m.addSawnPlankStack(7.5f, 11.2f, 4.2f, 6, withRainCap = false)
         m.addSawnPlankStack(7.5f, 13.8f, 4.2f, 5, withRainCap = false)
         // Additional open-air rain-capped plank stacks cleanly clear of Hauler B's (15.5, 1.8..11.8) lane!
@@ -637,13 +887,16 @@ internal object WorldSawmillYardBuilder {
         m.addSphere(MatId.DIRT_ROAD, 6.4f, sd2Y + 0.05f, 0.45f, 0.82f, 0.38f, 0.78f, 4, 7, 0.93f, 0.80f, 0.46f, CustomWorldMat.STABLE_SAND)
         m.addSawhorse(-1.8f, 5.8f)
         m.addSawhorse(3.8f, 5.8f)
-        // Carpenter's iron-banded oak tool chest & oil-can bench between the two sawhorses (lx = +1.0, lz = 5.4)
+        // Carpenter's iron-banded oak tool chest & oil-can bench between the two sawhorses (lx = +1.0, lz = 5.2)
         val tbx = 1.0f; val tbz = 5.2f; val tby = m.gy(tbx, tbz) + 0.05f
         m.addBox(MatId.TIMBER_DARK, tbx - 0.62f, tby, tbz - 0.34f, tbx + 0.62f, tby + 0.52f, tbz + 0.34f, 0.74f, 0.58f, 0.42f)
         m.addBox(MatId.TIMBER_BARN, tbx - 0.65f, tby + 0.52f, tbz - 0.36f, tbx + 0.65f, tby + 0.60f, tbz + 0.36f, 0.84f, 0.70f, 0.52f)
         for (ix in floatArrayOf(-0.46f, 0.46f)) {
             m.addBox(MatId.CANVAS_COLOR, tbx + ix - 0.03f, tby, tbz - 0.36f, tbx + ix + 0.03f, tby + 0.61f, tbz + 0.36f, 0.24f, 0.26f, 0.30f, 1f, CustomWorldMat.SMELTER_IRON)
         }
+        // Brass oil can & wood mallet resting on the tool chest lid
+        m.addCylinder(MatId.CANVAS_COLOR, tbx - 0.24f, tby + 0.60f, tbz, 0.07f, 0.04f, 0.16f, 7, 0.92f, 0.76f, 0.30f, CustomWorldMat.PALACE_GOLD)
+        m.addBox(MatId.TIMBER_BARN, tbx + 0.18f, tby + 0.60f, tbz - 0.08f, tbx + 0.38f, tby + 0.70f, tbz + 0.08f, 0.86f, 0.72f, 0.50f)
         // Lean-to Two-Man Pit-Saw resting against the tool chest
         m.addBox(MatId.CANVAS_COLOR, tbx - 0.82f, tby + 0.14f, tbz + 0.36f, tbx + 0.82f, tby + 0.30f, tbz + 0.39f, 0.78f, 0.82f, 0.88f, 1f, CustomWorldMat.SMELTER_IRON)
         m.addCylinder(MatId.TIMBER_BARN, tbx - 0.82f, tby + 0.10f, tbz + 0.375f, 0.032f, 0.032f, 0.36f, 6, 0.88f, 0.74f, 0.54f)
@@ -653,37 +906,47 @@ internal object WorldSawmillYardBuilder {
         val wx = 17.8f; val wz = 8.4f
         val wy = m.gy(wx, wz) + 0.05f
         m.addShadowBlob(wx, wz, 2.2f, 2.6f)
-        // Heavy 12-spoke iron-rimmed wagon wheels + oak axles
+        // Heavy 12-spoke iron-rimmed wagon wheels + oak axles + forged-iron elliptical leaf springs
         m.addSpokedWheel(wx - 1.02f, wy + 0.66f, wz - 1.42f, 0.66f, 0.12f, 12)
         m.addSpokedWheel(wx + 1.02f, wy + 0.66f, wz - 1.42f, 0.66f, 0.12f, 12)
         m.addSpokedWheel(wx - 1.02f, wy + 0.56f, wz + 1.42f, 0.56f, 0.11f, 10)
         m.addSpokedWheel(wx + 1.02f, wy + 0.56f, wz + 1.42f, 0.56f, 0.11f, 10)
         m.addBeam(MatId.TIMBER_DARK, wx - 1.08f, wy + 0.66f, wz - 1.42f, wx + 1.08f, wy + 0.66f, wz - 1.42f, 0.085f, 0.085f, 6, 0.70f, 0.58f, 0.44f)
         m.addBeam(MatId.TIMBER_DARK, wx - 1.08f, wy + 0.56f, wz + 1.42f, wx + 1.08f, wy + 0.56f, wz + 1.42f, 0.080f, 0.080f, 6, 0.70f, 0.58f, 0.44f)
-        // Twin oak chassis stringers, plank deck bed & front horse draft shafts + whiffletree bar
+        for (sx in floatArrayOf(-0.78f, 0.78f)) {
+            m.addBox(MatId.CANVAS_COLOR, wx + sx - 0.04f, wy + 0.56f, wz - 1.85f, wx + sx + 0.04f, wy + 0.70f, wz - 1.00f, 0.24f, 0.27f, 0.32f, 1f, CustomWorldMat.SMELTER_IRON)
+            m.addBox(MatId.CANVAS_COLOR, wx + sx - 0.04f, wy + 0.50f, wz + 1.02f, wx + sx + 0.04f, wy + 0.66f, wz + 1.82f, 0.24f, 0.27f, 0.32f, 1f, CustomWorldMat.SMELTER_IRON)
+        }
+        // Twin oak chassis stringers, under-deck iron-strapped tool box, plank deck bed & front horse draft shafts!
         m.addBox(MatId.TIMBER_DARK, wx - 0.86f, wy + 0.68f, wz - 2.02f, wx - 0.68f, wy + 0.84f, wz + 1.98f, 0.72f, 0.60f, 0.46f)
         m.addBox(MatId.TIMBER_DARK, wx + 0.68f, wy + 0.68f, wz - 2.02f, wx + 0.86f, wy + 0.84f, wz + 1.98f, 0.72f, 0.60f, 0.46f)
+        m.addBox(MatId.TIMBER_DARK, wx - 0.60f, wy + 0.38f, wz - 0.42f, wx + 0.60f, wy + 0.78f, wz + 0.38f, 0.66f, 0.52f, 0.38f)
         m.addBox(MatId.TIMBER_BARN, wx - 0.92f, wy + 0.84f, wz - 2.08f, wx + 0.92f, wy + 0.96f, wz + 2.02f, 0.86f, 0.74f, 0.58f)
-        // Driver's elevated front buckboard bench & twin draft poles pointing North toward East Gate
-        m.addBox(MatId.TIMBER_DARK, wx - 0.84f, wy + 0.96f, wz - 2.04f, wx + 0.84f, wy + 1.42f, wz - 1.66f, 0.76f, 0.64f, 0.48f)
+        // Driver's elevated front buckboard bench with leather seat cushion, iron grab-rails & twin draft poles
+        m.addBox(MatId.TIMBER_DARK, wx - 0.84f, wy + 0.96f, wz - 2.04f, wx + 0.84f, wy + 1.44f, wz - 1.66f, 0.76f, 0.64f, 0.48f)
+        m.addBox(MatId.CANVAS_COLOR, wx - 0.76f, wy + 1.44f, wz - 2.00f, wx + 0.76f, wy + 1.56f, wz - 1.70f, 0.54f, 0.30f, 0.22f)
+        m.addBox(MatId.TIMBER_DARK, wx - 0.82f, wy + 1.44f, wz - 1.70f, wx + 0.82f, wy + 1.82f, wz - 1.62f, 0.72f, 0.58f, 0.44f)
         m.addBeam(MatId.TIMBER_BARN, wx - 0.52f, wy + 0.72f, wz - 2.05f, wx - 0.46f, wy + 0.66f, wz - 4.15f, 0.052f, 0.044f, 6, 0.84f, 0.72f, 0.56f, capEnds = true)
         m.addBeam(MatId.TIMBER_BARN, wx + 0.52f, wy + 0.72f, wz - 2.05f, wx + 0.46f, wy + 0.66f, wz - 4.15f, 0.052f, 0.044f, 6, 0.84f, 0.72f, 0.56f, capEnds = true)
         m.addBeam(MatId.TIMBER_DARK, wx - 0.68f, wy + 0.74f, wz - 2.38f, wx + 0.68f, wy + 0.74f, wz - 2.38f, 0.048f, 0.048f, 5, 0.76f, 0.64f, 0.48f)
         // 6 Vertical iron-tipped oak retaining side-stakes
         for (sx in floatArrayOf(-0.88f, 0.88f)) {
             for (sz in floatArrayOf(-1.15f, 0.25f, 1.55f)) {
-                m.addCylinder(MatId.TIMBER_DARK, wx + sx, wy + 0.84f, wz + sz, 0.052f, 0.046f, 1.18f, 6, 0.74f, 0.62f, 0.48f)
-                m.addCylinder(MatId.CANVAS_COLOR, wx + sx, wy + 1.92f, wz + sz, 0.050f, 0.050f, 0.12f, 6, 0.28f, 0.30f, 0.35f, CustomWorldMat.SMELTER_IRON)
+                m.addCylinder(MatId.TIMBER_DARK, wx + sx, wy + 0.84f, wz + sz, 0.052f, 0.046f, 1.22f, 6, 0.74f, 0.62f, 0.48f)
+                m.addCylinder(MatId.CANVAS_COLOR, wx + sx, wy + 1.96f, wz + sz, 0.050f, 0.050f, 0.12f, 6, 0.28f, 0.30f, 0.35f, CustomWorldMat.SMELTER_IRON)
             }
         }
-        // Individual golden sawn planks & squared beams lashed tight with twin hemp tie-down ropes!
+        // Individual golden sawn planks & squared beams lashed tight with twin hemp tie-down ropes + scarlet rear warning flag!
         for (l in 0 until 4) {
             val ly = wy + 0.96f + l * 0.18f
             for (p in -1..1) {
                 val px = wx + p * 0.46f
-                m.addBox(MatId.TIMBER_BARN, px - 0.20f, ly, wz - 1.58f, px + 0.20f, ly + 0.135f, wz + 2.38f, 0.98f - (l % 2) * 0.03f, 0.86f, 0.60f)
+                m.addBox(MatId.TIMBER_BARN, px - 0.20f, ly, wz - 1.58f, px + 0.20f, ly + 0.135f, wz + 2.42f, 0.98f - (l % 2) * 0.03f, 0.86f, 0.60f)
             }
         }
+        // Scarlet haulage overhang pennant tied to the rear plank tip
+        m.addQuad(MatId.CANVAS_COLOR, wx, wy + 1.48f, wz + 2.44f, wx, wy + 1.12f, wz + 2.48f, wx, wy + 1.28f, wz + 2.86f, wx, wy + 1.52f, wz + 2.74f, 0f, 0f, 1f, 1f, 0.88f, 0.22f, 0.20f)
+        m.addQuad(MatId.CANVAS_COLOR, wx, wy + 1.12f, wz + 2.48f, wx, wy + 1.48f, wz + 2.44f, wx, wy + 1.52f, wz + 2.74f, wx, wy + 1.28f, wz + 2.86f, 0f, 0f, 1f, 1f, 0.82f, 0.18f, 0.16f)
         // Hemp lashing ropes & hanging brass wagon lantern
         for (rz in floatArrayOf(-0.65f, 1.05f)) {
             m.addBox(MatId.CANVAS_COLOR, wx - 0.78f, wy + 1.68f, wz + rz - 0.03f, wx + 0.78f, wy + 1.74f, wz + rz + 0.03f, 0.78f, 0.68f, 0.46f)

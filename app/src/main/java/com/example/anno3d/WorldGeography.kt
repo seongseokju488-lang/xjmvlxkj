@@ -65,6 +65,57 @@ data class TerrainSample(
     val sandSnowWeight: Float = 0f
 )
 
+/** Reusable zero-allocation output container for hot terrain mesh & atlas sampling loops. */
+class TerrainSampleOut {
+    var height: Float = 0f
+    var biome: WorldBiome = WorldBiome.DEEP_OCEAN
+    var r: Float = 0f
+    var g: Float = 0f
+    var b: Float = 0f
+    var roughness: Float = 0.85f
+    var lavaGlow: Float = 0f
+    var waterDepth: Float = 0f
+    var rockWeight: Float = 0f
+    var sandSnowWeight: Float = 0f
+
+    fun set(
+        height: Float,
+        biome: WorldBiome,
+        r: Float,
+        g: Float,
+        b: Float,
+        roughness: Float,
+        lavaGlow: Float,
+        waterDepth: Float,
+        rockWeight: Float = 0f,
+        sandSnowWeight: Float = 0f
+    ) {
+        this.height = height
+        this.biome = biome
+        this.r = r
+        this.g = g
+        this.b = b
+        this.roughness = roughness
+        this.lavaGlow = lavaGlow
+        this.waterDepth = waterDepth
+        this.rockWeight = rockWeight
+        this.sandSnowWeight = sandSnowWeight
+    }
+
+    fun toTerrainSample(): TerrainSample = TerrainSample(
+        height = height,
+        biome = biome,
+        r = r,
+        g = g,
+        b = b,
+        roughness = roughness,
+        lavaGlow = lavaGlow,
+        waterDepth = waterDepth,
+        rockWeight = rockWeight,
+        sandSnowWeight = sandSnowWeight
+    )
+}
+
 enum class ExpandedZoneKind {
     FOREST,
     IRON_MINE,
@@ -428,11 +479,43 @@ object WorldGeography {
         }
     }
 
+    private val modeBuildRwLock = java.util.concurrent.locks.ReentrantReadWriteLock()
+
     fun setMapMode(mode: WorldMapMode) {
-        synchronized(mapModeLock) {
-            if (activeMapMode == mode) return
-            activeMapMode = mode
-            clearTierHeightCaches()
+        if (activeMapMode == mode) return
+        val wLock = modeBuildRwLock.writeLock()
+        wLock.lock()
+        try {
+            synchronized(mapModeLock) {
+                if (activeMapMode == mode) return
+                activeMapMode = mode
+                clearTierHeightCaches()
+            }
+        } finally {
+            wLock.unlock()
+        }
+    }
+
+    /**
+     * Executes [block] while holding a shared read-lock guaranteeing that [activeMapMode]
+     * and the tier height caches cannot be mutated or cleared mid-build by another thread.
+     * Multiple workers building the SAME [mode] run concurrently with zero contention.
+     */
+    fun <T> runInMapMode(mode: WorldMapMode, block: () -> T): T {
+        val rLock = modeBuildRwLock.readLock()
+        while (true) {
+            if (activeMapMode != mode) {
+                setMapMode(mode)
+            }
+            rLock.lock()
+            if (activeMapMode == mode) {
+                return try {
+                    block()
+                } finally {
+                    rLock.unlock()
+                }
+            }
+            rLock.unlock()
         }
     }
 
@@ -3141,7 +3224,7 @@ object WorldGeography {
      * Guarantees zero buildings, structures, mines, quarries, cabins, or river-obstructing props ever appear on a river.
      */
     fun isNearAnyExpandedRiver(x: Float, z: Float, extraMargin: Float = 0f): Boolean {
-        if (abs(x) > HALF_W || abs(z) > HALF_D) return false
+        if (abs(x) > activeHalfW || abs(z) > activeHalfD) return false
         val rOut = riverQueryTls.get()!!
         for (river in expandedRivers) {
             if (x < river.minX - extraMargin || x > river.maxX + extraMargin ||
@@ -3160,8 +3243,8 @@ object WorldGeography {
      * or 14 Scenic Expanded Lakes (for underwater shadow culling), or null if on dry land.
      */
     fun expandedWaterSurfaceYOrNull(x: Float, z: Float): Float? {
-        if (abs(x) < 300f && abs(z) < 300f) return null
-        if (abs(x) > HALF_W || abs(z) > HALF_D) return null
+        if (!isCentralSeaMode && abs(x) < 300f && abs(z) < 300f) return null
+        if (abs(x) > activeHalfW || abs(z) > activeHalfD) return null
         for (lake in expandedLakes) {
             if (abs(x - lake.x) > lake.maxBoundR || abs(z - lake.z) > lake.maxBoundR) continue
             if (lake.normDist(x, z) < 1.12f) return lake.waterY
@@ -3204,7 +3287,7 @@ object WorldGeography {
                 continue
             }
             val mask = continentMask(cx, cz)
-            if (!mask.isFinite() || mask <= 0.02f) {
+            if (!mask.isFinite() || mask <= 0.03f) {
                 raw[i] = oceanY
                 continue
             }
@@ -3216,8 +3299,8 @@ object WorldGeography {
             val hR = sampleNaturalContinentBaseElevation(cx + nx * bankOff, cz + nz * bankOff)
             val cutDown = lerp(1.05f, 1.95f, smoothstep(0.05f, 0.35f, t))
             val baseWy = max(oceanY, min(hC, min(hL, hR)) - cutDown)
-            // Smoothly converge to exact ocean surface level y = -0.85f as the river reaches the coast!
-            val coastFade = smoothstep(0.03f, 0.24f, mask)
+            // Smoothly converge to exact ocean surface level y = -0.85f before the shoreline!
+            val coastFade = smoothstep(0.04f, 0.28f, mask)
             val candidate = lerp(oceanY, baseWy, coastFade)
             raw[i] = if (candidate.isFinite()) candidate else oceanY
         }
@@ -3236,7 +3319,7 @@ object WorldGeography {
             }
             val avg = if (w > 0f) acc / w else oceanY
             val cx = river.ptsX[i]; val cz = river.ptsZ[i]
-            val coastFade = if (cx.isFinite() && cz.isFinite()) smoothstep(0.02f, 0.20f, continentMask(cx, cz)) else 0f
+            val coastFade = if (cx.isFinite() && cz.isFinite()) smoothstep(0.035f, 0.24f, continentMask(cx, cz)) else 0f
             val finalY = lerp(oceanY, avg, coastFade)
             smooth[i] = if (finalY.isFinite()) finalY else oceanY
         }
@@ -4578,7 +4661,7 @@ object WorldGeography {
             WorldLandmarkPoint("spear_barracks", "아노 창병 병영", "창병 전용 병영 · 2층 창병 본관 · 장창 찌르기 훈련장 · 창 무기고 · 창병대", SPEAR_BARRACKS_X, SPEAR_BARRACKS_Z + 1f, 45f, 0xFF2E5DB8),
             WorldLandmarkPoint("cavalry_barracks", "아노 기병 훈련소", "기병 전용 훈련소 · 2층 왕립 마구간 · 타원 마장 질주 · 장애물 도약 · 기마 창병대", CAVALRY_BARRACKS_X, CAVALRY_BARRACKS_Z + 1f, 48f, 0xFF8C243B),
             WorldLandmarkPoint("siege_workshop", "아노 공성제작소", "대형 공성 병기 제작관 · 실시간 발사 투석기 · 공성추 · 공성탑 · 발리스타 · 대장간 · 공병대", SIEGE_WORKSHOP_X, SIEGE_WORKSHOP_Z + 1f, 48f, 0xFFD07A28),
-            WorldLandmarkPoint("armor_workshop", "아노 갑옷 제작소", "계단식 박공·반목조 황실 갑옷 길드홀 · 청록 구리 지붕·개방형 종루 첨탑 · 12날 상향 수차 구동 해머밀·돔형 열처리로·담금질 수조 · 철골 유리 아치 전시장·마상갑주 기사 조형물·풀플레이트 갑옷 4기 · 연마 숫돌·보급 마차 · 갑옷 장인 8명", ARMOR_WORKSHOP_X, ARMOR_WORKSHOP_Z + 1f, 46f, 0xFF3E7A9E),
+            WorldLandmarkPoint("armor_workshop", "아노 갑옷 제작소", "뉘른베르크 7단 계단식 벽돌 박공 갑옷 길드관 · 16.8m 청동 구리 양파돔 종탑·3D 강철 흉갑 간판 · 서측 수로 4.8m 대형 물레방아·수력 트립해머·벌집형 벽돌 가마·풀무·14.2m 벽돌 굴뚝 · 동북 목조 갤러리·사파이어 벨벳 갑주 전시장(풀플레이트 5기) · 동남 갑옷 시험대·숫돌·기중기·청금 마차 · 구리 돔 우물 · 갑옷 장인 8명", ARMOR_WORKSHOP_X, ARMOR_WORKSHOP_Z + 1f, 46f, 0xFF2B5BA8),
             WorldLandmarkPoint("arrow_workshop", "아노 화살 제작소", "2층 반목조 왕립 궁시 공방 · 개방형 화살 깃·촉 작업대 · 주목나무 활 건조·진열관 · 화살 시험 사격 과녁 · 군수 화살 마차 · 궁시 장인", ARROW_WORKSHOP_X, ARROW_WORKSHOP_Z + 1f, 46f, 0xFF2F7D4A),
             WorldLandmarkPoint("pike_workshop", "아노 장창 제작소", "2층 석조·반목조 왕립 장창 공방 · 창날 화덕·모루·담금질 수조 · 물푸레 창대 선반 작업대 · 28자루 장창·할버드 진열관 · 군수 장창 마차 · 장창 장인", PIKE_WORKSHOP_X, PIKE_WORKSHOP_Z + 1f, 46f, 0xFF2B5698),
             WorldLandmarkPoint("cannon_workshop", "아노 대포 제작소", "초정밀 24각 청동 주조 로툰다·청록 구리 립 돔·도가니 모노레일 · 16.2m 철띠 팔각 굴뚝(실시간 연기) · 톱니바퀴 수직 포신 천공탑·반사로·용해 구덩이(실시간 불꽃·불티) · 철도 턴테이블·포신 대차 · 요새 시사 포대·돌고래 손잡이 청동 대포 3문 · 포병 마차·공성 박격포·주조공 8명", CANNON_WORKSHOP_X, CANNON_WORKSHOP_Z + 1f, 48f, 0xFFB8452C),
@@ -4591,9 +4674,9 @@ object WorldGeography {
             WorldLandmarkPoint("brick_factory", "아노 벽돌 공장", "빅토리아 호프만 연속 윤요(3연 아치 불꽃 가마) · 15m 테이퍼드 벽돌 굴뚝 · 점토 성형관·반죽기·점토 수비 수조 · 개방형 생벽돌 건조장 2동 · 협궤 가마 레일·벽돌 화차 · 벽돌 마차 · 벽돌공 8명", BRICK_FACTORY_X, BRICK_FACTORY_Z + 1f, 48f, 0xFFC84B31),
             WorldLandmarkPoint("engineer_camp", "아노 공병 훈련소", "8각 총안 석조 요새 본관·청동 구리 측량 돔 · 반원형 강철 아치 배럴볼트 공병 조립고 · 도하 훈련 수로·부교·A형 항타기 · 보방식 토루·개비온·모래주머니·거마 · 공성 사다리·공병 마차 · 왕립 공병 8명", ENGINEER_CAMP_X, ENGINEER_CAMP_Z + 1f, 48f, 0xFF3E6A9C),
             WorldLandmarkPoint("scout_camp", "아노 척후병 훈련소", "통나무 목책·고상식(기둥) 정찰 본부 장가 · 14.5m 개방 격자 6각 목조 봉화 망루(실시간 봉화 불꽃·망원경·수기 신호대) · 3동 원뿔 야전 천막·모닥불 솥 · 전서구 비둘기장 · 수로 균형대·암벽·위장 포복·과녁 사격장 · 척후병 8명", SCOUT_CAMP_X, SCOUT_CAMP_Z + 1f, 48f, 0xFF2E7842),
-            WorldLandmarkPoint("tavern", "아노 주점", "3층 돌출 반목조 대주점 본관·쌍둥이 벽돌 굴뚝 · 청록 구리 양파돔 8각 모퉁이 포탑·3D 황금 거품 맥주잔 간판 · 동측 오크통 저장고·야외 생맥주 바 · 포도덩굴 비어가든 파고라·4열 테이블·등불 · 야외 통구이 모닥불(실시간 불꽃) · 말 급수대·맥주통 마차 · 주점 주인·손님 10명", TAVERN_X, TAVERN_Z + 1f, 44f, 0xFFD98B2B),
+            WorldLandmarkPoint("tavern", "아노 주점", "벨 에포크 3층 와인빛 벽돌·석회석 아케이드 대주점 · 18.6m 4면 시계·청동 종탑·황금 맥주잔 간판 · 동측 쌍둥이 구리 양조솥 돔·야외 황동 생맥주 바 · 서남 8각 빅토리아 밴드스탠드 정자·줄무늬 파라솔 비어가든 · 8각 석조 통구이 화덕(실시간 불꽃) · 오크통 분수대·살바퀴 마차 · 주점 직원·손님 10명", TAVERN_X, TAVERN_Z + 1f, 44f, 0xFFD98B2B),
             WorldLandmarkPoint("orchard", "아노 과수원", "24그루 사과·배·복숭아 과수 숲 · 2층 사과주 양조·선별관 · 수확 사다리·과일 마차 · 양봉장 · 농부", ORCHARD_X, ORCHARD_Z + 1f, 46f, 0xFF66A832),
-            WorldLandmarkPoint("sawmill", "아노 제재소", "실시간 회전 물레방아 수로 · 개방형 제재소 본관 · 목재 기중기 · 통나무·각재 건조장 · 벌목·제재공", SAWMILL_X, SAWMILL_Z + 1f, 46f, 0xFFA8763E),
+            WorldLandmarkPoint("sawmill", "아노 제재소", "2층 반목조 제재소 본관·3D 원형 톱날 길드 간판·채광창 모니터 지붕 · 4날 왕복 갱쏘·톱니 기어·모노레일 호이스트 · 실시간 회전 20버킷 물레방아·석조 아치 수로·고각 수로교·수문·폭포·원목 침수 연못 · 목재 기중기·판재 건조장·숫돌·12살 목재 마차 · 참나무·주목 숲 · 제재공 6명", SAWMILL_X, SAWMILL_Z + 1f, 46f, 0xFFA8763E),
             WorldLandmarkPoint("clinic", "아노 의료소", "2층 적십자 중앙 병원관 · 구리 돔 종탑 · 약초 치유 정원·온실 · 구급 마차 · 의사와 간호사", CLINIC_X, CLINIC_Z + 1f, 44f, 0xFFD63B3B),
             WorldLandmarkPoint("small_warehouse", "소형 창고", "단층 반목조 소형 보관고 · 다락 도르래·곡물 자루 · 목재 하역대 · 수레와 오크통", SMALL_WAREHOUSE_X, SMALL_WAREHOUSE_Z + 1f, 34f, 0xFFC28C4E),
             WorldLandmarkPoint("medium_warehouse", "중형 창고", "2층 붉은 벽돌 상업 창고 · 쌍둥이 호이스트·회전 크레인 · 덮개 화물 마차 · 하역장 · 검수원", MEDIUM_WAREHOUSE_X, MEDIUM_WAREHOUSE_Z + 1f, 42f, 0xFFB8633B),
@@ -4604,7 +4687,7 @@ object WorldGeography {
             WorldLandmarkPoint("pottery", "아노 도예 공방", "2층 도예·유약 공방관 · 물레 작업장 4기 · 쌍둥이 돔 벽돌 가마 · 점토 수비조 · 청자·백자·테라코타 건조대 · 도공", POTTERY_X, POTTERY_Z + 1f, 44f, 0xFFCC6838),
             WorldLandmarkPoint("glassworks", "아노 유리 제작소", "채광창 붉은 벽돌 유리 본관 · 원뿔형 대형 유리 용해 가마 굴뚝 · 규사 모래 저장고 · 유리 블로잉 작업대·냉각 수조 · 판유리·스테인드글라스 진열관 · 유리 장인", GLASSWORKS_X, GLASSWORKS_Z + 1f, 46f, 0xFF56C2DC),
             WorldLandmarkPoint("carriage_workshop", "아노 마차 제작소", "2층 반목조 마차 조립 본관 · 바퀴 인양 크레인 · 수레바퀴·철테 대장간·냉각 수조 · 완성 왕실 금장 마차·조립 차대·포장 마차·2륜 전령 마차 · 마차 장인", CARRIAGE_WORKSHOP_X, CARRIAGE_WORKSHOP_Z + 1f, 46f, 0xFFB8793A),
-            WorldLandmarkPoint("mushroom_farm", "아노 버섯 재배장", "2층 균사 접종·건조 본관 · 그늘 버섯 재배사 2동 · 참나무 원목 표고 재배장 · 원목 침수 수조 · 햇볕 건조대·수확 마차 · 재배 농부", MUSHROOM_FARM_X, MUSHROOM_FARM_Z + 1f, 44f, 0xFF8E6A42),
+            WorldLandmarkPoint("mushroom_farm", "아노 버섯 재배장", "반목조 균사 접종·건조 본관·구리 첨탑 환기구 · 분무 관수 버섯 재배사 2동 · 덩굴 파고라 참나무 표고 원목장 · 석조 침수 수조·펌프 · 건조 가랜드·황동 저울·수확 수레", MUSHROOM_FARM_X, MUSHROOM_FARM_Z + 1f, 44f, 0xFF8E6A42),
             WorldLandmarkPoint("silkworm_farm", "아노 누에 농가", "2층 통풍 잠실 본관 · 뽕나무 과수원 14그루 · 대나무 누에 채반 · 고치 삶기·제사 가마솥 · 실뽑기 물레 · 누에 농부", SILKWORM_FARM_X, SILKWORM_FARM_Z + 1f, 45f, 0xFF7CB84E),
             WorldLandmarkPoint("weaving_mill", "아노 직조 공장", "톱니 채광창 붉은 벽돌 방직공장 · 대형 굴뚝·증기 플라이휠 · 동력 베틀 3기 · 4색 천연 염색 수조 · 오색 비단 건조대 · 직공", WEAVING_MILL_X, WEAVING_MILL_Z + 1f, 46f, 0xFF3A6FA8),
             WorldLandmarkPoint("garment_workshop", "아노 의류 제작소", "프랑스식 망사르 지붕 양장 본관 · 고급 비단 재단실 · 6기 마네킹 의상 쇼룸 · 의복 행거 · 중앙 정원 분수 · 재단사와 재봉사", GARMENT_WORKSHOP_X, GARMENT_WORKSHOP_Z + 1f, 44f, 0xFFB83E5E),
@@ -5575,7 +5658,7 @@ object WorldGeography {
         val dxV = max(0f, abs(x) - VILLAGE_HALF_W)
         val dzV = max(0f, abs(z) - VILLAGE_HALF_D)
         val distOutsideVillage = hypot(dxV, dzV)
-        if (distOutsideVillage <= 0.01f) return -0.06f
+        if (!isCentralSeaMode && distOutsideVillage <= 0.01f) return -0.06f
 
         val mask = continentMask(x, z)
         if (mask <= 0f) return -(mask * -195f).coerceIn(1.5f, 160f)
@@ -5586,7 +5669,7 @@ object WorldGeography {
         var elev = mask * 76f + inland * nMacro * 55f + inland * (nDetail - 0.5f) * 18f
         val alpineBeltAurelia = aureliaInnerAlpineBelt(x, z)
         elev += inland * alpineBeltAurelia * (0.45f + 0.85f * ridge) * 360f
-        if (distOutsideVillage < 360f) {
+        if (!isCentralSeaMode && distOutsideVillage < 360f) {
             val blend = smoothstep(0f, 360f, distOutsideVillage)
             val edgeLift = smoothstep(0f, 14f, distOutsideVillage)
             val apronH = lerp(-0.04f, 0.0f, edgeLift)
@@ -5689,22 +5772,38 @@ object WorldGeography {
         return elev
     }
 
+    private val sampleTerrainTls = object : ThreadLocal<TerrainSampleOut>() {
+        override fun initialValue(): TerrainSampleOut = TerrainSampleOut()
+    }
+
     /**
      * Samples complete 3D terrain elevation, biome classification, linear-ready surface color,
      * roughness, lava glow, and water depth at any world coordinate (x, z).
      */
     fun sampleTerrain(x: Float, z: Float): TerrainSample {
+        val out = sampleTerrainTls.get()!!
+        sampleTerrainInto(x, z, out)
+        return out.toTerrainSample()
+    }
+
+    /**
+     * Zero-allocation terrain sampler for tight terrain-grid and atlas pixel generation loops.
+     * Produces 100% identical values to [sampleTerrain] without allocating per-vertex objects.
+     */
+    fun sampleTerrainInto(x: Float, z: Float, out: TerrainSampleOut) {
         // 0. Exact seamless valley cradle for the untouched Anno 1800 village (144 x 124) — immediate early-out!
+        // In CENTRAL_SEA mode (0, 0) is the deep center of the circular sea — never emit a village island plateau there!
         val dxV = max(0f, abs(x) - VILLAGE_HALF_W)
         val dzV = max(0f, abs(z) - VILLAGE_HALF_D)
         val distOutsideVillage = fastDist(dxV, dzV)
-        if (distOutsideVillage <= 0.01f) {
-            return TerrainSample(
+        if (!isCentralSeaMode && distOutsideVillage <= 0.01f) {
+            out.set(
                 height = -0.06f,
                 biome = WorldBiome.TEMPERATE_PLAINS,
                 r = 0.337f, g = 0.404f, b = 0.200f,
                 roughness = 0.88f, lavaGlow = 0f, waterDepth = 0f
             )
+            return
         }
 
         val mask = continentMask(x, z)
@@ -5726,7 +5825,7 @@ object WorldGeography {
                 if (isTropical) {
                     val t = (depth / 24f).coerceIn(0f, 1f)
                     val reefRipple = fbm(x * 0.0032f - 5.4f, z * 0.0032f + 9.2f, 3) * 0.14f
-                    return TerrainSample(
+                    out.set(
                         height = -depth,
                         biome = WorldBiome.CORAL_REEF,
                         r = lerp(0.24f, 0.07f, t) + reefRipple * 0.35f,
@@ -5736,10 +5835,11 @@ object WorldGeography {
                         lavaGlow = 0f,
                         waterDepth = depth
                     )
+                    return
                 }
             }
             val t = (depth / 120f).coerceIn(0f, 1f)
-            return TerrainSample(
+            out.set(
                 height = -depth,
                 biome = if (depth < 22f) WorldBiome.CORAL_REEF else WorldBiome.DEEP_OCEAN,
                 r = lerp(0.11f, 0.03f, t),
@@ -5749,6 +5849,7 @@ object WorldGeography {
                 lavaGlow = 0f,
                 waterDepth = depth
             )
+            return
         }
 
         val nMacro = fbm(x * 0.00075f + 2.3f, z * 0.00075f - 6.1f, 4)
@@ -5779,7 +5880,7 @@ object WorldGeography {
                     val ashR = 0.20f + nDetail * 0.06f
                     val ashG = 0.19f + nDetail * 0.05f
                     val ashB = 0.19f + nDetail * 0.05f
-                    return TerrainSample(
+                    out.set(
                         height = elevI,
                         biome = WorldBiome.VOLCANO_CALDERA,
                         r = lerp(ashR, 0.96f, lavaG),
@@ -5791,11 +5892,12 @@ object WorldGeography {
                         rockWeight = 0.90f,
                         sandSnowWeight = 0f
                     )
+                    return
                 }
                 UninhabitedIslandBiome.CORAL_ATOLL -> {
                     val elevI = 3.5f + mask * 26f + inlandIsl * nDetail * 10f
                     val palmT = smoothstep(0.20f, 0.44f, mask)
-                    return TerrainSample(
+                    out.set(
                         height = elevI,
                         biome = if (palmT > 0.55f) WorldBiome.TROPICAL_RAINFOREST else WorldBiome.SANDY_BEACH,
                         r = lerp(0.92f, 0.32f, palmT * 0.75f) + (nDetail - 0.5f) * 0.04f,
@@ -5805,11 +5907,12 @@ object WorldGeography {
                         rockWeight = 0.04f,
                         sandSnowWeight = lerp(0.94f, 0.18f, palmT)
                     )
+                    return
                 }
                 UninhabitedIslandBiome.TROPICAL_JUNGLE -> {
                     val elevI = mask * 68f + inlandIsl * (nMacro * 58f + ridge * 62f)
                     val beachT = 1f - smoothstep(0.04f, 0.16f, mask)
-                    return TerrainSample(
+                    out.set(
                         height = elevI,
                         biome = if (beachT > 0.5f) WorldBiome.SANDY_BEACH else WorldBiome.TROPICAL_RAINFOREST,
                         r = lerp(0.15f + nDetail * 0.07f, 0.86f, beachT),
@@ -5819,12 +5922,13 @@ object WorldGeography {
                         rockWeight = lerp(0.14f, 0.05f, beachT),
                         sandSnowWeight = beachT * 0.90f
                     )
+                    return
                 }
                 UninhabitedIslandBiome.GOLDEN_DUNE -> {
                     val duneW = sin(x * 0.015f + z * 0.010f + nDetail * 3.4f) * 0.5f + 0.5f
                     val crest = 1f - abs(duneW * 2f - 1f)
                     val elevI = 4.5f + mask * 34f + inlandIsl * (crest * 34f + nMacro * 24f)
-                    return TerrainSample(
+                    out.set(
                         height = elevI,
                         biome = WorldBiome.DESERT_DUNES,
                         r = 0.88f + (crest - 0.5f) * 0.07f + (nDetail - 0.5f) * 0.04f,
@@ -5833,13 +5937,14 @@ object WorldGeography {
                         roughness = 0.80f, lavaGlow = 0f, waterDepth = 0f,
                         rockWeight = 0.05f, sandSnowWeight = 0.94f
                     )
+                    return
                 }
                 UninhabitedIslandBiome.RED_MESA -> {
                     val rawH = mask * 95f + inlandIsl * (nMacro * 68f + 35f)
                     val stepH = floor(rawH / 26f) * 26f + 16f
                     val elevI = lerp(rawH, stepH, 0.76f)
                     val strata = sin(elevI * 0.22f) * 0.5f + 0.5f
-                    return TerrainSample(
+                    out.set(
                         height = elevI,
                         biome = WorldBiome.CANYON_MESA,
                         r = lerp(0.62f, 0.82f, strata) + (nDetail - 0.5f) * 0.05f,
@@ -5848,11 +5953,12 @@ object WorldGeography {
                         roughness = 0.86f, lavaGlow = 0f, waterDepth = 0f,
                         rockWeight = 0.92f, sandSnowWeight = 0.08f
                     )
+                    return
                 }
                 UninhabitedIslandBiome.ARCTIC_GLACIER -> {
                     val elevI = mask * 76f + inlandIsl * (ridge * 128f + nMacro * 42f)
                     val iceT = smoothstep(0.08f, 0.42f, mask)
-                    return TerrainSample(
+                    out.set(
                         height = elevI,
                         biome = WorldBiome.GLACIER_ICE,
                         r = lerp(0.68f, 0.91f, iceT) + (nDetail - 0.5f) * 0.04f,
@@ -5862,12 +5968,13 @@ object WorldGeography {
                         rockWeight = (1f - iceT) * 0.35f,
                         sandSnowWeight = 0.72f + iceT * 0.28f
                     )
+                    return
                 }
                 UninhabitedIslandBiome.EMERALD_FJORD_CLIFF -> {
                     val elevI = mask * 84f + inlandIsl * (ridge * 112f + nMacro * 46f)
                     val cliffT = smoothstep(0.05f, 0.22f, mask)
                     val peakRock = smoothstep(108f, 158f, elevI)
-                    return TerrainSample(
+                    out.set(
                         height = elevI,
                         biome = if (cliffT < 0.45f) WorldBiome.COASTAL_CLIFF else WorldBiome.BOREAL_TAIGA,
                         r = lerp(0.36f, lerp(0.20f, 0.42f, peakRock), cliffT) + (nDetail - 0.5f) * 0.06f,
@@ -5877,6 +5984,7 @@ object WorldGeography {
                         rockWeight = lerp(0.88f, 0.28f + peakRock * 0.62f, cliffT),
                         sandSnowWeight = 0.04f
                     )
+                    return
                 }
                 UninhabitedIslandBiome.WILDFLOWER_SANCTUARY -> {
                     val elevI = mask * 54f + inlandIsl * (nMacro * 38f + nDetail * 14f)
@@ -5885,7 +5993,7 @@ object WorldGeography {
                     val fR = lerp(0.34f, 0.64f, bloomPatch * 0.55f)
                     val fG = lerp(0.48f, 0.50f, bloomPatch * 0.55f)
                     val fB = lerp(0.21f, 0.42f, bloomPatch * 0.55f)
-                    return TerrainSample(
+                    out.set(
                         height = elevI,
                         biome = if (beachT > 0.5f) WorldBiome.SANDY_BEACH else WorldBiome.TEMPERATE_PLAINS,
                         r = lerp(fR, 0.85f, beachT),
@@ -5894,11 +6002,12 @@ object WorldGeography {
                         roughness = 0.86f, lavaGlow = 0f, waterDepth = 0f,
                         rockWeight = 0.06f, sandSnowWeight = beachT * 0.86f
                     )
+                    return
                 }
                 UninhabitedIslandBiome.MANGROVE_LAGOON -> {
                     val elevI = 2.8f + mask * 22f + inlandIsl * nMacro * 18f
                     val siltT = 1f - smoothstep(0.06f, 0.30f, mask)
-                    return TerrainSample(
+                    out.set(
                         height = elevI,
                         biome = WorldBiome.WETLAND_MARSH,
                         r = lerp(0.20f, 0.30f, siltT) + nDetail * 0.06f,
@@ -5908,11 +6017,12 @@ object WorldGeography {
                         lavaGlow = 0f, waterDepth = 0f,
                         rockWeight = 0.12f, sandSnowWeight = 0.08f
                     )
+                    return
                 }
                 UninhabitedIslandBiome.BASALT_SEA_STACKS -> {
                     val elevI = mask * 98f + inlandIsl * (ridge * 145f + nMacro * 42f)
                     val mossT = smoothstep(0.28f, 0.62f, nMacro) * (1f - smoothstep(95f, 155f, elevI))
-                    return TerrainSample(
+                    out.set(
                         height = elevI,
                         biome = WorldBiome.COASTAL_CLIFF,
                         r = lerp(0.24f, 0.28f, mossT) + (nDetail - 0.5f) * 0.05f,
@@ -5922,6 +6032,7 @@ object WorldGeography {
                         rockWeight = lerp(0.94f, 0.48f, mossT),
                         sandSnowWeight = 0.02f
                     )
+                    return
                 }
             }
         }
@@ -6354,7 +6465,7 @@ object WorldGeography {
             val ashR = lerp(0.24f, 0.14f, volcanoFactor) + nDetail * 0.05f
             val ashG = lerp(0.22f, 0.13f, volcanoFactor) + nDetail * 0.04f
             val ashB = lerp(0.20f, 0.13f, volcanoFactor) + nDetail * 0.04f
-            return TerrainSample(
+            out.set(
                 height = elev,
                 biome = WorldBiome.VOLCANO_CALDERA,
                 r = lerp(ashR, 0.96f, lavaGlow),
@@ -6366,13 +6477,14 @@ object WorldGeography {
                 rockWeight = (1f - lavaGlow * 0.5f).coerceIn(0.4f, 1f),
                 sandSnowWeight = 0f
             )
+            return
         }
 
         // 2. Polar Glaciers & Ice Caps (smooth frost transition into tundra/taiga; rivers cut cleanly through!)
         val glacierBlend = smoothstep(0.36f, 0.72f, polarFactor)
         if (glacierBlend > 0.50f && zoneWaterDepth <= 0.05f) {
             val iceT = smoothstep(0.45f, 0.92f, glacierBlend)
-            return TerrainSample(
+            out.set(
                 height = elev,
                 biome = WorldBiome.GLACIER_ICE,
                 r = lerp(0.68f, 0.90f, iceT),
@@ -6382,6 +6494,7 @@ object WorldGeography {
                 rockWeight = (1f - iceT) * 0.35f,
                 sandSnowWeight = 0.65f + iceT * 0.35f
             )
+            return
         }
 
         // 3. Snow-Capped Alpine Mountain Ranges (let river channels cut cleanly through!)
@@ -6392,7 +6505,7 @@ object WorldGeography {
             val baseR = lerp(0.38f, 0.52f, rockT)
             val baseG = lerp(0.42f, 0.50f, rockT)
             val baseB = lerp(0.28f, 0.48f, rockT)
-            return TerrainSample(
+            out.set(
                 height = elev,
                 biome = WorldBiome.ALPINE_MOUNTAIN,
                 r = lerp(baseR, 0.91f, snowT),
@@ -6403,13 +6516,14 @@ object WorldGeography {
                 rockWeight = (1f - snowT) * 0.88f,
                 sandSnowWeight = snowT * 0.95f
             )
+            return
         }
 
         // 4. Sandy Beaches & Coastal Cliffs / Fjords (strictly along true ocean coastlines)
         if (elev < 13.5f && mask < 0.16f && distOutsideVillage > 260f && zoneWaterDepth <= 0.05f) {
             val shoreT = 1f - smoothstep(4.5f, 13.5f, elev)
             if (inNordheim > 0.35f) {
-                return TerrainSample(
+                out.set(
                     height = elev,
                     biome = WorldBiome.COASTAL_CLIFF,
                     r = 0.36f + nDetail * 0.08f,
@@ -6418,13 +6532,14 @@ object WorldGeography {
                     roughness = 0.88f, lavaGlow = 0f, waterDepth = 0f,
                     rockWeight = 0.88f, sandSnowWeight = 0.05f
                 )
+                return
             }
             val sqBeach = currentSandQuarrySiteCache
             val nearSandQuarry = sqBeach != null &&
                 abs(x - sqBeach.centerX) < 94f && abs(z - sqBeach.centerZ) < 94f &&
                 hypot(x - sqBeach.centerX, z - sqBeach.centerZ) < 88f
             if (wetlandMask > 0.40f && !nearSandQuarry) {
-                return TerrainSample(
+                out.set(
                     height = elev,
                     biome = WorldBiome.WETLAND_MARSH,
                     r = 0.23f + nDetail * 0.06f,
@@ -6433,10 +6548,11 @@ object WorldGeography {
                     roughness = 0.55f, lavaGlow = 0f, waterDepth = 0f,
                     rockWeight = 0.15f, sandSnowWeight = 0.10f
                 )
+                return
             }
             val quarryBoost = if (nearSandQuarry) 1f else 0f
             val sandT = max(shoreT, quarryBoost * 0.92f)
-            return TerrainSample(
+            out.set(
                 height = elev,
                 biome = WorldBiome.SANDY_BEACH,
                 r = lerp(0.55f, 0.85f, sandT) + (nDetail - 0.5f) * 0.05f,
@@ -6445,6 +6561,7 @@ object WorldGeography {
                 roughness = 0.80f, lavaGlow = 0f, waterDepth = 0f,
                 rockWeight = 0.06f, sandSnowWeight = max(0.88f * shoreT + 0.12f, quarryBoost * 0.94f)
             )
+            return
         }
 
         // Compute base continental biome color & PBR parameters, then seamlessly blend all specialized zones
@@ -6697,7 +6814,7 @@ object WorldGeography {
             }
         }
 
-        return TerrainSample(
+        out.set(
             height = elev,
             biome = finalBiome,
             r = finalR, g = finalG, b = finalB,
@@ -6740,12 +6857,13 @@ object WorldGeography {
         val atlasD = activeWorldDepth
 
         fun fillAtlasRows(yStart: Int, yEnd: Int) {
+            val s = TerrainSampleOut()
             for (py in yStart until yEnd) {
                 val wz = ((py + 0.5f) / mh - 0.5f) * atlasD
                 val rowOff = py * mw
                 for (px in 0 until mw) {
                     val wx = ((px + 0.5f) / mw - 0.5f) * atlasW
-                    val s = sampleTerrain(wx, wz)
+                    sampleTerrainInto(wx, wz, s)
                     val i = rowOff + px
                     heights[i] = s.height
                     if (s.biome == WorldBiome.RIVER_LAKE && s.waterDepth > 0.25f) {
@@ -6806,7 +6924,14 @@ object WorldGeography {
      * Ocean Bathymetry & Shoreline Map (for real-time ocean foam & coral-reef water shading).
      * Reuses cached pixel arrays per WorldMapMode so MapSelection preview and 3D world entry never compute twice.
      */
-    fun generateAtlasAndBathymetryBitmaps(pool: ExecutorService? = null): Pair<Bitmap, Bitmap> {
+    fun generateAtlasAndBathymetryBitmaps(pool: ExecutorService? = null): Pair<Bitmap, Bitmap> =
+        submitAtlasAndBathymetryBitmaps(pool).invoke()
+
+    /**
+     * Non-blocking strip submitter for Atlas & Ocean Bathymetry bitmaps:
+     * directly submits row strips into [pool] without holding any pool worker blocked on nested futures!
+     */
+    fun submitAtlasAndBathymetryBitmaps(pool: ExecutorService? = null): () -> Pair<Bitmap, Bitmap> {
         // 1. UI World Atlas Minimap (400 x 200 for 2:1 Real Earth; 360 x 240 for 3:2 Central Sea; 300 x 240 for others)
         val mw = when {
             isRealEarthMode -> 400
@@ -6824,11 +6949,13 @@ object WorldGeography {
         val cachedAtlas = cachedAtlasPixelsByMode[modeIdx]
         val cachedBathy = cachedBathyPixelsByMode[modeIdx]
         if (cachedAtlas != null && cachedBathy != null) {
-            val atlasBmp = Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888)
-            atlasBmp.setPixels(cachedAtlas, 0, mw, 0, 0, mw, mh)
-            val bathyBmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
-            bathyBmp.setPixels(cachedBathy, 0, bw, 0, 0, bw, bh)
-            return atlasBmp to bathyBmp
+            return {
+                val atlasBmp = Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888)
+                atlasBmp.setPixels(cachedAtlas, 0, mw, 0, 0, mw, mh)
+                val bathyBmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+                bathyBmp.setPixels(cachedBathy, 0, bw, 0, 0, bw, bh)
+                atlasBmp to bathyBmp
+            }
         }
         val needAtlas = cachedAtlas == null
         val heights = if (needAtlas) FloatArray(mw * mh) else FloatArray(0)
@@ -6840,12 +6967,13 @@ object WorldGeography {
         val atlasW = activeWorldWidth
         val atlasD = activeWorldDepth
         fun fillAtlasRows(yStart: Int, yEnd: Int) {
+            val s = TerrainSampleOut()
             for (py in yStart until yEnd) {
                 val wz = ((py + 0.5f) / mh - 0.5f) * atlasD
                 val rowOff = py * mw
                 for (px in 0 until mw) {
                     val wx = ((px + 0.5f) / mw - 0.5f) * atlasW
-                    val s = sampleTerrain(wx, wz)
+                    sampleTerrainInto(wx, wz, s)
                     val i = rowOff + px
                     heights[i] = s.height
                     if (s.biome == WorldBiome.RIVER_LAKE && s.waterDepth > 0.25f) {
@@ -6914,59 +7042,67 @@ object WorldGeography {
                     val r = (depthNorm * 255f).toInt().coerceIn(0, 255)
                     val g = (reefFactor * 255f).toInt().coerceIn(0, 255)
                     val b = (polar * 255f).toInt().coerceIn(0, 255)
-                    bathyPx[rowOff + px] = Color.argb(255, r, g, b)
+                    bathyPx[rowOff + px] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
                 }
             }
         }
 
-        if (pool != null) {
+        val futs = if (pool != null) {
             val strips = 8
-            val futs = ArrayList<java.util.concurrent.Future<Unit>>(if (needAtlas) strips * 2 else strips)
+            val list = ArrayList<java.util.concurrent.Future<Unit>>(if (needAtlas) strips * 2 else strips)
             for (s in 0 until strips) {
                 if (needAtlas) {
                     val ay0 = (mh * s) / strips; val ay1 = (mh * (s + 1)) / strips
-                    futs.add(pool.submit(Callable { fillAtlasRows(ay0, ay1) }))
+                    list.add(pool.submit(Callable { fillAtlasRows(ay0, ay1) }))
                 }
                 val by0 = (bh * s) / strips; val by1 = (bh * (s + 1)) / strips
-                futs.add(pool.submit(Callable { fillBathyRows(by0, by1) }))
+                list.add(pool.submit(Callable { fillBathyRows(by0, by1) }))
             }
-            for (f in futs) f.get()
+            list
         } else {
-            if (needAtlas) fillAtlasRows(0, mh)
-            fillBathyRows(0, bh)
+            null
         }
 
-        val atlasPx = cachedAtlas ?: IntArray(mw * mh).also { pxArr ->
-            for (py in 0 until mh) {
-                val pyNext = (py + 1).coerceAtMost(mh - 1)
-                val rowOff = py * mw
-                val rowNext = pyNext * mw
-                for (px in 0 until mw) {
-                    val pxNext = (px + 1).coerceAtMost(mw - 1)
-                    val i = rowOff + px
-                    val shade = if (isWater[i]) {
-                        1.0f
-                    } else {
-                        val dh = (heights[i] - heights[rowOff + pxNext]) + (heights[i] - heights[rowNext + px])
-                        (1.0f + dh * 0.0042f).coerceIn(0.70f, 1.24f)
-                    }
-                    val r = (baseR[i] * shade * 255f).toInt().coerceIn(0, 255)
-                    val g = (baseG[i] * shade * 255f).toInt().coerceIn(0, 255)
-                    val b = (baseB[i] * shade * 255f).toInt().coerceIn(0, 255)
-                    pxArr[i] = Color.argb(255, r, g, b)
-                }
+        return {
+            if (futs != null) {
+                for (f in futs) f.get()
+            } else {
+                if (needAtlas) fillAtlasRows(0, mh)
+                fillBathyRows(0, bh)
             }
-            cachedAtlasPixelsByMode[modeIdx] = pxArr
+
+            val atlasPx = cachedAtlas ?: IntArray(mw * mh).also { pxArr ->
+                for (py in 0 until mh) {
+                    val pyNext = (py + 1).coerceAtMost(mh - 1)
+                    val rowOff = py * mw
+                    val rowNext = pyNext * mw
+                    for (px in 0 until mw) {
+                        val pxNext = (px + 1).coerceAtMost(mw - 1)
+                        val i = rowOff + px
+                        val shade = if (isWater[i]) {
+                            1.0f
+                        } else {
+                            val dh = (heights[i] - heights[rowOff + pxNext]) + (heights[i] - heights[rowNext + px])
+                            (1.0f + dh * 0.0042f).coerceIn(0.70f, 1.24f)
+                        }
+                        val r = (baseR[i] * shade * 255f).toInt().coerceIn(0, 255)
+                        val g = (baseG[i] * shade * 255f).toInt().coerceIn(0, 255)
+                        val b = (baseB[i] * shade * 255f).toInt().coerceIn(0, 255)
+                        pxArr[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                    }
+                }
+                cachedAtlasPixelsByMode[modeIdx] = pxArr
+            }
+            cachedBathyPixelsByMode[modeIdx] = bathyPx
+
+            val atlasBmp = Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888)
+            atlasBmp.setPixels(atlasPx, 0, mw, 0, 0, mw, mh)
+
+            val bathyBmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+            bathyBmp.setPixels(bathyPx, 0, bw, 0, 0, bw, bh)
+
+            atlasBmp to bathyBmp
         }
-        cachedBathyPixelsByMode[modeIdx] = bathyPx
-
-        val atlasBmp = Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888)
-        atlasBmp.setPixels(atlasPx, 0, mw, 0, 0, mw, mh)
-
-        val bathyBmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
-        bathyBmp.setPixels(bathyPx, 0, bw, 0, 0, bw, bh)
-
-        return atlasBmp to bathyBmp
     }
 
     /**
@@ -7413,7 +7549,7 @@ object WorldGeography {
             return "아노 공성제작소" to "대형 공성 병기 제작관 · 실시간 발사 투석기 · 공성추 · 공성탑 · 발리스타 · 주물 대장간 · 공병대"
         }
         if (distance < 420f && abs(x - ARMOR_WORKSHOP_X) < ARMOR_WORKSHOP_HALF_W + 22f && abs(z - ARMOR_WORKSHOP_Z) < ARMOR_WORKSHOP_HALF_D + 22f) {
-            return "아노 갑옷 제작소" to "왕립 갑옷 공방 · 쌍둥이 대장간 굴뚝 · 판금 화덕·모루·담금질 수조 · 풀플레이트 갑옷 진열관 · 갑옷 장인"
+            return "아노 갑옷 제작소" to "7단 계단식 벽돌 박공 갑옷 길드관 · 청동 구리 종탑·강철 흉갑 간판 · 4.8m 수력 물레방아 트립해머 대장간·벌집 가마 · 목조 갑주 전시장(풀플레이트 5기) · 시험대·구리 돔 우물 · 갑옷 장인 8명"
         }
         if (distance < 420f && abs(x - ARROW_WORKSHOP_X) < ARROW_WORKSHOP_HALF_W + 22f && abs(z - ARROW_WORKSHOP_Z) < ARROW_WORKSHOP_HALF_D + 22f) {
             return "아노 화살 제작소" to "왕립 궁시 공방 · 개방형 화살 깃·촉 작업장 · 주목나무 활 건조관 · 시험 사격 과녁 · 화살 보급 마차 · 궁시 장인"
@@ -7452,7 +7588,7 @@ object WorldGeography {
             return "아노 척후병 훈련소" to "통나무 목책 · 고상식 정찰 본부 · 14.5m 격자 목조 봉화 망루(실시간 불꽃) · 야전 천막·모닥불 · 전서구장 · 장애물·과녁 훈련장 · 척후병 8명"
         }
         if (distance < 420f && abs(x - TAVERN_X) < TAVERN_HALF_W + 22f && abs(z - TAVERN_Z) < TAVERN_HALF_D + 22f) {
-            return "아노 주점" to "3층 돌출 반목조 대주점 · 구리 양파돔 포탑·황금 맥주잔 간판 · 오크통 야외 바 · 포도덩굴 비어가든 파고라·등불 · 야외 통구이 화덕(실시간 불꽃) · 주점 주인·손님 10명"
+            return "아노 주점" to "벨 에포크 와인빛 벽돌 대주점 · 4면 시계·청동 종탑 · 쌍둥이 구리 양조관·황동 생맥주 바 · 8각 밴드스탠드 정자·파라솔 비어가든 · 통구이 화덕(실시간 불꽃) · 오크통 분수대 · 주점 직원·손님 10명"
         }
         if (distance < 420f && abs(x - ORCHARD_X) < ORCHARD_HALF_W + 22f && abs(z - ORCHARD_Z) < ORCHARD_HALF_D + 22f) {
             return "아노 과수원" to "사과·배·복숭아 24그루 과수 숲 · 2층 사과주 양조·선별관 · 양봉장 · 수확 마차 · 과수원 농부"
@@ -7491,7 +7627,7 @@ object WorldGeography {
             return "아노 마차 제작소" to "2층 반목조 마차 조립 본관 · 수레바퀴·철테 대장간 · 왕실 금장 마차·조립 차대·포장 상단 마차·2륜 전령 마차 · 마차 장인"
         }
         if (distance < 420f && abs(x - MUSHROOM_FARM_X) < MUSHROOM_FARM_HALF_W + 20f && abs(z - MUSHROOM_FARM_Z) < MUSHROOM_FARM_HALF_D + 20f) {
-            return "아노 버섯 재배장" to "2층 균사 접종·건조 본관 · 그늘 버섯 재배사 2동 · 참나무 원목 표고 재배장 · 원목 침수 수조 · 햇볕 건조대 · 재배 농부"
+            return "아노 버섯 재배장" to "반목조 균사 접종·건조 본관·구리 환기탑 · 분무 버섯 재배사 2동 · 덩굴 파고라 참나무 표고 원목장 · 석조 침수 수조·펌프 · 건조 가랜드·황동 저울·수확 수레"
         }
         if (distance < 420f && abs(x - SILKWORM_FARM_X) < SILKWORM_FARM_HALF_W + 20f && abs(z - SILKWORM_FARM_Z) < SILKWORM_FARM_HALF_D + 20f) {
             return "아노 누에 농가" to "2층 통풍 잠실 본관 · 뽕나무 밭 14그루 · 대나무 누에 채반 · 고치 삶기·제사 가마솥 · 실뽑기 작업장 · 누에 농부"

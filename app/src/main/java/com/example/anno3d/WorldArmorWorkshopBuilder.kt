@@ -1,6 +1,7 @@
 package com.example.anno3d
 
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -29,293 +30,255 @@ data class ArmorWorkerActor(
 )
 
 /**
- * Ultra-Precision Redesign of the Anno 1800 Royal Imperial Armor Workshop ("아노 갑옷 제작소")
- * — "Imperial Gothic-Renaissance Armorer's Stepped-Gable Guildhall, Waterwheel Hammer-Mill & Crystal Armory Pavilion" —
+ * Completely Redesigned Anno 1800 Nuremberg & Milanese Master Armorer's Guildhall
+ * ("아노 갑옷 제작소" — Stepped-Brick-Gable Guildhall, Verdigris-Copper Bell Tower,
+ * Giant 4.8m Waterwheel Trip-Hammer Plate Forge & Timber-Truss Royal Fitting Gallery).
  *
- * Completely distinct silhouette & color palette (warm ivory stucco, dark oak half-timbering,
- * dressed limestone, verdigris copper roofs, royal sapphire-blue & gilded heraldry):
- *  - Open Brick-and-Limestone Courtyard Wall with Wrought-Iron Lance-Tip Railings, Sculpted
- *    Knight-Helm Corner Piers, Grand East 12-Voussoir Triumphal Guild Archway & North/South Gates
- *  - NW Hero Landmark (-10.2, -7.8): 2.5-Story Stepped-Gable Imperial Armorer's Guildhall with
- *    triple arched limestone ground-floor loggia, overhanging half-timbered upper workshop with
- *    recessed 6-pane casement windows, Flemish crow-stepped gables, steep Verdigris-Copper Roof
- *    with hoist dormers, twin-flue stone hearth chimney & soaring 15.6m Open-Lantern Armory Spire
- *  - SW Forge Mill (-10.8, +8.4): Overshot 12-Bucket Wooden Waterwheel & Live Millrace Flume
- *    driving an Oak-and-Iron Helve Trip-Hammer, Domed Brick Plate-Tempering Furnace with Accordion
- *    Bellows, Horned Anvils & Dressed-Stone Live Quenching Trough (in `WorldArmorWorkshopDetails`)
- *  - NE Showcase (+10.6, -7.6): Barrel-Vaulted Glazed Iron-and-Limestone Crystal Armory Pavilion
- *    housing a Heroic Sculpted Armored Warhorse & Mounted Jousting Knight Statue + 4 Full-Plate Stands
- *  - SE Yard (+6.6..+12.6, +8.4): Pedal Polishing Grindstone, Armorer's Helmet Finishing Bench,
- *    Royal-Blue 4-Wheeled Armor Supply Wagon & 4 Living Alpha-Cutout European Oak Trees
+ * Distinct Renaissance Guildhall & Water-Powered Manufactory silhouette and warm color palette
+ * (ochre Tuscan stone, terracotta brick, heavy dark-oak half-timbering, sunlit terracotta barrel-tile
+ * roofs, verdigris-copper onion cupola, forged black ironwork, and royal cobalt-blue & gold heraldry):
+ *  - Cobblestone Guild Courtyard with Low Tuscan-Stone & Timber-Coped Perimeter Walls and 3 Hooded
+ *    Timber-and-Terracotta Guild Gatehouses (South +16.4, North -16.4, East +20.4) flying Cobalt Banners
+ *  - NW 3-Story Stepped-Gable Master Armorer's Guildhall (-7.6, -8.8): Iconic 7-step Nuremberg brick
+ *    crow-step gable, dark-oak half-timbered upper loft with overhanging hoist crane lifting a gleaming
+ *    steel cuirass, and a 16.8m Octagonal Brick & Verdigris-Copper Bell Tower with projecting 3D Steel
+ *    Cuirass & Visored Armet Helmet Guild Sign!
+ *  - NE 2-Story Timber-Truss Royal Fitting & Engraving Hall (+10.6, -8.8): Open-front oak arcade with
+ *    cantilevered balcony, sapphire-velvet dais showcasing 5 Museum Full-Plate Knight Suits & engraving bench
+ *  - West Water-Powered Trip-Hammer Plate Forge (-11.4, +6.8): Stone millrace canal powering a giant 4.8m
+ *    oak-and-iron overshot waterwheel & flume aqueduct driving a horizontal helve trip-hammer, domed brick
+ *    beehive annealing furnace, concertina bellows, 14.2m iron-banded brick chimney, twin anvils & quenching trough
+ *  - SE Armor Proving Ground & South-Center Copper-Cupola Guild Forging Wellhead (0.6, +10.2), knight's
+ *    quintain impact dummy, weapon rack, sandstone grindstone, jib crate crane, spoked cobalt-and-gold armor
+ *    wagon, 4 Living Alpha-Cutout Oaks & Yews, and 8 Animated Master Armorers.
  */
 object WorldArmorWorkshopBuilder {
 
+    private const val TWO_PI = (PI * 2.0).toFloat()
+
     fun buildArmorWorkshop(): WorldArsenalMeshData {
         val m = ArsenalMeshBuilder(WorldGeography.ARMOR_WORKSHOP_X, WorldGeography.ARMOR_WORKSHOP_Z)
-        buildGuildCourtyardAndTriumphalGates(m)
-        buildSteppedGableArmoryGuildhall(m)
-        WorldArmorWorkshopDetails.buildWaterwheelHammerMillAndForge(m)
-        WorldArmorWorkshopDetails.buildCrystalArmoryPavilion(m)
-        WorldArmorWorkshopDetails.buildPolishingBenchWagonAndLivingOaks(m)
+        buildGuildCourtyardWallsAndThreeGatehouses(m)
+        buildNurembergSteppedGableGuildhallAndCopperTower(m)
+        WorldArmorWorkshopDetails.buildWestWaterwheelTripHammerForge(m)
+        WorldArmorWorkshopDetails.buildNorthEastFittingAndShowcaseHall(m)
+        WorldArmorWorkshopDetails.buildProvingGroundWellheadWagonAndTrees(m)
         return m.build()
     }
 
     // =========================================================================
-    // 1. COURTYARD PLAZA, ROYAL MOSAIC MEDALLION, IRON-PICKET WALLS & GATES
+    // 1. COURTYARD PAVING, TUSCAN-STONE GUILD WALLS & 3 HOODED GATEHOUSES
     // =========================================================================
-    private fun buildGuildCourtyardAndTriumphalGates(m: ArsenalMeshBuilder) {
-        // Fan-laid European cobblestone courtyard + dressed limestone axial promenades (zero DIRT_ROAD!)
-        m.addTerrainPavingQuad(MatId.STONE_LIGHT, -20.4f, -16.4f, 20.4f, 16.4f, 0.055f, 0.24f, 0.88f, 0.86f, 0.82f, CustomWorldMat.MARKET_COBBLESTONE, subX = 8, subZ = 7)
-        m.addTerrainPavingQuad(MatId.STONE_LIGHT, -3.2f, -16.2f, 3.2f, 16.2f, 0.082f, 0.26f, 0.94f, 0.92f, 0.87f, CustomWorldMat.PALACE_LIMESTONE, subX = 3, subZ = 7)
-        m.addTerrainPavingQuad(MatId.STONE_LIGHT, -3.2f, -3.0f, 20.4f, 3.0f, 0.082f, 0.26f, 0.94f, 0.92f, 0.87f, CustomWorldMat.PALACE_LIMESTONE, subX = 6, subZ = 2)
+    private fun buildGuildCourtyardWallsAndThreeGatehouses(m: ArsenalMeshBuilder) {
+        // Warm European cobblestone guild courtyard + Tuscan sandstone ceremonial lanes
+        m.addTerrainPavingQuad(
+            MatId.STONE_LIGHT, -20.4f, -16.4f, 20.4f, 16.4f,
+            0.052f, 0.24f, 0.86f, 0.82f, 0.75f, CustomWorldMat.MARKET_COBBLESTONE, subX = 8, subZ = 7
+        )
+        m.addTerrainPavingQuad(
+            MatId.STONE_LIGHT, -3.2f, -16.2f, 3.6f, 16.2f,
+            0.078f, 0.26f, 0.92f, 0.86f, 0.76f, CustomWorldMat.VINEYARD_TUSCAN_STONE, subX = 2, subZ = 7
+        )
+        m.addTerrainPavingQuad(
+            MatId.STONE_LIGHT, -8.8f, -2.4f, 20.2f, 2.4f,
+            0.078f, 0.26f, 0.92f, 0.86f, 0.76f, CustomWorldMat.VINEYARD_TUSCAN_STONE, subX = 7, subZ = 2
+        )
 
-        // Central Compass-Star Imperial Armorers' Guild Medallion at (0.8, 1.2) — flush so porters walk cleanly!
-        val cy0 = m.gy(0.8f, 1.2f)
-        m.addCylinder(MatId.STONE_LIGHT, 0.8f, cy0 + 0.05f, 1.2f, 2.75f, 2.68f, 0.07f, 16, 0.94f, 0.92f, 0.88f, CustomWorldMat.PALACE_LIMESTONE)
-        m.addCylinder(MatId.STONE_LIGHT, 0.8f, cy0 + 0.11f, 1.2f, 2.28f, 2.28f, 0.04f, 16, 0.92f, 0.90f, 0.86f, CustomWorldMat.RALLY_PARADE_MOSAIC)
-        m.addCylinder(MatId.CANVAS_COLOR, 0.8f, cy0 + 0.14f, 1.2f, 1.15f, 1.12f, 0.035f, 12, 0.16f, 0.32f, 0.68f, CustomWorldMat.RALLY_VELVET_DAMASK)
-        m.addCylinder(MatId.CANVAS_COLOR, 0.8f, cy0 + 0.17f, 1.2f, 0.52f, 0.48f, 0.035f, 10, 0.94f, 0.78f, 0.28f, CustomWorldMat.PALACE_GOLD)
+        // Flush Central Guild Medallion at (0.4, 0.8) — 100% flat & walkable for porters!
+        val cy0 = m.gy(0.4f, 0.8f)
+        m.addCylinder(MatId.STONE_LIGHT, 0.4f, cy0 + 0.055f, 0.8f, 2.55f, 2.50f, 0.045f, 12, 0.90f, 0.84f, 0.74f, CustomWorldMat.RALLY_PARADE_MOSAIC)
+        m.addCylinder(MatId.CANVAS_COLOR, 0.4f, cy0 + 0.095f, 0.8f, 1.05f, 1.02f, 0.028f, 10, 0.16f, 0.32f, 0.66f, CustomWorldMat.RALLY_VELVET_DAMASK)
+        m.addCylinder(MatId.CANVAS_COLOR, 0.4f, cy0 + 0.120f, 0.8f, 0.42f, 0.40f, 0.022f, 8, 0.95f, 0.79f, 0.28f, CustomWorldMat.PALACE_GOLD)
 
-        // Open Imperial Brick-and-Limestone Dwarf Wall with Wrought-Iron Lance-Tip Railings!
-        fun addGuildFenceRun(x0: Float, z0: Float, x1: Float, z1: Float, bays: Int) {
+        // Warm Tuscan-Stone & Timber-Coped Guild Courtyard Wall with Lantern Piers
+        fun addGuildWallRun(x0: Float, z0: Float, x1: Float, z1: Float, bays: Int) {
+            val horiz = abs(x1 - x0) > abs(z1 - z0)
             for (i in 0..bays) {
                 val t = i.toFloat() / bays
                 val cx = x0 + (x1 - x0) * t; val cz = z0 + (z1 - z0) * t
                 val cy = m.gy(cx, cz)
-                // Limestone & red-brick pier crowned with sculpted steel helmet-orb finial
-                m.addBox(MatId.STONE_LIGHT, cx, cy - 0.16f, cz, 0.86f, 0.54f, 0.86f, 0.90f, 0.88f, 0.84f, 0.5f, CustomWorldMat.FORTRESS_ASHLAR)
-                m.addBox(MatId.WALL_BRICK, cx, cy + 0.38f, cz, 0.74f, 1.85f, 0.74f, 0.94f, 0.84f, 0.78f, 0.45f, CustomWorldMat.MARKET_BRICK)
-                m.addBox(MatId.STONE_LIGHT, cx, cy + 2.23f, cz, 0.94f, 0.24f, 0.94f, 0.96f, 0.94f, 0.89f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
-                m.addSphere(MatId.CANVAS_COLOR, cx, cy + 2.66f, cz, 0.22f, 0.25f, 0.22f, 4, 7, 0.84f, 0.88f, 0.94f, CustomWorldMat.SMELTER_IRON)
+                m.addBox(MatId.STONE_LIGHT, cx, cy - 0.18f, cz, 0.88f, 1.88f, 0.88f, 0.88f, 0.81f, 0.70f, 0.46f, CustomWorldMat.VINEYARD_TUSCAN_STONE)
+                m.addTaperedBox(MatId.ROOF_TERRACOTTA, cx, cy + 1.70f, cz, 1.08f, 1.08f, 0.18f, 0.18f, 0.48f, 0.94f, 0.74f, 0.56f, 0.6f, CustomWorldMat.VINEYARD_TERRACOTTA_TILE)
+                if (i == 0 || i == bays) {
+                    m.addWroughtIronLantern(cx, cy + 2.22f, cz, scale = 0.82f, warmTint = true)
+                }
                 if (i < bays) {
                     val nx = x0 + (x1 - x0) * ((i + 1f) / bays); val nz = z0 + (z1 - z0) * ((i + 1f) / bays)
                     val mx = (cx + nx) * 0.5f; val mz = (cz + nz) * 0.5f
                     val my = m.gy(mx, mz)
-                    val spanX = kotlin.math.abs(nx - cx); val spanZ = kotlin.math.abs(nz - cz)
-                    val wW = if (spanX > spanZ) spanX else 0.44f
-                    val wD = if (spanZ > spanX) spanZ else 0.44f
-                    m.addBox(MatId.STONE_LIGHT, mx, my - 0.14f, mz, wW, 0.44f, wD, 0.88f, 0.86f, 0.82f, 0.5f, CustomWorldMat.FORTRESS_ASHLAR)
-                    m.addBox(MatId.WALL_BRICK, mx, my + 0.30f, mz, if (spanX > spanZ) spanX else 0.38f, 0.78f, if (spanZ > spanX) spanZ else 0.38f, 0.92f, 0.82f, 0.76f, 0.45f, CustomWorldMat.MARKET_BRICK)
-                    m.addBox(MatId.STONE_LIGHT, mx, my + 1.08f, mz, if (spanX > spanZ) spanX else 0.48f, 0.16f, if (spanZ > spanX) spanZ else 0.48f, 0.95f, 0.93f, 0.88f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
-                    // Upper & lower wrought-iron fence rails + 5 gilded lance-tip pickets per bay
-                    m.addBeam(MatId.CANVAS_COLOR, cx, my + 1.42f, cz, nx, my + 1.42f, nz, 0.032f, 0.032f, 4, 0.22f, 0.24f, 0.28f, CustomWorldMat.SMELTER_IRON)
-                    m.addBeam(MatId.CANVAS_COLOR, cx, my + 2.15f, cz, nx, my + 2.15f, nz, 0.032f, 0.032f, 4, 0.22f, 0.24f, 0.28f, CustomWorldMat.SMELTER_IRON)
-                    val pickets = 5
-                    for (p in 1 until pickets) {
-                        val pt = p.toFloat() / pickets
+                    val span = if (horiz) abs(nx - cx) else abs(nz - cz)
+                    m.addBox(MatId.STONE_LIGHT, mx, my - 0.16f, mz, if (horiz) span else 0.50f, 1.28f, if (!horiz) span else 0.50f, 0.86f, 0.79f, 0.68f, 0.46f, CustomWorldMat.VINEYARD_TUSCAN_STONE)
+                    m.addBox(MatId.TIMBER_DARK, mx, my + 1.12f, mz, if (horiz) span else 0.62f, 0.16f, if (!horiz) span else 0.62f, 0.38f, 0.24f, 0.14f, 0.65f)
+                    // Heavy timber railing above low Tuscan stone wall for warm guild-yard silhouette
+                    m.addBeam(MatId.TIMBER_BARN, cx, my + 1.66f, cz, nx, my + 1.66f, nz, 0.055f, 0.055f, 5, 0.56f, 0.38f, 0.22f)
+                    for (pk in 1..3) {
+                        val pt = pk / 4f
                         val pxp = cx + (nx - cx) * pt; val pzp = cz + (nz - cz) * pt
-                        val py = m.gy(pxp, pzp)
-                        m.addCylinder(MatId.CANVAS_COLOR, pxp, py + 1.24f, pzp, 0.024f, 0.022f, 1.05f, 4, 0.22f, 0.24f, 0.28f, CustomWorldMat.SMELTER_IRON, capTop = false)
-                        m.addCylinder(MatId.CANVAS_COLOR, pxp, py + 2.28f, pzp, 0.044f, 0.005f, 0.16f, 4, 0.94f, 0.78f, 0.28f, CustomWorldMat.PALACE_GOLD, capTop = false)
+                        m.addBox(MatId.TIMBER_DARK, pxp, m.gy(pxp, pzp) + 1.28f, pzp, 0.10f, 0.42f, 0.10f, 0.38f, 0.24f, 0.14f, 0.7f)
                     }
                 }
             }
         }
 
-        // Perimeter fencing with clean openings at East (+20.4, 0), North (0, -16.4), South (0, +16.4)
-        addGuildFenceRun(-20.4f, -16.4f, -3.4f, -16.4f, 3)
-        addGuildFenceRun(3.4f, -16.4f, 20.4f, -16.4f, 3)
-        addGuildFenceRun(-20.4f, -16.4f, -20.4f, 16.4f, 5)
-        addGuildFenceRun(-20.4f, 16.4f, -3.4f, 16.4f, 3)
-        addGuildFenceRun(3.4f, 16.4f, 20.4f, 16.4f, 3)
-        addGuildFenceRun(20.4f, -16.4f, 20.4f, -3.4f, 2)
-        addGuildFenceRun(20.4f, 3.4f, 20.4f, 16.4f, 2)
+        // West wall (continuous behind millrace), North & South walls (open at x = -3.4..+3.4), East wall (open at z = -3.0..+3.0)
+        addGuildWallRun(-20.4f, -16.4f, -20.4f, 16.4f, 5)
+        addGuildWallRun(-20.4f, -16.4f, -3.5f, -16.4f, 3)
+        addGuildWallRun(3.5f, -16.4f, 20.4f, -16.4f, 3)
+        addGuildWallRun(-20.4f, 16.4f, -3.5f, 16.4f, 3)
+        addGuildWallRun(3.5f, 16.4f, 20.4f, 16.4f, 3)
+        addGuildWallRun(20.4f, -16.4f, 20.4f, -3.1f, 2)
+        addGuildWallRun(20.4f, 3.1f, 20.4f, 16.4f, 2)
 
-        // 4 Sculpted Corner Limestone-and-Copper Guild Pillars with Hanging Royal-Blue Banners!
-        for (px in floatArrayOf(-20.4f, 20.4f)) {
-            for (pz in floatArrayOf(-16.4f, 16.4f)) {
-                val y = m.gy(px, pz)
-                m.addBox(MatId.STONE_LIGHT, px, y - 0.16f, pz, 1.48f, 0.78f, 1.48f, 0.90f, 0.88f, 0.84f, 0.5f, CustomWorldMat.FORTRESS_ASHLAR)
-                m.addBox(MatId.STONE_LIGHT, px, y + 0.62f, pz, 1.24f, 3.15f, 1.24f, 0.95f, 0.93f, 0.88f, 0.45f, CustomWorldMat.PALACE_LIMESTONE)
-                m.addBox(MatId.STONE_LIGHT, px, y + 3.77f, pz, 1.52f, 0.28f, 1.52f, 0.97f, 0.95f, 0.90f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
-                m.addTaperedBox(MatId.ROOF_COPPER, px, y + 4.05f, pz, 1.48f, 1.48f, 0.12f, 0.12f, 1.65f, 0.34f, 0.64f, 0.56f, 0.55f)
-                m.addSphere(MatId.CANVAS_COLOR, px, y + 5.82f, pz, 0.18f, 0.20f, 0.18f, 4, 6, 0.95f, 0.80f, 0.30f, CustomWorldMat.PALACE_GOLD)
+        // Hooded Timber-and-Terracotta Guild Gatehouse helper (South & North along Z)
+        fun addTimberGateZ(zPos: Float, outSign: Float, grand: Boolean) {
+            val gyG = m.gy(0f, zPos)
+            val pierH = if (grand) 4.15f else 3.55f
+            for (sx in floatArrayOf(-3.55f, 3.55f)) {
+                m.addBox(MatId.STONE_LIGHT, sx, gyG - 0.18f, zPos, 1.48f, 2.05f, 1.48f, 0.88f, 0.81f, 0.70f, 0.46f, CustomWorldMat.VINEYARD_TUSCAN_STONE)
+                m.addBox(MatId.WALL_BRICK, sx, gyG + 1.85f, zPos, 1.32f, pierH - 1.85f, 1.32f, 0.82f, 0.46f, 0.30f, 0.48f, CustomWorldMat.SMELTER_BRICK)
+                // Royal Cobalt-Blue & Gold Milanese Guild Banners + Heater Shields on gate piers!
+                val bz = zPos + outSign * 0.72f
+                m.addBox(MatId.CANVAS_COLOR, sx, gyG + 1.35f, bz, 0.78f, 2.15f, 0.06f, 0.16f, 0.32f, 0.66f, 0.8f, CustomWorldMat.RALLY_VELVET_DAMASK)
+                m.addBox(MatId.CANVAS_COLOR, sx, gyG + 1.28f, bz + outSign * 0.02f, 0.82f, 0.10f, 0.05f, 0.95f, 0.79f, 0.28f, 0.8f, CustomWorldMat.PALACE_GOLD)
+                m.addHeraldicShield(sx, gyG + 2.25f, bz + outSign * 0.06f, if (outSign > 0f) 0f else PI.toFloat(), 0.16f, 0.32f, 0.66f)
+                m.addWroughtIronLantern(sx * 0.74f, gyG + pierH - 0.95f, zPos + outSign * 0.92f, scale = 0.88f, warmTint = true)
+            }
+            WorldArmorWorkshopDetails.addRadialArchZ(m, 0f, gyG + 2.15f, zPos, innerR = 2.65f, outerR = 3.28f, depth = 1.35f, segs = 12)
+            // Heavy cantilevered timber gatehouse beam + sweeping terracotta barrel-tile pitched hood!
+            m.addBox(MatId.TIMBER_DARK, 0f, gyG + pierH - 0.12f, zPos, 8.65f, 0.48f, 1.85f, 0.36f, 0.23f, 0.14f, 0.65f)
+            WorldArmorWorkshopDetails.addTerracottaGableRoof(m, 0f, zPos, 8.85f, 2.25f, gyG + pierH + 0.34f, ridgeH = if (grand) 2.25f else 1.75f, ridgeAlongX = true, overhang = 0.48f, includeGables = true)
+            if (grand) {
+                // Sculpted 3D Gleaming Steel Sallet Helmet & Crossed Halberds cresting South Gatehouse!
+                val crestY = gyG + pierH + 2.65f
+                m.addSphere(MatId.CANVAS_COLOR, 0f, crestY + 0.42f, zPos, 0.44f, 0.48f, 0.46f, 5, 10, 0.86f, 0.90f, 0.96f, CustomWorldMat.SMELTER_IRON)
+                m.addBeam(MatId.CANVAS_COLOR, -1.55f, crestY - 0.15f, zPos, 1.55f, crestY + 1.15f, zPos, 0.048f, 0.028f, 5, 0.95f, 0.79f, 0.28f, CustomWorldMat.PALACE_GOLD, capEnds = true)
+                m.addBeam(MatId.CANVAS_COLOR, 1.55f, crestY - 0.15f, zPos, -1.55f, crestY + 1.15f, zPos, 0.048f, 0.028f, 5, 0.95f, 0.79f, 0.28f, CustomWorldMat.PALACE_GOLD, capEnds = true)
             }
         }
+        addTimberGateZ(16.4f, 1f, grand = true)
+        addTimberGateZ(-16.4f, -1f, grand = false)
 
-        // GRAND EAST 12-VOUSSOIR TRIUMPHAL IMPERIAL ARMORY ARCHWAY GATEHOUSE (x = +20.4, z = 0)
+        // East Timber-and-Terracotta Supply Gatehouse (x = +20.4, z = 0)
         val gyE = m.gy(20.4f, 0f)
-        for (side in floatArrayOf(-3.4f, 3.4f)) {
-            val py = m.gy(20.4f, side)
-            m.addBox(MatId.STONE_LIGHT, 20.4f, py - 0.16f, side, 1.72f, 0.88f, 1.72f, 0.90f, 0.88f, 0.84f, 0.5f, CustomWorldMat.FORTRESS_ASHLAR)
-            m.addBox(MatId.STONE_LIGHT, 20.4f, py + 0.72f, side, 1.48f, 4.15f, 1.48f, 0.95f, 0.93f, 0.88f, 0.45f, CustomWorldMat.PALACE_LIMESTONE)
-            m.addBox(MatId.STONE_LIGHT, 20.4f, py + 4.86f, side, 1.78f, 0.30f, 1.78f, 0.97f, 0.95f, 0.90f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
-            m.addTaperedBox(MatId.ROOF_COPPER, 20.4f, py + 5.16f, side, 1.72f, 1.72f, 0.16f, 0.16f, 1.68f, 0.34f, 0.64f, 0.56f, 0.55f)
-            m.addWroughtIronLantern(21.45f, py + 3.15f, side, scale = 0.92f, warmTint = true)
-            // Royal sapphire-blue guild banner + heraldic shield on outward East face
-            m.addBox(MatId.CANVAS_COLOR, 21.22f, py + 1.55f, side, 0.06f, 2.35f, 0.72f, 0.16f, 0.32f, 0.68f, 0.8f, CustomWorldMat.RALLY_VELVET_DAMASK)
-            m.addHeraldicShield(21.30f, py + 2.35f, side, (PI * 0.5).toFloat(), 0.16f, 0.34f, 0.72f)
+        for (sz in floatArrayOf(-3.15f, 3.15f)) {
+            m.addBox(MatId.STONE_LIGHT, 20.4f, gyE - 0.18f, sz, 1.38f, 1.95f, 1.38f, 0.88f, 0.81f, 0.70f, 0.46f, CustomWorldMat.VINEYARD_TUSCAN_STONE)
+            m.addBox(MatId.WALL_BRICK, 20.4f, gyE + 1.75f, sz, 1.24f, 1.85f, 1.24f, 0.82f, 0.46f, 0.30f, 0.48f, CustomWorldMat.SMELTER_BRICK)
+            m.addHeraldicShield(21.08f, gyE + 2.15f, sz, (PI * 0.5).toFloat(), 0.16f, 0.32f, 0.66f)
+            m.addWroughtIronLantern(21.25f, gyE + 2.95f, sz, scale = 0.82f, warmTint = true)
         }
-        // True 12-voussoir triumphal limestone arch spanning East Royal Gate + Copper Gatehouse Crown + Gilded Helm & Halberds!
-        WorldArmorWorkshopDetails.addRadialArchX(m, 20.4f, gyE + 2.25f, 0f, innerR = 2.65f, outerR = 3.30f, depth = 1.24f, segs = 12)
-        m.addBox(MatId.STONE_LIGHT, 20.4f, gyE + 4.85f, 0f, 1.38f, 0.96f, 6.45f, 0.96f, 0.94f, 0.89f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
-        m.addTaperedBox(MatId.ROOF_COPPER, 20.4f, gyE + 5.80f, 0f, 1.85f, 6.85f, 0.35f, 5.25f, 1.25f, 0.34f, 0.64f, 0.56f, 0.55f)
-        // Gilded Knight's Plumed Armet Helm & Crossed Poleaxes cresting the East Triumphal Gate!
-        m.addSphere(MatId.CANVAS_COLOR, 20.4f, gyE + 7.45f, 0f, 0.46f, 0.54f, 0.48f, 5, 10, 0.95f, 0.80f, 0.30f, CustomWorldMat.PALACE_GOLD)
-        m.addBeam(MatId.CANVAS_COLOR, 20.4f, gyE + 6.95f, -1.55f, 20.4f, gyE + 8.15f, 1.55f, 0.052f, 0.030f, 5, 0.88f, 0.91f, 0.96f, CustomWorldMat.SMELTER_IRON, capEnds = true)
-        m.addBeam(MatId.CANVAS_COLOR, 20.4f, gyE + 6.95f, 1.55f, 20.4f, gyE + 8.15f, -1.55f, 0.052f, 0.030f, 5, 0.88f, 0.91f, 0.96f, CustomWorldMat.SMELTER_IRON, capEnds = true)
-
-        // NORTH & SOUTH ARCHED WROUGHT-IRON GUILD GATES (z = -16.4 & +16.4)
-        for (gz in floatArrayOf(-16.4f, 16.4f)) {
-            val gyG = m.gy(0f, gz)
-            for (side in floatArrayOf(-3.4f, 3.4f)) {
-                val py = m.gy(side, gz)
-                m.addBox(MatId.STONE_LIGHT, side, py - 0.14f, gz, 1.38f, 3.85f, 1.38f, 0.95f, 0.93f, 0.88f, 0.45f, CustomWorldMat.PALACE_LIMESTONE)
-                m.addBox(MatId.STONE_LIGHT, side, py + 3.70f, gz, 1.58f, 0.24f, 1.58f, 0.97f, 0.95f, 0.90f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
-                m.addWroughtIronLantern(side, py + 3.96f, gz, scale = 0.88f, warmTint = true)
-            }
-            WorldArmorWorkshopDetails.addRadialArchZ(m, 0f, gyG + 2.85f, gz, innerR = 2.68f, outerR = 3.04f, depth = 0.28f, segs = 10, mat = MatId.CANVAS_COLOR, custom = CustomWorldMat.SMELTER_IRON, r = 0.24f, g = 0.26f, b = 0.30f)
-            m.addHeraldicShield(0f, gyG + 5.45f, gz + (if (gz > 0f) 0.14f else -0.14f), if (gz > 0f) 0f else PI.toFloat(), 0.16f, 0.34f, 0.72f)
-        }
+        WorldArmorWorkshopDetails.addRadialArchX(m, 20.4f, gyE + 2.05f, 0f, innerR = 2.40f, outerR = 3.00f, depth = 1.22f, segs = 10)
+        m.addBox(MatId.TIMBER_DARK, 20.4f, gyE + 3.55f, 0f, 1.72f, 0.44f, 7.65f, 0.36f, 0.23f, 0.14f, 0.65f)
+        WorldArmorWorkshopDetails.addTerracottaGableRoof(m, 20.4f, 0f, 2.05f, 7.85f, gyE + 3.96f, ridgeH = 1.72f, ridgeAlongX = false, overhang = 0.44f, includeGables = true)
     }
 
     // =========================================================================
-    // 2. NW HERO LANDMARK: 2.5-STORY STEPPED-GABLE IMPERIAL ARMORER'S GUILDHALL
+    // 2. NW 3-STORY NUREMBERG STEPPED-GABLE MASTER ARMORER'S GUILDHALL &
+    //    16.8m OCTAGONAL BRICK-AND-VERDIGRIS-COPPER BELL TOWER
     // =========================================================================
-    private fun buildSteppedGableArmoryGuildhall(m: ArsenalMeshBuilder) {
-        val cx = -10.2f; val cz = -7.8f
-        val by = m.gy(cx, cz)
-        val halfW = 6.85f; val halfD = 4.65f
-        val plinthH = 0.88f
-        val floor1H = 3.65f
-        val floor2Y = by + plinthH + floor1H
-        val floor2H = 3.45f
-        val eaveY = floor2Y + floor2H
-        val ridgeY = eaveY + 4.35f
+    private fun buildNurembergSteppedGableGuildhallAndCopperTower(m: ArsenalMeshBuilder) {
+        val cx = -7.8f; val cz = -8.7f
+        val w = 9.8f; val d = 8.6f
+        val x0 = cx - w * 0.5f; val x1 = cx + w * 0.5f
+        val z0 = cz - d * 0.5f; val z1 = cz + d * 0.5f
+        val y0 = m.gy(cx, cz)
 
-        // Heavy rusticated plinth + Dressed Limestone Ground Floor (Story 1)
-        m.addBox(MatId.STONE_LIGHT, cx, by - 0.28f, cz, halfW * 2f + 0.64f, plinthH + 0.28f, halfD * 2f + 0.64f, 0.84f, 0.82f, 0.78f, 0.45f, CustomWorldMat.FORTRESS_PLINTH)
-        m.addBox(MatId.STONE_LIGHT, cx, by + plinthH, cz, halfW * 2f, floor1H, halfD * 2f, 0.94f, 0.92f, 0.87f, 0.42f, CustomWorldMat.PALACE_LIMESTONE)
+        m.addShadowQuad(cx + 0.4f, cz + 0.5f, w * 0.62f, d * 0.62f, 0.52f)
 
-        // TRIPLE 10-VOUSSOIR ARCHED LIMESTONE GROUND-FLOOR LOGGIA ALONG SOUTH FRONT (+Z)!
-        val frontZ = cz + halfD
-        for (ax in floatArrayOf(cx - 4.1f, cx, cx + 4.1f)) {
-            val springY = by + plinthH + 1.52f
-            WorldArmorWorkshopDetails.addRadialArchZ(m, ax, springY, frontZ + 0.14f, innerR = 1.26f, outerR = 1.62f, depth = 0.34f, segs = 10)
-            // Flanking stone jambs
-            m.addBox(MatId.STONE_LIGHT, ax - 1.44f, by + plinthH, frontZ + 0.12f, 0.36f, 1.56f, 0.34f, 0.95f, 0.93f, 0.88f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
-            m.addBox(MatId.STONE_LIGHT, ax + 1.44f, by + plinthH, frontZ + 0.12f, 0.36f, 1.56f, 0.34f, 0.95f, 0.93f, 0.88f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
-            if (ax == cx) {
-                // Grand Center Iron-Studded Double Oak Armory Doors + Stone Steps + Twin Guild Banners!
-                m.addBox(MatId.TIMBER_DARK, ax, by + plinthH, frontZ + 0.05f, 2.48f, 2.65f, 0.16f, 0.34f, 0.22f, 0.14f, 0.7f)
-                m.addBox(MatId.CANVAS_COLOR, ax, by + plinthH + 0.75f, frontZ + 0.14f, 2.42f, 0.10f, 0.05f, 0.22f, 0.24f, 0.28f, 0.8f, CustomWorldMat.SMELTER_IRON)
-                m.addBox(MatId.CANVAS_COLOR, ax, by + plinthH + 1.85f, frontZ + 0.14f, 2.42f, 0.10f, 0.05f, 0.22f, 0.24f, 0.28f, 0.8f, CustomWorldMat.SMELTER_IRON)
-                m.addBox(MatId.STONE_LIGHT, ax, by - 0.06f, frontZ + 0.88f, 3.65f, plinthH * 0.55f, 0.95f, 0.94f, 0.92f, 0.87f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
-                m.addBox(MatId.STONE_LIGHT, ax, by - 0.06f, frontZ + 0.44f, 3.35f, plinthH, 0.65f, 0.95f, 0.93f, 0.88f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
-                // Twin hanging Royal-Blue Velvet Guild Banners flanking the central portal
-                for (bs in floatArrayOf(-2.05f, 2.05f)) {
-                    m.addBox(MatId.CANVAS_COLOR, ax + bs, by + plinthH + 0.85f, frontZ + 0.24f, 0.68f, 2.15f, 0.06f, 0.16f, 0.32f, 0.68f, 0.8f, CustomWorldMat.RALLY_VELVET_DAMASK)
-                    m.addHeraldicShield(ax + bs, by + plinthH + 1.65f, frontZ + 0.30f, 0f, 0.16f, 0.34f, 0.72f)
-                }
-            } else {
-                // Recessed arched workshop window bays inside the flanking stone arches
-                m.addCasementWindowZ(ax, by + plinthH + 1.52f, frontZ + 0.04f, 1.52f, 1.65f, facingSouth = true, ironGrille = true, withShutters = false)
-            }
+        // --- GROUND FLOOR: Rusticated Tuscan Ochre Stone Vaulted Base (y0..y1) ---
+        val y1 = y0 + 3.75f
+        m.addBox(MatId.STONE_LIGHT, cx, y0 - 0.24f, cz, w + 0.36f, 1.05f, d + 0.36f, 0.78f, 0.72f, 0.64f, 0.46f, CustomWorldMat.VINEYARD_TUSCAN_STONE)
+        m.addBox(MatId.STONE_LIGHT, cx, y0 + 0.80f, cz, w, 2.95f, d, 0.90f, 0.83f, 0.72f, 0.44f, CustomWorldMat.VINEYARD_TUSCAN_STONE)
+        // Wide Arched Oak-and-Iron Guildhall Portal on South Facade (cx, z1)
+        WorldArmorWorkshopDetails.addRadialArchZ(m, cx, y0 + 1.85f, z1 + 0.08f, innerR = 1.48f, outerR = 1.98f, depth = 0.42f, segs = 10)
+        m.addBox(MatId.TIMBER_DARK, cx, y0 + 0.08f, z1 + 0.06f, 2.75f, 2.95f, 0.22f, 0.32f, 0.20f, 0.12f, 0.65f)
+        for (by in floatArrayOf(0.82f, 1.92f)) {
+            m.addBox(MatId.CANVAS_COLOR, cx, y0 + by, z1 + 0.18f, 2.62f, 0.10f, 0.05f, 0.24f, 0.26f, 0.30f, 0.8f, CustomWorldMat.SMELTER_IRON)
         }
-        // Projecting Wrought-Iron Guild Sign Bracket holding a Sculpted Gilded Cuirass & Helm Sign!
-        m.addBeam(MatId.CANVAS_COLOR, cx + 2.25f, floor2Y - 0.35f, frontZ + 0.08f, cx + 2.25f, floor2Y - 0.35f, frontZ + 1.65f, 0.055f, 0.045f, 5, 0.22f, 0.24f, 0.28f, CustomWorldMat.SMELTER_IRON)
-        m.addBeam(MatId.CANVAS_COLOR, cx + 2.25f, floor2Y - 1.25f, frontZ + 0.08f, cx + 2.25f, floor2Y - 0.38f, frontZ + 1.35f, 0.040f, 0.040f, 4, 0.22f, 0.24f, 0.28f, CustomWorldMat.SMELTER_IRON)
-        m.addCylinder(MatId.CANVAS_COLOR, cx + 2.25f, floor2Y - 1.18f, frontZ + 1.32f, 0.22f, 0.28f, 0.56f, 8, 0.95f, 0.78f, 0.28f, CustomWorldMat.PALACE_GOLD)
-        m.addSphere(MatId.CANVAS_COLOR, cx + 2.25f, floor2Y - 0.52f, frontZ + 1.32f, 0.16f, 0.18f, 0.16f, 4, 7, 0.96f, 0.82f, 0.32f, CustomWorldMat.PALACE_GOLD)
-        m.addWroughtIronLantern(cx - 2.25f, floor2Y - 0.95f, frontZ + 0.85f, scale = 0.88f, warmTint = true)
+        m.addWroughtIronLantern(cx - 2.15f, y0 + 2.55f, z1 + 0.42f, scale = 0.86f, warmTint = true)
+        m.addWroughtIronLantern(cx + 2.15f, y0 + 2.55f, z1 + 0.42f, scale = 0.86f, warmTint = true)
+        // Ground-floor arched iron-grilled workshop windows
+        for (wx in floatArrayOf(cx - 3.35f, cx + 3.35f)) {
+            m.addCasementWindowZ(wx, y0 + 2.15f, z1, 1.38f, 1.62f, facingSouth = true, ironGrille = true, withShutters = false)
+            m.addCasementWindowZ(wx, y0 + 2.15f, z0, 1.38f, 1.62f, facingSouth = false, ironGrille = true, withShutters = false)
+        }
+        m.addCasementWindowX(x0, y0 + 2.15f, cz, 1.48f, 1.62f, facingEast = false, ironGrille = true)
 
-        // STORY 2: CORBELED HALF-TIMBERED WARM IVORY STUCCO UPPER GUILDHALL (Authentic Augsburg / Nuremberg Look!)
-        val jetW = halfW + 0.38f
-        val jetD = halfD + 0.38f
-        // Carved oak jetty corbel brackets & timber belt beam under the overhanging 2nd story
-        m.addBox(MatId.TIMBER_DARK, cx, floor2Y - 0.22f, cz, jetW * 2f + 0.12f, 0.28f, jetD * 2f + 0.12f, 0.38f, 0.25f, 0.16f, 0.65f)
-        for (kx in -3..3) {
-            val corbX = cx + kx * 2.05f
-            m.addBox(MatId.TIMBER_DARK, corbX, floor2Y - 0.56f, frontZ + 0.12f, 0.22f, 0.38f, 0.42f, 0.36f, 0.24f, 0.15f, 0.7f)
+        // --- 2ND STORY: Terracotta Brick & Exposed Heavy Oak Half-Timbered Guild Floor (y1..y2) ---
+        val y2 = y1 + 3.55f
+        // Carved oak jetty corbel brackets & bressummer beam
+        m.addBox(MatId.TIMBER_DARK, cx, y1 - 0.12f, cz, w + 0.64f, 0.34f, d + 0.64f, 0.36f, 0.23f, 0.14f, 0.65f)
+        for (kx in floatArrayOf(x0 + 0.8f, cx - 2.0f, cx + 2.0f, x1 - 0.8f)) {
+            m.addBeam(MatId.TIMBER_DARK, kx, y1 - 0.72f, z1, kx, y1 + 0.04f, z1 + 0.34f, 0.12f, 0.12f, 4, 0.36f, 0.23f, 0.14f)
         }
-        // Warm cream-ivory stucco upper guildhall body (`PALACE_FACADE`)
-        m.addBox(MatId.WALL_CREAM, cx, floor2Y + 0.06f, cz, jetW * 2f, floor2H, jetD * 2f, 0.96f, 0.93f, 0.85f, 0.42f, CustomWorldMat.PALACE_FACADE)
-        // Exposed Dark Oak Half-Timbering Grid + Diagonal St. Andrew's X-Braces on Front & Back Facades!
-        val midTimberY = floor2Y + floor2H * 0.50f
-        m.addBox(MatId.TIMBER_DARK, cx, eaveY - 0.18f, cz, jetW * 2f + 0.16f, 0.26f, jetD * 2f + 0.16f, 0.38f, 0.25f, 0.16f, 0.65f)
-        m.addBox(MatId.TIMBER_DARK, cx, midTimberY - 0.08f, cz, jetW * 2f + 0.08f, 0.16f, jetD * 2f + 0.08f, 0.40f, 0.27f, 0.17f, 0.65f)
-        val postXs = floatArrayOf(cx - jetW, cx - jetW * 0.56f, cx - jetW * 0.18f, cx + jetW * 0.18f, cx + jetW * 0.56f, cx + jetW)
-        for (px in postXs) {
-            for (pz in floatArrayOf(cz - jetD, cz + jetD)) {
-                m.addBox(MatId.TIMBER_DARK, px, floor2Y + 0.04f, pz, 0.22f, floor2H, 0.16f, 0.38f, 0.25f, 0.16f, 0.7f)
-            }
+        m.addBox(MatId.WALL_BRICK, cx, y1 + 0.20f, cz, w + 0.36f, 3.35f, d + 0.36f, 0.82f, 0.45f, 0.29f, 0.46f, CustomWorldMat.SMELTER_BRICK)
+        // Exposed dark-oak Fachwerk corner & bay posts + diagonal braces
+        for (px in floatArrayOf(x0 - 0.16f, cx - 1.85f, cx + 1.85f, x1 + 0.16f)) {
+            m.addBox(MatId.TIMBER_DARK, px, y1 + 0.18f, z1 + 0.22f, 0.26f, 3.38f, 0.16f, 0.36f, 0.23f, 0.14f, 0.7f)
+            m.addBox(MatId.TIMBER_DARK, px, y1 + 0.18f, z0 - 0.22f, 0.26f, 3.38f, 0.16f, 0.36f, 0.23f, 0.14f, 0.7f)
         }
-        // Iconic diagonal half-timber braces flanking the outer 2nd-story bays on South face!
-        for (side in floatArrayOf(-1f, 1f)) {
-            val xA = cx + side * jetW * 0.96f
-            val xB = cx + side * jetW * 0.58f
-            val fzT = cz + jetD + 0.05f
-            m.addBeam(MatId.TIMBER_DARK, xA, floor2Y + 0.12f, fzT, xB, midTimberY, fzT, 0.075f, 0.075f, 4, 0.38f, 0.25f, 0.16f)
-            m.addBeam(MatId.TIMBER_DARK, xB, floor2Y + 0.12f, fzT, xA, midTimberY, fzT, 0.075f, 0.075f, 4, 0.38f, 0.25f, 0.16f)
-        }
-        // Photorealistic 6-Pane European Casement Windows on ALL 4 Faces of the Upper Guildhall!
-        for (wx in floatArrayOf(cx - 4.1f, cx, cx + 4.1f)) {
-            m.addCasementWindowZ(wx, floor2Y + 1.88f, cz + jetD, 1.56f, 1.62f, facingSouth = true, ironGrille = false, withShutters = true)
-            m.addCasementWindowZ(wx, floor2Y + 1.88f, cz - jetD, 1.56f, 1.62f, facingSouth = false, ironGrille = false, withShutters = true)
-        }
-        for (wz in floatArrayOf(cz - 2.0f, cz + 2.0f)) {
-            m.addCasementWindowX(cx + jetW, floor2Y + 1.88f, wz, 1.48f, 1.58f, facingEast = true, ironGrille = false)
-            m.addCasementWindowX(cx - jetW, floor2Y + 1.88f, wz, 1.48f, 1.58f, facingEast = false, ironGrille = false)
+        m.addBox(MatId.TIMBER_DARK, cx, y2 - 0.16f, cz, w + 0.56f, 0.26f, d + 0.56f, 0.36f, 0.23f, 0.14f, 0.65f)
+        // 3 2nd-story European 6-pane casement windows with shutters & geranium flower boxes
+        for (wx in floatArrayOf(cx - 3.35f, cx, cx + 3.35f)) {
+            m.addCasementWindowZ(wx, y1 + 1.85f, z1 + 0.18f, 1.44f, 1.72f, facingSouth = true, ironGrille = false, withShutters = true, withFlowerBox = true)
+            m.addCasementWindowZ(wx, y1 + 1.85f, z0 - 0.18f, 1.44f, 1.72f, facingSouth = false, ironGrille = false, withShutters = true, withFlowerBox = false)
         }
 
-        // STEEP VERDIGRIS-COPPER ROOF + ICONIC FLEMISH STEPPED CROW-STEP LIMESTONE GABLES ON EAST & WEST ENDS!
-        val rX0 = cx - jetW - 0.18f; val rX1 = cx + jetW + 0.18f
-        val rZ0 = cz - jetD - 0.58f; val rZ1 = cz + jetD + 0.58f
-        m.addQuad(MatId.ROOF_COPPER, rX0, eaveY, rZ1, rX1, eaveY, rZ1, rX1, ridgeY, cz, rX0, ridgeY, cz, 0f, 0f, 4.8f, 2.8f, 0.34f, 0.64f, 0.56f)
-        m.addQuad(MatId.ROOF_COPPER, rX1, eaveY, rZ0, rX0, eaveY, rZ0, rX0, ridgeY, cz, rX1, ridgeY, cz, 0f, 0f, 4.8f, 2.8f, 0.30f, 0.58f, 0.51f)
-        m.addBox(MatId.CANVAS_COLOR, cx, ridgeY - 0.06f, cz, (rX1 - rX0) + 0.15f, 0.24f, 0.24f, 0.94f, 0.78f, 0.28f, 0.5f, CustomWorldMat.PALACE_GOLD)
-
-        // Authentic 5-Tier Flemish Crow-Stepped Stone Gables crowning East & West roof ends!
-        for (gx in floatArrayOf(cx - jetW - 0.06f, cx + jetW + 0.06f)) {
-            val steps = 5
+        // --- 3RD STORY & ICONIC 7-STEP NUREMBERG BRICK CROW-STEP GABLE + HOIST CRANE! ---
+        val ridgeH = 5.45f
+        WorldArmorWorkshopDetails.addTerracottaGableRoof(m, cx, cz, w + 0.36f, d + 0.36f, y2 + 0.06f, ridgeH = ridgeH, ridgeAlongX = false, overhang = 0.56f, includeGables = false)
+        // Iconic 7-tier Flemish/Nuremberg Stepped Brick Gable Parapets on South (+Z) & North (-Z) ends!
+        for (gz in floatArrayOf(z1 + 0.24f, z0 - 0.24f)) {
+            val steps = 7
             for (st in 0 until steps) {
-                val t0 = st.toFloat() / steps
-                val yStep = eaveY + t0 * (ridgeY - eaveY)
-                val stepH = (ridgeY - eaveY) / steps + 0.38f
-                val stepD = (jetD * 2f + 0.36f) * (1f - t0 * 0.84f)
-                m.addBox(MatId.WALL_BRICK, gx, yStep, cz, 0.54f, stepH, stepD, 0.94f, 0.84f, 0.78f, 0.45f, CustomWorldMat.MARKET_BRICK)
-                m.addBox(MatId.STONE_LIGHT, gx, yStep + stepH - 0.04f, cz, 0.68f, 0.18f, stepD + 0.14f, 0.97f, 0.95f, 0.90f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
+                val frac = st.toFloat() / steps
+                val sw = (w + 0.72f) * (1f - frac * 0.86f)
+                val sh = (ridgeH + 0.72f) / steps
+                val sy = y2 + 0.04f + st * sh
+                m.addBox(MatId.WALL_BRICK, cx, sy, gz, sw, sh + 0.06f, 0.54f, 0.82f, 0.45f, 0.29f, 0.48f, CustomWorldMat.SMELTER_BRICK)
+                // Carved cream sandstone coping cap on every single crow-step!
+                m.addBox(MatId.STONE_LIGHT, cx, sy + sh, gz, sw + 0.14f, 0.12f, 0.66f, 0.94f, 0.88f, 0.78f, 0.55f, CustomWorldMat.VINEYARD_TUSCAN_STONE)
             }
-            // Gilded obelisk pinnacle crowning each stepped gable apex!
-            m.addCylinder(MatId.CANVAS_COLOR, gx, ridgeY + 0.42f, cz, 0.14f, 0.03f, 1.35f, 6, 0.95f, 0.78f, 0.28f, CustomWorldMat.PALACE_GOLD)
+            // Gilded wrought-iron gable pinnacle crowning the stepped peak!
+            m.addCylinder(MatId.CANVAS_COLOR, cx, y2 + ridgeH + 0.86f, gz, 0.06f, 0.02f, 1.15f, 6, 0.95f, 0.79f, 0.28f, CustomWorldMat.PALACE_GOLD)
+            m.addSphere(MatId.CANVAS_COLOR, cx, y2 + ridgeH + 1.38f, gz, 0.16f, 0.16f, 0.16f, 4, 6, 0.96f, 0.82f, 0.30f, CustomWorldMat.PALACE_GOLD)
         }
+        // Attic Loft Double Doors + Overhanging Oak Hoist Beam hoisting a gleaming Steel Breastplate!
+        m.addBox(MatId.TIMBER_DARK, cx, y2 + 0.85f, z1 + 0.52f, 1.85f, 2.25f, 0.16f, 0.34f, 0.21f, 0.13f, 0.7f)
+        m.addBeam(MatId.TIMBER_DARK, cx, y2 + 3.65f, z1 + 0.25f, cx, y2 + 3.65f, z1 + 2.15f, 0.12f, 0.10f, 6, 0.36f, 0.23f, 0.14f, capEnds = true)
+        m.addBeam(MatId.CANVAS_COLOR, cx, y2 + 3.62f, z1 + 1.88f, cx, y2 + 1.65f, z1 + 1.88f, 0.022f, 0.022f, 4, 0.24f, 0.26f, 0.30f, CustomWorldMat.SMELTER_IRON)
+        m.addCylinder(MatId.CANVAS_COLOR, cx, y2 + 1.15f, z1 + 1.88f, 0.24f, 0.30f, 0.52f, 8, 0.86f, 0.90f, 0.96f, CustomWorldMat.SMELTER_IRON)
 
-        // Twin Copper-Roofed Attic Hoist Dormers on the South Roof Slope + Projecting Iron Cat-Head Pulley!
-        for (dx in floatArrayOf(cx - 3.65f, cx + 3.65f)) {
-            val dz = cz + jetD * 0.58f
-            m.addBox(MatId.WALL_CREAM, dx, eaveY + 0.45f, dz, 1.85f, 2.05f, 2.15f, 0.96f, 0.93f, 0.86f, 0.5f, CustomWorldMat.PALACE_FACADE)
-            m.addBox(MatId.TIMBER_DARK, dx, eaveY + 0.68f, dz + 1.06f, 1.08f, 1.48f, 0.12f, 0.36f, 0.24f, 0.15f, 0.7f)
-            m.addTaperedBox(MatId.ROOF_COPPER, dx, eaveY + 2.48f, dz + 0.12f, 2.25f, 2.55f, 0.20f, 1.85f, 1.05f, 0.34f, 0.64f, 0.56f, 0.55f)
-            m.addBeam(MatId.CANVAS_COLOR, dx, eaveY + 2.38f, dz + 0.45f, dx, eaveY + 2.38f, dz + 2.05f, 0.065f, 0.055f, 5, 0.22f, 0.24f, 0.28f, CustomWorldMat.SMELTER_IRON)
+        // --- SIGNATURE 16.8m OCTAGONAL BRICK-AND-VERDIGRIS-COPPER BELL & GUILD TOWER (-3.0, -5.2) ---
+        run {
+            val tx = -3.0f; val tz = -5.2f
+            val ty = m.gy(tx, tz)
+            // Tuscan-stone octagonal base + tall terracotta-brick tower shaft with stone stringcourses
+            m.addCylinder(MatId.STONE_LIGHT, tx, ty - 0.22f, tz, 2.12f, 2.02f, 3.85f, 8, 0.88f, 0.81f, 0.70f, CustomWorldMat.VINEYARD_TUSCAN_STONE)
+            m.addCylinder(MatId.WALL_BRICK, tx, ty + 3.62f, tz, 1.96f, 1.88f, 6.25f, 8, 0.82f, 0.45f, 0.29f, CustomWorldMat.SMELTER_BRICK)
+            m.addCylinder(MatId.STONE_LIGHT, tx, ty + 9.85f, tz, 1.90f, 2.22f, 0.48f, 8, 0.94f, 0.88f, 0.78f, CustomWorldMat.VINEYARD_TUSCAN_STONE)
+            // Open 8-Column Guild Bell Lantern Cupola with Hanging Sculpted Bronze Guild Bell!
+            val bellY = ty + 10.32f
+            for (k in 0 until 8) {
+                val a = k * (TWO_PI / 8f) + (PI / 8.0).toFloat()
+                m.addCylinder(MatId.STONE_LIGHT, tx + cos(a) * 1.72f, bellY, tz + sin(a) * 1.72f, 0.14f, 0.12f, 2.05f, 6, 0.94f, 0.88f, 0.78f, CustomWorldMat.VINEYARD_TUSCAN_STONE)
+            }
+            m.addCylinder(MatId.CANVAS_COLOR, tx, bellY + 0.65f, tz, 0.62f, 0.30f, 0.86f, 10, 0.84f, 0.56f, 0.24f, CustomWorldMat.RALLY_BRONZE_RELIEF)
+            m.addCylinder(MatId.STONE_LIGHT, tx, bellY + 2.02f, tz, 2.02f, 2.18f, 0.32f, 8, 0.94f, 0.88f, 0.78f, CustomWorldMat.VINEYARD_TUSCAN_STONE)
+            // Iconic Ribbed Verdigris-Copper Onion Cupola & Gilded Spire Finial!
+            val domeY = bellY + 2.34f
+            m.addCylinder(MatId.ROOF_COPPER, tx, domeY, tz, 2.24f, 1.85f, 0.95f, 8, 0.34f, 0.66f, 0.58f)
+            m.addSphere(MatId.ROOF_COPPER, tx, domeY + 1.55f, tz, 1.82f, 1.38f, 1.82f, 5, 10, 0.32f, 0.64f, 0.56f)
+            m.addCone(MatId.ROOF_COPPER, tx, domeY + 2.55f, tz, 0.95f, 2.05f, 8, 0.36f, 0.68f, 0.60f)
+            m.addSphere(MatId.CANVAS_COLOR, tx, domeY + 4.65f, tz, 0.22f, 0.22f, 0.22f, 4, 8, 0.96f, 0.80f, 0.28f, CustomWorldMat.PALACE_GOLD)
+
+            // SIGNATURE PROJECTING WROUGHT-IRON GUILD SIGN: 3D STEEL CUIRASS & VISORED HELMET!
+            val sy = ty + 4.45f
+            val sx = tx + 1.95f; val sz = tz + 1.85f
+            m.addBeam(MatId.CANVAS_COLOR, tx + 1.15f, sy + 0.82f, tz + 1.15f, sx + 0.75f, sy + 0.82f, sz + 0.45f, 0.055f, 0.048f, 5, 0.22f, 0.24f, 0.28f, CustomWorldMat.SMELTER_IRON, capEnds = true)
+            m.addBeam(MatId.CANVAS_COLOR, tx + 1.15f, sy - 0.25f, tz + 1.15f, sx + 0.15f, sy + 0.82f, sz + 0.12f, 0.045f, 0.040f, 5, 0.22f, 0.24f, 0.28f, CustomWorldMat.SMELTER_IRON)
+            m.addCylinder(MatId.CANVAS_COLOR, sx + 0.22f, sy - 0.48f, sz + 0.18f, 0.32f, 0.38f, 0.68f, 10, 0.86f, 0.90f, 0.96f, CustomWorldMat.SMELTER_IRON)
+            m.addSphere(MatId.CANVAS_COLOR, sx + 0.22f, sy + 0.40f, sz + 0.18f, 0.24f, 0.28f, 0.24f, 4, 8, 0.96f, 0.80f, 0.28f, CustomWorldMat.PALACE_GOLD)
         }
-
-        // SOARING 15.6m OCTAGONAL OPEN-LANTERN ROYAL ARMORY BELL-SPIRE & GILDED BANNER WEATHERVANE!
-        val spY = ridgeY - 0.35f
-        m.addCylinder(MatId.STONE_LIGHT, cx, spY, cz, 1.68f, 1.56f, 1.25f, 8, 0.95f, 0.93f, 0.88f, CustomWorldMat.PALACE_LIMESTONE)
-        // 8 slender gilded columns forming an open belfry cupola housing a bronze guild shift bell!
-        val bellBaseY = spY + 1.25f
-        for (k in 0 until 8) {
-            val a = k * (PI * 0.25).toFloat()
-            m.addCylinder(MatId.STONE_LIGHT, cx + cos(a) * 1.22f, bellBaseY, cz + sin(a) * 1.22f, 0.11f, 0.10f, 1.75f, 6, 0.96f, 0.94f, 0.89f, CustomWorldMat.PALACE_LIMESTONE)
-        }
-        m.addCylinder(MatId.CANVAS_COLOR, cx, bellBaseY + 0.52f, cz, 0.52f, 0.22f, 0.68f, 8, 0.88f, 0.68f, 0.24f, CustomWorldMat.PALACE_GOLD)
-        // Sculpted 2-Tier Verdigris-Copper Onion Spire + Gilded Knight-Banner Finial!
-        val capY = bellBaseY + 1.75f
-        m.addCylinder(MatId.ROOF_COPPER, cx, capY, cz, 1.56f, 0.85f, 0.92f, 8, 0.34f, 0.64f, 0.56f)
-        m.addCone(MatId.ROOF_COPPER, cx, capY + 0.90f, cz, 0.86f, 2.05f, 8, 0.38f, 0.68f, 0.60f)
-        m.addCylinder(MatId.CANVAS_COLOR, cx, capY + 2.85f, cz, 0.08f, 0.025f, 1.95f, 6, 0.96f, 0.80f, 0.30f, CustomWorldMat.PALACE_GOLD)
-        m.addBox(MatId.CANVAS_COLOR, cx + 0.48f, capY + 3.95f, cz, 0.92f, 0.42f, 0.04f, 0.16f, 0.34f, 0.72f, 0.8f, CustomWorldMat.RALLY_VELVET_DAMASK)
-
-        // Integrated Stepped Brick-and-Stone Twin-Flue Guild Hearth Chimney hugging the North-West Flank!
-        val chX = cx - halfW - 1.05f; val chZ = cz - 1.8f; val chY = m.gy(chX, chZ)
-        m.addTaperedBox(MatId.CHIMNEY_BRICK, chX, chY - 0.18f, chZ, 2.05f, 2.15f, 1.24f, 1.32f, 11.4f, 0.90f, 0.82f, 0.76f, 0.45f, CustomWorldMat.SMELTER_BRICK)
-        for (bh in floatArrayOf(4.6f, 8.0f, 10.6f)) {
-            val bw = 2.02f - bh * 0.068f
-            m.addBox(MatId.CANVAS_COLOR, chX, chY + bh, chZ, bw, 0.16f, bw + 0.06f, 0.22f, 0.24f, 0.28f, 0.85f, CustomWorldMat.SMELTER_IRON)
-        }
-        m.addBox(MatId.STONE_LIGHT, chX, chY + 11.25f, chZ, 1.56f, 0.28f, 1.64f, 0.96f, 0.94f, 0.89f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
-
-        m.addShadowQuad(cx, cz, halfW + 2.1f, halfD + 2.0f, 0.52f)
     }
 
     /** 60fps Animated Master Plate Armorer (bone-encoded WorkerVertBuf — ZERO walking stretching!). */
@@ -324,7 +287,7 @@ object WorldArmorWorkshopBuilder {
         val coat = WorldTextileCommon.WorkerVertBuf()
         val prop = WorldTextileCommon.WorkerVertBuf(defaultBone = 4)
 
-        // Bone 0: Heavy iron-shod blacksmith boots & charcoal work trousers (strictly left/right of x=0)
+        // Bone 0: Heavy iron-shod blacksmith boots & charcoal work trousers
         body.addBox(-0.11f, 0.00f, 0.02f, 0.14f, 0.24f, 0.22f, 0.22f, 0.18f, 0.15f, bone = 0)
         body.addBox(0.11f, 0.00f, 0.02f, 0.14f, 0.24f, 0.22f, 0.22f, 0.18f, 0.15f, bone = 0)
         body.addBox(-0.11f, 0.24f, 0.0f, 0.15f, 0.54f, 0.17f, 0.26f, 0.25f, 0.28f, bone = 0)
@@ -353,16 +316,16 @@ object WorldArmorWorkshopBuilder {
     }
 
     fun buildArmorWorkerActors(): List<ArmorWorkerActor> = listOf(
-        // 3 Master Plate Smiths working at the SW Waterwheel Helve-Hammer, Tempering Furnace & Quenching Trough
-        ArmorWorkerActor(ArmorWorkerRole.ARMOR_SMITH, -9.2f, 6.2f, 0.30f, 0.18f, 0.36f, 0.70f, 0.2f, 0),
-        ArmorWorkerActor(ArmorWorkerRole.ARMOR_SMITH, -9.4f, 11.4f, 3.14f, 0.32f, 0.36f, 0.46f, 1.4f, 0),
-        ArmorWorkerActor(ArmorWorkerRole.ARMOR_SMITH, -5.2f, 9.2f, -1.57f, 0.62f, 0.34f, 0.24f, 2.7f, 0),
-        // 3 Plate Polishers tending the NE Crystal Armory Pavilion, SE Polishing Grindstone & Guildhall Portal
-        ArmorWorkerActor(ArmorWorkerRole.PLATE_POLISHER, 7.6f, -2.2f, 2.85f, 0.18f, 0.38f, 0.74f, 0.6f, 0),
-        ArmorWorkerActor(ArmorWorkerRole.PLATE_POLISHER, 6.6f, 9.8f, 3.14f, 0.80f, 0.66f, 0.26f, 2.1f, 0),
-        ArmorWorkerActor(ArmorWorkerRole.PLATE_POLISHER, -8.2f, -1.8f, 3.14f, 0.78f, 0.20f, 0.22f, 3.4f, 0),
-        // 2 Armor Porters patrolling cleanly across the open central cobblestone & mosaic plaza
-        ArmorWorkerActor(ArmorWorkerRole.ARMOR_PORTER, 0f, 0f, 0f, 0.18f, 0.36f, 0.70f, 0.0f, 0),
-        ArmorWorkerActor(ArmorWorkerRole.ARMOR_PORTER, 0f, 0f, 0f, 0.36f, 0.46f, 0.58f, 2.4f, 1)
+        // 3 Master Plate Smiths working at the West Waterwheel Trip-Hammer Forge & Anvils
+        ArmorWorkerActor(ArmorWorkerRole.ARMOR_SMITH, -8.3f, 3.65f, -1.57f, 0.18f, 0.36f, 0.72f, 0.2f, 0),
+        ArmorWorkerActor(ArmorWorkerRole.ARMOR_SMITH, -8.3f, 6.20f, -1.57f, 0.74f, 0.46f, 0.18f, 1.4f, 0),
+        ArmorWorkerActor(ArmorWorkerRole.ARMOR_SMITH, -8.3f, 9.65f, -1.57f, 0.68f, 0.24f, 0.20f, 2.7f, 0),
+        // 3 Master Plate Polishers tending the NE Fitting Gallery, SE Proving Yard & Guildhall Portal
+        ArmorWorkerActor(ArmorWorkerRole.PLATE_POLISHER, 10.6f, -3.5f, 3.14f, 0.16f, 0.34f, 0.70f, 0.6f, 0),
+        ArmorWorkerActor(ArmorWorkerRole.PLATE_POLISHER, 10.5f, 8.4f, 1.57f, 0.82f, 0.64f, 0.24f, 2.1f, 0),
+        ArmorWorkerActor(ArmorWorkerRole.PLATE_POLISHER, -7.8f, -3.2f, 0.0f, 0.26f, 0.46f, 0.32f, 3.4f, 0),
+        // 2 Armor Porters patrolling cleanly across the wide-open central courtyard (armorLoop0 & armorLoop1)
+        ArmorWorkerActor(ArmorWorkerRole.ARMOR_PORTER, 0f, 0f, 0f, 0.18f, 0.36f, 0.72f, 0.0f, 0),
+        ArmorWorkerActor(ArmorWorkerRole.ARMOR_PORTER, 0f, 0f, 0f, 0.74f, 0.48f, 0.20f, 2.4f, 1)
     )
 }

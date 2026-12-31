@@ -390,19 +390,22 @@ object WorldClinicBuilder {
         }
 
         fun addShadowBlob(lx: Float, lz: Float, rx: Float, rz: Float) {
-            val segs = 10
-            val need = shadowSize + segs * 9
+            val need = shadowSize + 30
             if (need > shadowArr.size) shadowArr = shadowArr.copyOf(max(shadowArr.size * 2, need))
-            val cy = gy(lx, lz) + 0.048f
-            for (i in 0 until segs) {
-                val a0 = i.toFloat() / segs * TWO_PI
-                val a1 = (i + 1).toFloat() / segs * TWO_PI
-                val x0 = lx + cos(a0) * rx; val z0 = lz + sin(a0) * rz
-                val x1 = lx + cos(a1) * rx; val z1 = lz + sin(a1) * rz
-                shadowArr[shadowSize++] = ox + lx; shadowArr[shadowSize++] = cy; shadowArr[shadowSize++] = oz + lz
-                shadowArr[shadowSize++] = ox + x1; shadowArr[shadowSize++] = gy(x1, z1) + 0.048f; shadowArr[shadowSize++] = oz + z1
-                shadowArr[shadowSize++] = ox + x0; shadowArr[shadowSize++] = gy(x0, z0) + 0.048f; shadowArr[shadowSize++] = oz + z0
+            val lx0 = lx - rx; val lx1 = lx + rx
+            val lz0 = lz - rz; val lz1 = lz + rz
+            val y00 = gy(lx0, lz0) + 0.065f
+            val y10 = gy(lx1, lz0) + 0.065f
+            val y11 = gy(lx1, lz1) + 0.065f
+            val y01 = gy(lx0, lz1) + 0.065f
+            val wx0 = ox + lx0; val wx1 = ox + lx1
+            val wz0 = oz + lz0; val wz1 = oz + lz1
+            fun emit(px: Float, py: Float, pz: Float, u: Float, v: Float) {
+                shadowArr[shadowSize++] = px; shadowArr[shadowSize++] = py; shadowArr[shadowSize++] = pz
+                shadowArr[shadowSize++] = u; shadowArr[shadowSize++] = v
             }
+            emit(wx0, y00, wz0, -1f, -1f); emit(wx1, y10, wz0, 1f, -1f); emit(wx1, y11, wz1, 1f, 1f)
+            emit(wx0, y00, wz0, -1f, -1f); emit(wx1, y11, wz1, 1f, 1f); emit(wx0, y01, wz1, -1f, 1f)
         }
 
         fun addHippedMansardRoof(

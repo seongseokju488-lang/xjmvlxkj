@@ -408,31 +408,34 @@ object WorldSmelterBuilder {
         fun addWaterRect(x0: Float, z0: Float, x1: Float, z1: Float, wy: Float) {
             val need = waterSize + 30
             if (need > waterArr.size) waterArr = waterArr.copyOf(max(waterArr.size * 2, need))
-            fun push(px: Float, pz: Float, u: Float, v: Float) {
+            fun push(px: Float, pz: Float) {
                 waterArr[waterSize++] = ox + px * s
                 waterArr[waterSize++] = baseY + wy * s
                 waterArr[waterSize++] = oz + pz * s
-                waterArr[waterSize++] = u
-                waterArr[waterSize++] = v
+                waterArr[waterSize++] = -0.38f
+                waterArr[waterSize++] = 0.0f
             }
-            push(x0, z1, 0f, 1f); push(x1, z1, 1f, 1f); push(x1, z0, 1f, 0f)
-            push(x0, z1, 0f, 1f); push(x1, z0, 1f, 0f); push(x0, z0, 0f, 0f)
+            push(x0, z1); push(x1, z1); push(x1, z0)
+            push(x0, z1); push(x1, z0); push(x0, z0)
         }
 
         fun addShadowBlob(lx: Float, lz: Float, rx: Float, rz: Float) {
-            val segs = 10
-            val need = shadowSize + segs * 9
+            val need = shadowSize + 30
             if (need > shadowArr.size) shadowArr = shadowArr.copyOf(max(shadowArr.size * 2, need))
-            val cy = baseY + (gy(lx, lz) + 0.048f) * s
-            for (i in 0 until segs) {
-                val a0 = i.toFloat() / segs * TWO_PI
-                val a1 = (i + 1).toFloat() / segs * TWO_PI
-                val x0 = lx + cos(a0) * rx; val z0 = lz + sin(a0) * rz
-                val x1 = lx + cos(a1) * rx; val z1 = lz + sin(a1) * rz
-                shadowArr[shadowSize++] = ox + lx * s; shadowArr[shadowSize++] = cy; shadowArr[shadowSize++] = oz + lz * s
-                shadowArr[shadowSize++] = ox + x1 * s; shadowArr[shadowSize++] = baseY + (gy(x1, z1) + 0.048f) * s; shadowArr[shadowSize++] = oz + z1 * s
-                shadowArr[shadowSize++] = ox + x0 * s; shadowArr[shadowSize++] = baseY + (gy(x0, z0) + 0.048f) * s; shadowArr[shadowSize++] = oz + z0 * s
+            val lx0 = lx - rx; val lx1 = lx + rx
+            val lz0 = lz - rz; val lz1 = lz + rz
+            val y00 = baseY + (gy(lx0, lz0) + 0.065f) * s
+            val y10 = baseY + (gy(lx1, lz0) + 0.065f) * s
+            val y11 = baseY + (gy(lx1, lz1) + 0.065f) * s
+            val y01 = baseY + (gy(lx0, lz1) + 0.065f) * s
+            val wx0 = ox + lx0 * s; val wx1 = ox + lx1 * s
+            val wz0 = oz + lz0 * s; val wz1 = oz + lz1 * s
+            fun emit(px: Float, py: Float, pz: Float, u: Float, v: Float) {
+                shadowArr[shadowSize++] = px; shadowArr[shadowSize++] = py; shadowArr[shadowSize++] = pz
+                shadowArr[shadowSize++] = u; shadowArr[shadowSize++] = v
             }
+            emit(wx0, y00, wz0, -1f, -1f); emit(wx1, y10, wz0, 1f, -1f); emit(wx1, y11, wz1, 1f, 1f)
+            emit(wx0, y00, wz0, -1f, -1f); emit(wx1, y11, wz1, 1f, 1f); emit(wx0, y01, wz1, -1f, 1f)
         }
 
         /**

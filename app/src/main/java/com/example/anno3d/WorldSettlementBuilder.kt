@@ -760,8 +760,13 @@ object WorldSettlementBuilder {
             if (approxLen < 1f) return
 
             val avgW = (widthStart + widthEnd) * 0.5f
-            val stepLen = minOf(maxStepLen, max(2.2f, avgW * 0.65f))
-            val totalSteps = (approxLen / stepLen).toInt().coerceIn(16, 220)
+            val stepLen = if (WorldGeography.isCentralSeaMode) {
+                maxStepLen
+            } else {
+                minOf(maxStepLen, max(2.2f, avgW * 0.65f))
+            }
+            val maxStepsCap = if (WorldGeography.isCentralSeaMode) 480 else 220
+            val totalSteps = (approxLen / stepLen).toInt().coerceIn(16, maxStepsCap)
             val subDivZ = 4
             val vz = subDivZ + 1
 
@@ -1709,11 +1714,38 @@ object WorldSettlementBuilder {
         }
     }
 
-    fun buildSettlements(): WorldSettlementData {
+    fun buildSettlements(pool: java.util.concurrent.ExecutorService? = null): WorldSettlementData {
         val b = RegionMeshBuilder()
-        val rng = FastRng(18009)
+        val settlementFutures = ArrayList<java.util.concurrent.Future<WorldSettlementData>>(64)
+        var settlementSeedCounter = 0
 
-        fun pickWall(style: RegionStyle): MatId = when (style) {
+        fun finishBuild(): WorldSettlementData {
+            val base = b.build()
+            if (settlementFutures.isEmpty()) return base
+            val extras = settlementFutures.map { it.get() }
+            val allChunks = ArrayList<WorldMatChunk>(base.matChunks.size + extras.sumOf { it.matChunks.size })
+            allChunks.addAll(base.matChunks)
+            var totalShad = base.shadowVerts.size
+            for (ex in extras) {
+                allChunks.addAll(ex.matChunks)
+                totalShad += ex.shadowVerts.size
+            }
+            val mergedShad = FloatArray(totalShad)
+            var off = 0
+            if (base.shadowVerts.isNotEmpty()) {
+                System.arraycopy(base.shadowVerts, 0, mergedShad, 0, base.shadowVerts.size)
+                off += base.shadowVerts.size
+            }
+            for (ex in extras) {
+                if (ex.shadowVerts.isNotEmpty()) {
+                    System.arraycopy(ex.shadowVerts, 0, mergedShad, off, ex.shadowVerts.size)
+                    off += ex.shadowVerts.size
+                }
+            }
+            return WorldSettlementData(allChunks, mergedShad)
+        }
+
+        fun pickWallFor(rng: FastRng, style: RegionStyle): MatId = when (style) {
             RegionStyle.EUROPEAN -> when (rng.nextInt(5)) { 0, 1 -> MatId.WALL_BRICK; 2, 3 -> MatId.WALL_CREAM; else -> MatId.WALL_WARM }
             RegionStyle.NORDIC -> when (rng.nextInt(3)) { 0 -> MatId.WALL_CREAM; 1 -> MatId.STONE_LIGHT; else -> MatId.WALL_BRICK }
             RegionStyle.CANYON -> if (rng.nextFloat() < 0.55f) MatId.WALL_WARM else MatId.WALL_BRICK
@@ -1723,7 +1755,7 @@ object WorldSettlementBuilder {
             RegionStyle.VOLCANIC -> if (rng.nextFloat() < 0.62f) MatId.WALL_BRICK else MatId.STONE_LIGHT
         }
 
-        fun pickRoof(style: RegionStyle): MatId = when (style) {
+        fun pickRoofFor(rng: FastRng, style: RegionStyle): MatId = when (style) {
             RegionStyle.EUROPEAN -> when (rng.nextInt(5)) { 0, 1 -> MatId.ROOF_SLATE; 2, 3 -> MatId.ROOF_BROWN; else -> MatId.ROOF_TERRACOTTA }
             RegionStyle.NORDIC -> if (rng.nextFloat() < 0.70f) MatId.ROOF_SLATE else MatId.ROOF_BROWN
             RegionStyle.CANYON -> if (rng.nextFloat() < 0.62f) MatId.ROOF_TERRACOTTA else MatId.ROOF_BROWN
@@ -1742,6 +1774,92 @@ object WorldSettlementBuilder {
         ) {
             b.addDirtRoadStrip(x1, z1, x2, z2, width, fadeStart, fadeEnd)
         }
+
+        fun emitSettlementInto(
+            target: RegionMeshBuilder,
+            localRng: FastRng,
+            cx: Float, cz: Float,
+            scale: Float,
+            houseCount: Int,
+            style: RegionStyle,
+            hasMarketHall: Boolean,
+            hasWarehouse: Boolean,
+            hasPasture: Boolean,
+            hasWheat: Boolean,
+            hasTower: Boolean,
+            skipWestSpoke: Boolean,
+            skipEastSpoke: Boolean,
+            skipNorthSpoke: Boolean,
+            skipSouthSpoke: Boolean
+        ) {
+            val centerSample = WorldGeography.sampleTerrain(cx, cz)
+            if (centerSample.waterDepth > 0f || centerSample.height < 0.25f) return
+
+            val effScale = scale * WorldGeography.OUTER_LANDMARK_SCALE
+            // Four non-overlapping dirt avenues radiating cleanly from under the cobblestone town plaza
+            val plazaHalfW = (if (hasMarketHall) 13.5f else 10.5f) * effScale * 0.5f
+            val plazaHalfD = (if (hasMarketHall) 12.0f else 10.5f) * effScale * 0.5f
+            val roadW = 2.7f * effScale
+            if (!skipWestSpoke) target.addDirtRoadStrip(cx - 28f * effScale, cz, cx - plazaHalfW + 0.8f * effScale, cz, roadW, fadeStart = true, fadeEnd = false)
+            if (!skipEastSpoke) target.addDirtRoadStrip(cx + plazaHalfW - 0.8f * effScale, cz, cx + 28f * effScale, cz, roadW, fadeStart = false, fadeEnd = true)
+            if (!skipNorthSpoke) target.addDirtRoadStrip(cx, cz - 26f * effScale, cx, cz - plazaHalfD + 0.8f * effScale, roadW, fadeStart = true, fadeEnd = false)
+            if (!skipSouthSpoke) target.addDirtRoadStrip(cx, cz + plazaHalfD - 0.8f * effScale, cx, cz + 26f * effScale, roadW, fadeStart = false, fadeEnd = true)
+
+            if (hasMarketHall) {
+                target.addMarketHallAndPlaza(cx, cz, effScale, style)
+            } else {
+                target.addGroundPatch(MatId.STONE_LIGHT, cx, cz, 10.5f * effScale, 10.5f * effScale, 0f, 0.84f, 0.79f, 0.70f, 3.5f, 3.5f, yLift = 0.18f, subDivX = 3, subDivZ = 3)
+            }
+
+            if (hasTower) {
+                target.addLandmarkTower(cx + 8.5f * effScale, cz - 9.5f * effScale, effScale * 0.95f, style)
+            }
+
+            if (hasWarehouse) {
+                target.addWarehouseAndSilo(cx - 17.5f * effScale, cz - 14.5f * effScale, 0.15f, effScale)
+            }
+
+            if (hasPasture) {
+                target.addSheepPastureAndBarn(cx + 18.5f * effScale, cz + 14.5f * effScale, -0.10f, effScale)
+            }
+
+            if (hasWheat) {
+                target.addGoldenWheatField(cx - 21.5f * effScale, cz + 13.5f * effScale, 16.5f * effScale, 13.0f * effScale, 0.08f, effScale, localRng)
+                target.addPlowedCropField(cx + 21.0f * effScale, cz - 12.5f * effScale, 15.5f * effScale, 12.0f * effScale, -0.06f, effScale, localRng)
+            }
+
+            val isOasis = style == RegionStyle.OASIS
+            for (i in 0 until houseCount) {
+                val ring = if (i < 8) 1 else 2
+                val idxInRing = if (ring == 1) i else i - 8
+                val ringTotal = if (ring == 1) minOf(8, houseCount) else max(1, houseCount - 8)
+                val ang = (idxInRing.toFloat() / ringTotal) * TWO_PI + (ring * 0.38f) + (localRng.nextFloat() - 0.5f) * 0.22f
+                val rad = (if (ring == 1) 11.2f else 19.2f) * effScale + localRng.nextFloat() * 3.0f * effScale
+                val hx = cx + cos(ang) * rad
+                val hz = cz + sin(ang) * rad
+                val hw = 2.45f + localRng.nextFloat() * 0.55f
+                val hd = 1.98f + localRng.nextFloat() * 0.42f
+                val stories = if (localRng.nextFloat() > 0.48f) 3 else 2
+                val rot = (localRng.nextInt(4) * (PI * 0.5)).toFloat()
+                target.addAnnoTownhouse(
+                    hx, hz, rot, effScale,
+                    hw, hd, stories,
+                    pickWallFor(localRng, style), pickRoofFor(localRng, style),
+                    flatOasis = isOasis && localRng.nextFloat() < 0.65f
+                )
+            }
+
+            // Courtyard oak trees framing the town square & cottages
+            for (t in 0 until 4) {
+                val a = t * (PI.toFloat() * 0.5f) + 0.62f
+                target.addCourtyardOak(cx + cos(a) * 14.5f * effScale, cz + sin(a) * 14.5f * effScale, effScale * 1.15f)
+            }
+
+            // Flush this town into tight bounding-sphere GPU chunks for ultra-fast frustum culling!
+            target.flushRegion()
+        }
+
+        val sequentialRng = FastRng(18009)
 
         /**
          * Complete Anno 1800 settlement with locked-village craft:
@@ -1764,71 +1882,26 @@ object WorldSettlementBuilder {
             skipNorthSpoke: Boolean = false,
             skipSouthSpoke: Boolean = false
         ) {
-            val centerSample = WorldGeography.sampleTerrain(cx, cz)
-            if (centerSample.waterDepth > 0f || centerSample.height < 0.25f) return
-
-            val effScale = scale * WorldGeography.OUTER_LANDMARK_SCALE
-            // Four non-overlapping dirt avenues radiating cleanly from under the cobblestone town plaza
-            val plazaHalfW = (if (hasMarketHall) 13.5f else 10.5f) * effScale * 0.5f
-            val plazaHalfD = (if (hasMarketHall) 12.0f else 10.5f) * effScale * 0.5f
-            val roadW = 2.7f * effScale
-            if (!skipWestSpoke) addDirtRoad(cx - 28f * effScale, cz, cx - plazaHalfW + 0.8f * effScale, cz, roadW, fadeStart = true, fadeEnd = false)
-            if (!skipEastSpoke) addDirtRoad(cx + plazaHalfW - 0.8f * effScale, cz, cx + 28f * effScale, cz, roadW, fadeStart = false, fadeEnd = true)
-            if (!skipNorthSpoke) addDirtRoad(cx, cz - 26f * effScale, cx, cz - plazaHalfD + 0.8f * effScale, roadW, fadeStart = true, fadeEnd = false)
-            if (!skipSouthSpoke) addDirtRoad(cx, cz + plazaHalfD - 0.8f * effScale, cx, cz + 26f * effScale, roadW, fadeStart = false, fadeEnd = true)
-
-            if (hasMarketHall) {
-                b.addMarketHallAndPlaza(cx, cz, effScale, style)
+            val seed = 18009 + (++settlementSeedCounter) * 977
+            if (pool != null) {
+                settlementFutures.add(pool.submit(java.util.concurrent.Callable {
+                    val localBuilder = RegionMeshBuilder()
+                    emitSettlementInto(
+                        localBuilder, FastRng(seed),
+                        cx, cz, scale, houseCount, style,
+                        hasMarketHall, hasWarehouse, hasPasture, hasWheat, hasTower,
+                        skipWestSpoke, skipEastSpoke, skipNorthSpoke, skipSouthSpoke
+                    )
+                    localBuilder.build()
+                }))
             } else {
-                b.addGroundPatch(MatId.STONE_LIGHT, cx, cz, 10.5f * effScale, 10.5f * effScale, 0f, 0.84f, 0.79f, 0.70f, 3.5f, 3.5f, yLift = 0.18f, subDivX = 3, subDivZ = 3)
-            }
-
-            if (hasTower) {
-                b.addLandmarkTower(cx + 8.5f * effScale, cz - 9.5f * effScale, effScale * 0.95f, style)
-            }
-
-            if (hasWarehouse) {
-                b.addWarehouseAndSilo(cx - 17.5f * effScale, cz - 14.5f * effScale, 0.15f, effScale)
-            }
-
-            if (hasPasture) {
-                b.addSheepPastureAndBarn(cx + 18.5f * effScale, cz + 14.5f * effScale, -0.10f, effScale)
-            }
-
-            if (hasWheat) {
-                b.addGoldenWheatField(cx - 21.5f * effScale, cz + 13.5f * effScale, 16.5f * effScale, 13.0f * effScale, 0.08f, effScale, rng)
-                b.addPlowedCropField(cx + 21.0f * effScale, cz - 12.5f * effScale, 15.5f * effScale, 12.0f * effScale, -0.06f, effScale, rng)
-            }
-
-            val isOasis = style == RegionStyle.OASIS
-            for (i in 0 until houseCount) {
-                val ring = if (i < 8) 1 else 2
-                val idxInRing = if (ring == 1) i else i - 8
-                val ringTotal = if (ring == 1) minOf(8, houseCount) else max(1, houseCount - 8)
-                val ang = (idxInRing.toFloat() / ringTotal) * TWO_PI + (ring * 0.38f) + (rng.nextFloat() - 0.5f) * 0.22f
-                val rad = (if (ring == 1) 11.2f else 19.2f) * effScale + rng.nextFloat() * 3.0f * effScale
-                val hx = cx + cos(ang) * rad
-                val hz = cz + sin(ang) * rad
-                val hw = 2.45f + rng.nextFloat() * 0.55f
-                val hd = 1.98f + rng.nextFloat() * 0.42f
-                val stories = if (rng.nextFloat() > 0.48f) 3 else 2
-                val rot = (rng.nextInt(4) * (PI * 0.5)).toFloat()
-                b.addAnnoTownhouse(
-                    hx, hz, rot, effScale,
-                    hw, hd, stories,
-                    pickWall(style), pickRoof(style),
-                    flatOasis = isOasis && rng.nextFloat() < 0.65f
+                emitSettlementInto(
+                    b, sequentialRng,
+                    cx, cz, scale, houseCount, style,
+                    hasMarketHall, hasWarehouse, hasPasture, hasWheat, hasTower,
+                    skipWestSpoke, skipEastSpoke, skipNorthSpoke, skipSouthSpoke
                 )
             }
-
-            // Courtyard oak trees framing the town square & cottages
-            for (t in 0 until 4) {
-                val a = t * (PI.toFloat() * 0.5f) + 0.62f
-                b.addCourtyardOak(cx + cos(a) * 14.5f * effScale, cz + sin(a) * 14.5f * effScale, effScale * 1.15f)
-            }
-
-            // Flush this town into tight bounding-sphere GPU chunks for ultra-fast frustum culling!
-            b.flushRegion()
         }
 
         // Helper for connecting two towns with a continuous smooth curved dirt highway
@@ -3022,7 +3095,7 @@ object WorldSettlementBuilder {
                 "city_cs_sw_port" to "city_cs_sw_town"
             )
             for ((aId, bId) in radialPairs) {
-                connectResolvedTowns(resolvedById[aId], resolvedById[bId], 13.5f, 13.0f, maxStep = 190f)
+                connectResolvedTowns(resolvedById[aId], resolvedById[bId], 13.5f, 13.0f, maxStep = 95f)
             }
             // Outer continental ring highway linking all 8 provincial market towns (100% dry land!)
             val outerRingPairs = arrayOf(
@@ -3036,7 +3109,7 @@ object WorldSettlementBuilder {
                 "city_cs_sw_town" to "city_cs_south_rim"
             )
             for ((aId, bId) in outerRingPairs) {
-                connectResolvedTowns(resolvedById[aId], resolvedById[bId], 13.0f, 13.0f, maxStep = 220f)
+                connectResolvedTowns(resolvedById[aId], resolvedById[bId], 13.0f, 13.0f, maxStep = 110f)
             }
             // Scenic circular inner-sea promenade highway curving gently along the dry circular shoreline!
             val coastalLoop = arrayOf(
@@ -3059,10 +3132,10 @@ object WorldSettlementBuilder {
                 addHighway(
                     a[0] + tAx * 22f, a[1] + tAz * 22f, tAx, tAz,
                     bPt[0] + tBx * 22f, bPt[1] + tBz * 22f, tBx, tBz,
-                    12.5f, 12.5f, maxStep = 190f
+                    12.5f, 12.5f, maxStep = 95f
                 )
             }
-            return b.build()
+            return finishBuild()
         }
 
         if (WorldGeography.isRealEarthMode) {
@@ -3100,7 +3173,7 @@ object WorldSettlementBuilder {
             for ((aId, bId) in highwayPairs) {
                 connectResolvedTowns(resolvedById[aId], resolvedById[bId], 15.0f, 15.0f, maxStep = 560f)
             }
-            return b.build()
+            return finishBuild()
         }
 
         if (WorldGeography.isSupercontinentMode) {
@@ -3187,7 +3260,7 @@ object WorldSettlementBuilder {
                     )
                 }
             }
-            return b.build()
+            return finishBuild()
         }
 
         // =========================================================================
@@ -3357,6 +3430,6 @@ object WorldSettlementBuilder {
             addAnnoSettlement(it[0], it[1], scale = 4.2f, houseCount = 8, style = RegionStyle.VOLCANIC, hasMarketHall = false, hasWarehouse = true, hasPasture = false, hasWheat = false, hasTower = true)
         }
 
-        return b.build()
+        return finishBuild()
     }
 }

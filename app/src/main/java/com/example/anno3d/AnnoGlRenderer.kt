@@ -665,6 +665,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
      */
     fun shutdownForScreenExit() {
         surfaceGen++
+        foregroundLoadingActive = false
     }
 
     // Defer background asset building until AFTER Frame #1 presents so SurfaceSyncGroup resolves in <50ms.
@@ -677,7 +678,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 return
             }
             if (!isBuildingVillage) {
-                prewarmVillage(appContext)
+                prewarmVillage(appContext, foreground = true)
             }
         }
     }
@@ -700,9 +701,12 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         if (worldStageUploaded <= 2 && pendingStage2Batch == null) {
             claimPrewarmedStage2()?.let { pendingStage2Batch = it }
         }
-        if (prewarmCoreBuilding) return
+        // Only wait for background prewarm if Stage 0 Core is still in flight; once Stage 0 is ready,
+        // immediately run full multi-core parallel Stage 1 + Stage 2 instead of waiting on background prewarm!
+        if (prewarmCoreBuilding && worldStageUploaded == 0 && pendingCoreWorld == null) return
         if (worldStageUploaded >= 3 || (pendingCoreWorld != null && pendingStage1Batch != null && pendingStage2Batch != null)) return
         prebuildingGen = gen
+        val buildMode = WorldGeography.currentMapMode
         Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
             try {
@@ -712,7 +716,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                     for (attempt in 0 until 2) {
                         if (gen != surfaceGen) break
                         try {
-                            coreBuilt = WorldExpansionRenderer.buildCoreGeometryOnly()
+                            coreBuilt = WorldGeography.runInMapMode(buildMode) {
+                                WorldExpansionRenderer.buildCoreGeometryOnly()
+                            }
                             lastErr = null
                             break
                         } catch (t: Throwable) {
@@ -754,7 +760,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                     stage2Thread = Thread({
                         Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
                         try {
-                            val stage2 = WorldExpansionRenderer.buildAureliaZonesBatch()
+                            val stage2 = WorldGeography.runInMapMode(buildMode) {
+                                WorldExpansionRenderer.buildAureliaZonesBatch()
+                            }
                             if (gen == surfaceGen) {
                                 pendingStage2Batch = stage2
                             }
@@ -771,7 +779,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 }
                 if (needStage1) {
                     try {
-                        val stage1 = WorldExpansionRenderer.buildPropsAndSettlementsBatch()
+                        val stage1 = WorldGeography.runInMapMode(buildMode) {
+                            WorldExpansionRenderer.buildPropsAndSettlementsBatch()
+                        }
                         if (gen == surfaceGen) {
                             pendingStage1Batch = stage1
                         }
@@ -787,7 +797,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 } else if (needStage2 && gen == surfaceGen) {
                     stage2RequestedGen = gen
                     try {
-                        val stage2 = WorldExpansionRenderer.buildAureliaZonesBatch()
+                        val stage2 = WorldGeography.runInMapMode(buildMode) {
+                            WorldExpansionRenderer.buildAureliaZonesBatch()
+                        }
                         if (gen == surfaceGen) {
                             pendingStage2Batch = stage2
                         }
@@ -878,14 +890,17 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         if (stage == 1 && pendingStage1Batch != null) return
         if (stage >= 2 && pendingDetailBatch != null) return
         worldStageBuildingGen = gen
+        val buildMode = WorldGeography.currentMapMode
         Thread({
             // Keep at full foreground priority so Android never throttles map loading
             Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
             try {
-                val batch = when (stage) {
-                    1 -> WorldExpansionRenderer.buildPropsAndSettlementsBatch()
-                    2 -> WorldExpansionRenderer.buildAureliaZonesBatch()
-                    else -> WorldExpansionRenderer.buildOuterZonesBatch()
+                val batch = WorldGeography.runInMapMode(buildMode) {
+                    when (stage) {
+                        1 -> WorldExpansionRenderer.buildPropsAndSettlementsBatch()
+                        2 -> WorldExpansionRenderer.buildAureliaZonesBatch()
+                        else -> WorldExpansionRenderer.buildOuterZonesBatch()
+                    }
                 }
                 if (gen == surfaceGen) {
                     if (stage == 1) {
@@ -1757,8 +1772,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             claimPrewarmedStage2()?.let { pendingStage2Batch = it }
         }
 
-        // Start World PBR texture generation as soon as village textures are uploading/uploaded so CPU never idles!
-        if ((villageUploaded || stagingVillage != null) && !worldExpansion.hasPbrTextures && pendingWorldPbr == null && !worldPbrUploading && !worldPbrFailed) {
+        // Start World PBR texture generation immediately on >=384MB heaps (or as soon as village uploads) so CPU never idles!
+        val allowEarlyPbr = Runtime.getRuntime().maxMemory() >= 384L * 1024L * 1024L
+        if ((allowEarlyPbr || villageUploaded || stagingVillage != null) && !worldExpansion.hasPbrTextures && pendingWorldPbr == null && !worldPbrUploading && !worldPbrFailed) {
             startWorldPbrBuild()
         }
 
@@ -1773,13 +1789,20 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             worldStageUploaded = 4
         }
 
-        // Fast shader init: Frame #2 compiles sky + village shaders & launches builders; Frame #3 compiles expansion shaders and immediately begins chained GPU uploads!
+        // Fast shader init: Frame #2 compiles sky + village + expansion shaders & launches ALL builders concurrently!
         if (!skyShadersReady) {
             initSkyShader()
             startAsyncBuild()
             startConcurrentWorldPrebuild()
+            if (allowEarlyPbr) {
+                startWorldPbrBuild()
+            }
             if (!villageShadersReady) {
                 initVillageShaders()
+            }
+            if (!expansionShadersReady) {
+                worldExpansion.onSurfaceCreated()
+                expansionShadersReady = true
             }
         } else {
             if (!villageShadersReady) {
@@ -1791,24 +1814,27 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             }
 
             // Chained time-budgeted GPU upload loop:
-            // During the loading screen (!initialRevealReady), spend up to 110ms per frame uploading
-            // ALL currently-ready stages back-to-back instead of stalling 1 VSync per stage!
-            // Once live (!), drop Stage 3 background upload budget to 12ms for silky 60 FPS gameplay.
+            // During the loading screen (!revealReadyNow), upload ALL ready village & world stages
+            // back-to-back with a generous 240ms budget so ready CPU assets finish uploading in 1-2 frames!
+            // Once live, drop Stage 3 background upload budget to 12ms for silky 60 FPS gameplay.
             val frameUploadStartNs = System.nanoTime()
             val worldFatalFailNow = (worldStageFailMask and 1) != 0 || worldPbrFailed
             var stepCount = 0
-            while (stepCount < 10) {
+            while (stepCount < 24) {
                 stepCount++
                 val vReadyNow = villageUploaded && (shadowFbo == 0 || shadowRendered)
                 val s1DoneNow = worldStageUploaded >= 2 || (worldStageFailMask and (1 shl 1)) != 0
                 val s2DoneNow = worldStageUploaded >= 3 || (worldStageFailMask and (1 shl 2)) != 0
                 val revealReadyNow = vReadyNow && ((expansionUploaded && s1DoneNow && s2DoneNow) || worldFatalFailNow)
-                val totalBudgetNs = if (revealReadyNow) 12_000_000L else 110_000_000L
+                val totalBudgetNs = if (revealReadyNow) 12_000_000L else 240_000_000L
                 val remainingNs = totalBudgetNs - (System.nanoTime() - frameUploadStartNs)
                 if (stepCount > 1 && remainingNs <= 4_000_000L) break
                 val stepBudgetMs = max(6L, remainingNs / 1_000_000L)
 
                 // Re-check newly completed prewarmed assets between chained steps
+                if (!villageUploaded && stagingVillage == null && pendingVillage == null) {
+                    claimPrewarmedVillage()?.let { pendingVillage = it }
+                }
                 if (!worldExpansion.hasPbrTextures && pendingWorldPbr == null && !worldPbrUploading) {
                     claimPrewarmedWorldPbr()?.let { pendingWorldPbr = it }
                 }
@@ -1842,7 +1868,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 } else if (villageUploaded && !shadowRendered && shadowFbo != 0) {
                     renderShadowPass()
                     shadowRendered = true
-                } else if (vReadyNow && worldExpansion.isUploading) {
+                } else if (expansionShadersReady && worldExpansion.isUploading) {
                     if (worldExpansion.stepUpload(budgetMs = stepBudgetMs)) {
                         if (worldPbrUploading) {
                             worldPbrUploading = false
@@ -1859,7 +1885,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                     } else {
                         break
                     }
-                } else if (vReadyNow && pendingWorldPbr != null) {
+                } else if (expansionShadersReady && pendingWorldPbr != null) {
                     val pbr = pendingWorldPbr
                     if (pbr != null) {
                         pendingWorldPbr = null
@@ -1874,7 +1900,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                             break
                         }
                     }
-                } else if (vReadyNow && worldStageUploaded == 0 && pendingCoreWorld != null) {
+                } else if (expansionShadersReady && worldStageUploaded == 0 && pendingCoreWorld != null) {
                     val core = pendingCoreWorld
                     if (core != null) {
                         pendingCoreWorld = null
@@ -1896,7 +1922,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                             break
                         }
                     }
-                } else if (vReadyNow && worldStageUploaded == 1 && pendingStage1Batch != null) {
+                } else if (expansionShadersReady && worldStageUploaded == 1 && pendingStage1Batch != null) {
                     val batch = pendingStage1Batch
                     if (batch != null) {
                         pendingStage1Batch = null
@@ -1909,7 +1935,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                             break
                         }
                     }
-                } else if (vReadyNow && worldStageUploaded == 2 && pendingStage2Batch != null) {
+                } else if (expansionShadersReady && worldStageUploaded == 2 && pendingStage2Batch != null) {
                     val batch = pendingStage2Batch
                     if (batch != null) {
                         pendingStage2Batch = null
@@ -1922,7 +1948,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                             break
                         }
                     }
-                } else if (vReadyNow && worldStageUploaded in 2..3 && pendingDetailBatch != null) {
+                } else if (expansionShadersReady && worldStageUploaded in 2..3 && pendingDetailBatch != null) {
                     val batch = pendingDetailBatch
                     if (batch != null) {
                         pendingDetailBatch = null
@@ -1937,23 +1963,20 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                     }
                 } else {
                     // Kick off any needed background stage builds & break out of GL upload loop
-                    if (vReadyNow && !worldExpansion.hasPbrTextures && pendingWorldPbr == null &&
+                    if ((allowEarlyPbr || vReadyNow) && !worldExpansion.hasPbrTextures && pendingWorldPbr == null &&
                         !worldPbrUploading && !worldPbrFailed && !prewarmWorldPbrBuilding && pbrBuildingGen != surfaceGen
                     ) {
                         startWorldPbrBuild()
                     }
-                    if (vReadyNow && worldStageUploaded in 1..2 && stage2RequestedGen != surfaceGen &&
-                        pendingStage2Batch == null && pendingDetailBatch == null &&
-                        !prewarmCoreBuilding && prebuildingGen != surfaceGen &&
-                        worldStageBuildingGen != surfaceGen && (worldStageFailMask and (1 shl 2)) == 0
+                    if (worldStageUploaded >= 1 && (pendingStage1Batch == null || pendingStage2Batch == null) &&
+                        worldStageUploaded < 3 && prebuildingGen != surfaceGen && worldStageBuildingGen != surfaceGen
                     ) {
-                        stage2RequestedGen = surfaceGen
-                        startNextWorldStage(2)
-                    } else if (vReadyNow && worldStageUploaded == 0 && !prewarmCoreBuilding && prebuildingGen != surfaceGen && (worldStageFailMask and 1) == 0) {
                         startConcurrentWorldPrebuild()
-                    } else if (vReadyNow && worldStageUploaded == 1 && !prewarmCoreBuilding && prebuildingGen != surfaceGen && worldStageBuildingGen != surfaceGen) {
+                    } else if (worldStageUploaded == 0 && !prewarmCoreBuilding && prebuildingGen != surfaceGen && (worldStageFailMask and 1) == 0) {
+                        startConcurrentWorldPrebuild()
+                    } else if (worldStageUploaded == 1 && !prewarmCoreBuilding && prebuildingGen != surfaceGen && worldStageBuildingGen != surfaceGen) {
                         startNextWorldStage(1)
-                    } else if (vReadyNow && worldStageUploaded == 2 && !prewarmCoreBuilding && prebuildingGen != surfaceGen && worldStageBuildingGen != surfaceGen) {
+                    } else if (worldStageUploaded == 2 && !prewarmCoreBuilding && prebuildingGen != surfaceGen && worldStageBuildingGen != surfaceGen) {
                         startNextWorldStage(2)
                     } else if (vReadyNow && worldStageUploaded == 3 && worldStageBuildingGen != surfaceGen) {
                         startNextWorldStage(3)
@@ -7671,6 +7694,11 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 }
             }
         }
+        @Volatile private var foregroundLoadingActive = false
+        @Volatile private var prewarmCoreThread: Thread? = null
+        @Volatile private var prewarmVillageThread: Thread? = null
+        @Volatile private var prewarmVillageMeshThread: Thread? = null
+        @Volatile private var prewarmWorldPbrThread: Thread? = null
         @Volatile private var prewarmMapMode: WorldMapMode = WorldMapMode.NINE_CONTINENTS
         @Volatile private var prewarmGen: Int = 0
         @Volatile private var cachedVillageMesh: VillageMeshData? = null
@@ -7687,7 +7715,10 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         @Volatile private var prewarmCoreBuilding = false
         @Volatile private var prewarmWorldFailed = false
 
-        fun syncPrewarmForMapMode(mode: WorldMapMode) {
+        fun syncPrewarmForMapMode(mode: WorldMapMode, clearForeground: Boolean = true) {
+            if (clearForeground) {
+                foregroundLoadingActive = false
+            }
             synchronized(prewarmLock) {
                 if (prewarmMapMode != mode) {
                     prewarmMapMode = mode
@@ -7704,14 +7735,37 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         }
 
         /**
+         * Immediately promotes any in-flight background prewarm threads to foreground priority
+         * and starts map-independent Village + World PBR builds at full speed the instant the user
+         * taps "Enter Map", eliminating priority inversion and EGL-init idle time!
+         */
+        fun isForegroundWorldActive(): Boolean = foregroundLoadingActive
+
+        fun promotePrewarmToForeground(context: Context, mode: WorldMapMode) {
+            val appCtx = context.applicationContext
+            foregroundLoadingActive = true
+            syncPrewarmForMapMode(mode, clearForeground = false)
+            WorldGeography.setMapMode(mode)
+            try {
+                prewarmCoreThread?.priority = Thread.NORM_PRIORITY
+                prewarmVillageThread?.priority = Thread.NORM_PRIORITY
+                prewarmVillageMeshThread?.priority = Thread.NORM_PRIORITY
+                prewarmWorldPbrThread?.priority = Thread.NORM_PRIORITY
+            } catch (_: Throwable) {
+            }
+            WorldExpansionRenderer.promoteActivePrewarmWorkers()
+            prewarmVillage(appCtx, foreground = true)
+            prewarmWorldPbr(appCtx, foreground = true)
+        }
+
+        /**
          * Prewarms village textures/mesh, World PBR textures & the chosen map mode's Core + Stage 1 + Stage 2
          * gently in the background while the user rests on a map in MapSelectionScreen.
          */
         fun prewarmForMapMode(context: Context, mode: WorldMapMode) {
             val appCtx = context.applicationContext
-            WorldGeography.setMapMode(mode)
-            syncPrewarmForMapMode(mode)
-            prewarmVillage(appCtx)
+            syncPrewarmForMapMode(mode, clearForeground = true)
+            prewarmVillage(appCtx, foreground = false)
             prewarmCoreAndInitialStages(mode)
         }
 
@@ -7722,20 +7776,33 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
          */
         fun prewarm(context: Context) {
             val appCtx = context.applicationContext
-            prewarmVillage(appCtx)
+            prewarmVillage(appCtx, foreground = false)
         }
 
-        private fun prewarmWorldPbr(appCtx: Context) {
+        private fun prewarmWorldPbr(appCtx: Context, foreground: Boolean = false) {
             // Only pre-build World PBR bitmaps alongside un-uploaded village bitmaps on devices with >= 384MB heap
             if (Runtime.getRuntime().maxMemory() < 384L * 1024L * 1024L) return
             synchronized(prewarmLock) {
-                if (prewarmWorldPbrData != null || prewarmWorldPbrBuilding) return
+                if (prewarmWorldPbrData != null || prewarmWorldPbrBuilding) {
+                    if (foreground) {
+                        try {
+                            prewarmWorldPbrThread?.priority = Thread.NORM_PRIORITY
+                        } catch (_: Throwable) {
+                        }
+                    }
+                    return
+                }
                 prewarmWorldPbrBuilding = true
             }
             val res = appCtx.resources
+            val isFg = foreground || foregroundLoadingActive
             Thread({
+                prewarmWorldPbrThread = Thread.currentThread()
                 try {
-                    Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+                    Process.setThreadPriority(
+                        if (isFg || foregroundLoadingActive) Process.THREAD_PRIORITY_DEFAULT
+                        else Process.THREAD_PRIORITY_BACKGROUND
+                    )
                 } catch (_: Throwable) {
                 }
                 try {
@@ -7750,13 +7817,14 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 } catch (t: Throwable) {
                     android.util.Log.e("AnnoGlRenderer", "Prewarm World PBR failed", t)
                 } finally {
+                    prewarmWorldPbrThread = null
                     synchronized(prewarmLock) {
                         prewarmWorldPbrBuilding = false
                     }
                 }
             }, "PrewarmWorldPbr").apply {
                 isDaemon = true
-                priority = Thread.MIN_PRIORITY
+                priority = if (isFg) Thread.NORM_PRIORITY else Thread.MIN_PRIORITY
                 start()
             }
         }
@@ -7772,11 +7840,20 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 startedGen = prewarmGen
             }
             prewarmCoreExecutor.execute {
+                prewarmCoreThread = Thread.currentThread()
+                try {
+                    Process.setThreadPriority(
+                        if (foregroundLoadingActive) Process.THREAD_PRIORITY_DEFAULT
+                        else Process.THREAD_PRIORITY_BACKGROUND
+                    )
+                } catch (_: Throwable) {
+                }
                 fun isStale(): Boolean = prewarmGen != startedGen || prewarmMapMode != startedMode
                 try {
-                    if (isStale()) return@execute
-                    WorldGeography.setMapMode(startedMode)
-                    val core = WorldExpansionRenderer.buildCoreGeometryForPrewarm { isStale() }
+                    if (isStale() || foregroundLoadingActive) return@execute
+                    val core = WorldGeography.runInMapMode(startedMode) {
+                        if (isStale()) null else WorldExpansionRenderer.buildCoreGeometryForPrewarm { isStale() }
+                    }
                     if (core == null || isStale()) {
                         if (core != null && !core.bathyBitmap.isRecycled) core.bathyBitmap.recycle()
                         return@execute
@@ -7792,34 +7869,44 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                         if (!core.bathyBitmap.isRecycled) core.bathyBitmap.recycle()
                         return@execute
                     }
-                    // Run Stage 1 and Stage 2 sequentially at low background priority so UI stays 60fps
-                    if (!isStale()) {
-                        try {
-                            val s1 = WorldExpansionRenderer.buildPropsAndSettlementsBatch(isBackgroundPrewarm = true)
+                    // If foreground loading is active, hand off immediately so foreground runs parallel Stage 1 + Stage 2!
+                    if (isStale() || foregroundLoadingActive) return@execute
+                    // Otherwise run Stage 1 and Stage 2 gently in background while user stays on MapSelectionScreen
+                    try {
+                        val s1 = WorldGeography.runInMapMode(startedMode) {
+                            if (isStale() || foregroundLoadingActive) null
+                            else WorldExpansionRenderer.buildPropsAndSettlementsBatch(isBackgroundPrewarm = true)
+                        }
+                        if (s1 != null) {
                             synchronized(prewarmLock) {
                                 if (!isStale() && WorldGeography.currentMapMode == startedMode) {
                                     prewarmStage1Data = s1
                                 }
                             }
-                        } catch (t: Throwable) {
-                            android.util.Log.e("AnnoGlRenderer", "Prewarm Stage 1 failed", t)
                         }
+                    } catch (t: Throwable) {
+                        android.util.Log.e("AnnoGlRenderer", "Prewarm Stage 1 failed", t)
                     }
-                    if (!isStale()) {
-                        try {
-                            val s2 = WorldExpansionRenderer.buildAureliaZonesBatch()
+                    if (isStale() || foregroundLoadingActive) return@execute
+                    try {
+                        val s2 = WorldGeography.runInMapMode(startedMode) {
+                            if (isStale() || foregroundLoadingActive) null
+                            else WorldExpansionRenderer.buildAureliaZonesBatch()
+                        }
+                        if (s2 != null) {
                             synchronized(prewarmLock) {
                                 if (!isStale() && WorldGeography.currentMapMode == startedMode) {
                                     prewarmStage2Data = s2
                                 }
                             }
-                        } catch (t: Throwable) {
-                            android.util.Log.e("AnnoGlRenderer", "Prewarm Stage 2 failed", t)
                         }
+                    } catch (t: Throwable) {
+                        android.util.Log.e("AnnoGlRenderer", "Prewarm Stage 2 failed", t)
                     }
                 } catch (t: Throwable) {
                     android.util.Log.e("AnnoGlRenderer", "Prewarm core geometry failed", t)
                 } finally {
+                    prewarmCoreThread = null
                     synchronized(prewarmLock) {
                         if (prewarmGen == startedGen && prewarmMapMode == startedMode) {
                             prewarmCoreBuilding = false
@@ -7829,19 +7916,33 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             }
         }
 
-        private fun prewarmVillage(appCtx: Context) {
+        private fun prewarmVillage(appCtx: Context, foreground: Boolean = false) {
             synchronized(prewarmLock) {
                 if (prewarmVillageData != null) {
                     // Village already ready; ensure World PBR textures are prewarmed too!
-                    prewarmWorldPbr(appCtx)
+                    prewarmWorldPbr(appCtx, foreground = foreground)
                     return
                 }
-                if (prewarmVillageBuilding) return
+                if (prewarmVillageBuilding) {
+                    if (foreground) {
+                        try {
+                            prewarmVillageThread?.priority = Thread.NORM_PRIORITY
+                            prewarmVillageMeshThread?.priority = Thread.NORM_PRIORITY
+                        } catch (_: Throwable) {
+                        }
+                    }
+                    return
+                }
                 prewarmVillageBuilding = true
             }
+            val isFg = foreground || foregroundLoadingActive
             Thread({
+                prewarmVillageThread = Thread.currentThread()
                 try {
-                    Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+                    Process.setThreadPriority(
+                        if (isFg || foregroundLoadingActive) Process.THREAD_PRIORITY_DEFAULT
+                        else Process.THREAD_PRIORITY_BACKGROUND
+                    )
                 } catch (_: Throwable) {
                 }
                 try {
@@ -7849,18 +7950,24 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                     var meshErr: Throwable? = null
                     val meshThread = if (builtVillage == null) {
                         Thread({
+                            prewarmVillageMeshThread = Thread.currentThread()
                             try {
-                                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+                                Process.setThreadPriority(
+                                    if (isFg || foregroundLoadingActive) Process.THREAD_PRIORITY_DEFAULT
+                                    else Process.THREAD_PRIORITY_BACKGROUND
+                                )
                             } catch (_: Throwable) {
                             }
                             try {
                                 builtVillage = AnnoVillageBuilder().buildVillage().also { cachedVillageMesh = it }
                             } catch (t: Throwable) {
                                 meshErr = t
+                            } finally {
+                                prewarmVillageMeshThread = null
                             }
                         }, "AnnoVillageMeshWorker").apply {
                             isDaemon = true
-                            priority = Thread.MIN_PRIORITY
+                            priority = if (isFg) Thread.NORM_PRIORITY else Thread.MIN_PRIORITY
                             start()
                         }
                     } else null
@@ -7873,17 +7980,18 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                         prewarmVillageData = PreparedVillage(village, bitmaps)
                     }
                     // Immediately start prewarming World PBR textures (reusing the cached meadow PBR!)
-                    prewarmWorldPbr(appCtx)
+                    prewarmWorldPbr(appCtx, foreground = isFg || foregroundLoadingActive)
                 } catch (t: Throwable) {
                     android.util.Log.e("AnnoGlRenderer", "Village build failed", t)
                 } finally {
+                    prewarmVillageThread = null
                     synchronized(prewarmLock) {
                         prewarmVillageBuilding = false
                     }
                 }
             }, "AnnoVillageBuilder").apply {
                 isDaemon = true
-                priority = Thread.MIN_PRIORITY
+                priority = if (isFg) Thread.NORM_PRIORITY else Thread.MIN_PRIORITY
                 start()
             }
         }

@@ -1726,7 +1726,7 @@ object WorldTerrainZonesBuilder {
     }
 
     fun buildZonePhase(includeAurelia: Boolean, includeOuter: Boolean): WorldTerrainZonesData {
-        val workers = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 6)
+        val workers = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
         val pool = Executors.newFixedThreadPool(workers) { r ->
             Thread(r, "TerrainZoneWorker").apply {
                 isDaemon = true
@@ -3663,7 +3663,12 @@ object WorldTerrainZonesBuilder {
             val isOuterRiver = !isAureliaCoord(river.pointXAt(0.5f), river.pointZAt(0.5f))
             if (!isOuterRiver && !includeAurelia) continue
             if (isOuterRiver && !includeOuter) continue
-            val alongSteps = if (isOuterRiver) 136 else 240
+            val isCentralSea = WorldGeography.isCentralSeaMode
+            val alongSteps = when {
+                !isOuterRiver -> 240
+                isCentralSea -> 240
+                else -> 160
+            }
             val acrossSteps = if (isOuterRiver) 8 else 12
             val stride = acrossSteps + 1
             val totalPts = (alongSteps + 1) * stride
@@ -3713,9 +3718,9 @@ object WorldTerrainZonesBuilder {
                 val rawWyBase = river.waterYAtT(t)
                 val wyBase = if (rawWyBase.isFinite()) rawWyBase else oceanY
                 val effW = river.effectiveHalfWidthAt(t)
-                val halfSpan = effW * 1.15f
-                val maxPosSpan = if (kappa.isFinite() && kappa > 1e-4f) min(halfSpan, 0.82f / kappa) else halfSpan
-                val maxNegSpan = if (kappa.isFinite() && kappa < -1e-4f) min(halfSpan, 0.82f / (-kappa)) else halfSpan
+                val halfSpan = effW * 1.12f
+                val maxPosSpan = if (kappa.isFinite() && kappa > 1e-4f) min(halfSpan, 0.78f / kappa) else halfSpan
+                val maxNegSpan = if (kappa.isFinite() && kappa < -1e-4f) min(halfSpan, 0.78f / (-kappa)) else halfSpan
                 val flowVal = 1.0f - 0.12f * smooth01((t - 0.25f) / 0.55f)
                 val rowOff = ia * stride
                 for (ib in 0..acrossSteps) {
@@ -3729,21 +3734,25 @@ object WorldTerrainZonesBuilder {
                     val rawH = WorldGeography.renderedTerrainY(px, pz)
                     val h = if (rawH.isFinite()) rawH else oceanY
                     val ptMask = WorldGeography.continentMask(px, pz)
-                    // Keep water surface silky-flat at wyBase, with a gentle local safety lift against the
-                    // exact GPU terrain triangle height so water NEVER disconnects, clips, or tears!
-                    val coreLiftMask = 1f - smooth01((absS - 0.84f) / 0.16f)
-                    val safeCoreY = max(wyBase, h + 0.55f)
-                    val rawWy = wyBase + (safeCoreY - wyBase) * coreLiftMask
-                    // Smoothly meet the exact ocean plane (y = -0.85f) with a tiny +0.03f anti-Z-fight bias while fading out!
-                    val oceanMouthFade = smooth01((ptMask - 0.01f) / 0.13f)
-                    val finalWy = max(if (rawWy.isFinite()) rawWy else oceanY, oceanY + 0.03f)
+                    // Keep water surface silky-flat at wyBase, with a bounded gentle safety lift so water never
+                    // tears on coarse outer terrain while NEVER creating vertical spikes up hillsides!
+                    val coreLiftMask = 1f - smooth01((absS - 0.76f) / 0.24f)
+                    val maxSafeLift = if (isOuterRiver) 1.35f else 2.20f
+                    val safeCoreY = min(wyBase + maxSafeLift, max(wyBase, h + 0.42f))
+                    val liftedWy = wyBase + (safeCoreY - wyBase) * coreLiftMask
+                    // Smoothly descend to exact ocean surface height (y = -0.85f) BEFORE reaching the coastline!
+                    val mouthHeightBlend = smooth01((ptMask - 0.02f) / 0.14f)
+                    val blendedWy = oceanY + (liftedWy - oceanY) * mouthHeightBlend
+                    val oceanMouthFade = smooth01((ptMask - 0.025f) / 0.135f)
+                    val finalWy = max(if (blendedWy.isFinite()) blendedWy else oceanY, oceanY + 0.02f)
                     val realDepth = max(0f, finalWy - h)
                     // Smooth rounded spring cove at t = 0..0.04 + silky Catmull-Rom spline bank feathering + seamless ocean fade!
                     val springCap = smooth01(t / 0.042f + (1f - s2) * 0.32f - 0.16f)
                     val tipFade = smooth01(t / 0.022f) * springCap
-                    val edgeFade = 1f - smooth01((absS - 0.78f) / 0.22f)
-                    val splineDepth = (1f - smooth01((absS - 0.58f) / 0.42f)) * 4.4f
-                    val visualDepth = max(realDepth * 0.30f + splineDepth * 0.70f, splineDepth * 0.85f)
+                    val edgeFade = 1f - smooth01((absS - 0.74f) / 0.26f)
+                    val splineDepth = (1f - smooth01((absS - 0.56f) / 0.44f)) * 4.4f
+                    val dryBankFade = smooth01((realDepth + 0.35f) / 0.90f)
+                    val visualDepth = max(realDepth * 0.34f + splineDepth * 0.66f, splineDepth * 0.78f * dryBankFade)
                     val depthNorm = ((visualDepth / 4.4f).coerceIn(0f, 1f)) * edgeFade * tipFade * oceanMouthFade
                     val idx = rowOff + ib
                     gridX[idx] = px
@@ -3762,13 +3771,12 @@ object WorldTerrainZonesBuilder {
                     val i10 = (ia + 1) * stride + ib
                     val i01 = ia * stride + (ib + 1)
                     val i11 = (ia + 1) * stride + (ib + 1)
-                    // Once completely out in open ocean (mask < 0.0f), let the main ocean plane render seamlessly
-                    if (gridMask[i00] < 0.0f && gridMask[i10] < 0.0f &&
-                        gridMask[i01] < 0.0f && gridMask[i11] < 0.0f
-                    ) continue
+                    // Never emit inland freshwater quads reaching out over open ocean (prevents protruding shore ribbons!)
+                    val minMask = minOf(gridMask[i00], gridMask[i10], gridMask[i01], gridMask[i11])
+                    if (minMask < -0.005f) continue
                     // Skip fully invisible outer edge quads
-                    if (gridU[i00] > -0.002f && gridU[i10] > -0.002f &&
-                        gridU[i01] > -0.002f && gridU[i11] > -0.002f
+                    if (gridU[i00] > -0.004f && gridU[i10] > -0.004f &&
+                        gridU[i01] > -0.004f && gridU[i11] > -0.004f
                     ) continue
 
                     ensure(30)

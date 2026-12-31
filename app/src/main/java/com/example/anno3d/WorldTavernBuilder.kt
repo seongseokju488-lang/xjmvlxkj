@@ -7,24 +7,32 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Photorealistic, Ultra-Detailed 19th-Century Old World Anno 1800 Grand Tavern & Beer Garden
- * ("아노 주점") sited on the sunlit Northern Royal Civic Boulevard inside the Aurelia Citadel Wall
- * (`TAVERN_X = 52, TAVERN_Z = -172`), linking the North Royal Avenue, Cannon Foundry, Garment
- * Workshop, Grand Town Hall, and North Suburb.
+ * Ultra-Precision Redesign of the 19th-Century European Anno 1800 Grand Tavern & Royal Brewhouse
+ * ("아노 주점" — Belle Epoque Claret-Brick Brasserie, Clock-Tower Inn, Copper-Kettle Brewhouse
+ * & Victorian Bandstand Beer-Garden) sited on the sunlit Northern Royal Civic Boulevard
+ * (`TAVERN_X = 52, TAVERN_Z = -172`).
  *
- * Distinct Storybook Half-Timbered Coaching Inn & Beer Garden Architecture:
- *  - 3-Story Jettied Half-Timbered Main Tavern Hall with rusticated ashlar cellar plinth,
- *    overhanging dark-oak corbelled upper stories, flower-boxed golden glowing mullioned windows,
- *    steep terracotta cross-gable roof with attic dormers, and twin brick hearth chimneys
- *  - Corner Chamfered Octagonal Bay Turret crowned with a ribbed verdigris-copper onion cupola
- *    and a projecting wrought-iron bracket holding a sculpted 3D Golden Foaming Tankard inn sign
- *  - East Cellar & Open-Air Beer-Dispensing Bar Counter lined with stacked iron-hooped oak
- *    ale barrels, brass taps, and rows of foaming mugs
- *  - Sunlit Vine-Draped Timber Beer-Garden Pergola shading 4 long Bavarian oak tables & benches
- *    loaded with golden tankards and wine pitchers, glowing festoon lanterns, an outdoor stone
- *    Roasting-Spit Firepit (live 3D flames + sparks via SmelterFireRenderer!), stone horse-trough
- *    water basin (`addWaterRect`), ale-barrel delivery dray wagon, and 10 animated Innkeepers,
- *    Serving Maids & Merry Patrons.
+ * Completely distinct Belle Epoque & Victorian Brasserie architectural silhouette & material palette:
+ *  - Seamless Dressed Cobblestone & Ivory-Limestone Courtyard with Central Mosaic Medallion,
+ *    Low Balustrade-and-Wrought-Iron Perimeter Walls, 4 Living Alpha-Cutout Oaks & Yews, and
+ *    Twin Grand Arched Coaching Gateways (North & South at z = ±14.4)
+ *  - 3-Story Claret-Brick & Ivory-Limestone Belle Epoque Inn Hall:
+ *      * Ground-floor 5-Bay Arched Limestone Arcade Veranda with Emerald-and-Cream Striped Bistro
+ *        Awnings, Mahogany Double Doors & Warm Frosted Gaslamps
+ *      * 2nd-floor Claret-Brick Banquet Hall with Carved Corner Quoins, 6-Pane Casement Windows
+ *        (sky-reflective glass, parted curtains, emerald shutters & geranium boxes) and a Central
+ *        Projecting Wrought-Iron Juliet Balcony
+ *      * Steep Midnight-Slate Parisian Mansard Roof with Gilded Ridge Cresting, 4 Arched Dormers,
+ *        and an Iconic 18.6m Central Belle Epoque Clock & Bell Tower (4 gilded clock faces, open
+ *        8-column belfry with hanging bronze bell, ribbed pavilion spire & sculpted 3D Gilded
+ *        Hop-Wreath and Twin Crossed Foaming Tankards Inn Sign!)
+ *  - East Copper-Domed Royal Craft Brewhouse with Twin Hammered-Copper Brewing Kettle Domes,
+ *    Swan-Neck Vapor Pipes, Octagonal Malt-Kiln Pagoda Chimney & Open-Air Brass Draft Tap Pavilion
+ *  - SW 8-Column Victorian Bandstand Gazebo (cupola roof, gilded lyre spire, bass drum & music stands)
+ *    paired with Burgundy-and-Cream Striped Market-Umbrella Bistro Tables
+ *  - Octagonal Stone Rotisserie Hearth (`FIREPIT_X = 4.2, FIREPIT_Z = 6.6` — live 3D fire!),
+ *    Tiered Limestone Wine-Cask Courtyard Fountain (`addWaterQuad`), Authentic 4-Wheeled Spoked
+ *    Brewer's Dray Wagon, and 10 Animated Innkeepers, Servers & Patrons.
  */
 data class WorldTavernData(
     val matChunks: List<WorldMatChunk>,
@@ -63,483 +71,379 @@ object WorldTavernBuilder {
     // Exact 1:1 local coordinates shared with SmelterFireRenderer & chimney smoke!
     const val FIREPIT_X = 4.2f
     const val FIREPIT_Z = 6.6f
-    const val CHIMNEY_W_X = -10.2f
+    const val CHIMNEY_W_X = -11.4f
     const val CHIMNEY_W_Z = -8.6f
-    const val CHIMNEY_E_X = 1.6f
-    const val CHIMNEY_E_Z = -9.4f
+    const val CHIMNEY_E_X = 13.8f
+    const val CHIMNEY_E_Z = -9.6f
 
     fun renderedTerrainY(wx: Float, wz: Float): Float =
         WorldMilitaryBarracksBuilder.renderedTerrainY(wx, wz)
 
     fun buildTavern(): WorldTavernData {
-        val b = BrickFactoryMeshBuilder(WorldGeography.TAVERN_X, WorldGeography.TAVERN_Z)
-        buildCourtyardAndGardenWalls(b)
-        buildHalfTimberedTavernHallAndTurret(b)
-        buildCellarAnnexBarAndBarrelDeck(b)
-        buildBeerGardenPergolaFirepitAndWagon(b)
-        val (chunks, shadows, water) = b.buildRaw()
-        return WorldTavernData(chunks, shadows, water)
+        val m = ArsenalMeshBuilder(WorldGeography.TAVERN_X, WorldGeography.TAVERN_Z)
+        buildBelleEpoqueCourtyardGatesAndTrees(m)
+        buildBelleEpoqueClockTowerInnHall(m)
+        WorldTavernDetails.buildCopperBrewhouseAndTapPavilion(m)
+        WorldTavernDetails.buildBandstandGazeboAndBistroGarden(m)
+        WorldTavernDetails.buildRotisserieHearthFountainAndWagon(m)
+        val built = m.build()
+        return WorldTavernData(built.matChunks, built.shadowVerts, built.waterVerts)
     }
 
     // =========================================================================
-    // 1. COBBLESTONE BEER-GARDEN COURTYARD, FLOWER-BOX WALLS & TIMBER GATES
+    // 1. COURTYARD PAVING, WROUGHT-IRON BALUSTRADE WALLS, ARCHED GATES & TREES
     // =========================================================================
-    private fun buildCourtyardAndGardenWalls(b: BrickFactoryMeshBuilder) {
-        // Warm European cobblestone tavern courtyard
-        b.addTerrainPatch(
-            MatId.STONE_LIGHT, -18.2f, -14.2f, 18.2f, 14.2f,
-            lift = 0.044f, nx = 9, nz = 7, uvScale = 0.26f,
-            r = 0.90f, g = 0.86f, b = 0.78f,
-            custom = CustomWorldMat.MARKET_COBBLESTONE
+    private fun buildBelleEpoqueCourtyardGatesAndTrees(m: ArsenalMeshBuilder) {
+        // Warm dressed European cobblestone courtyard (zero green border lines!)
+        m.addTerrainPavingQuad(
+            MatId.STONE_LIGHT, -18.4f, -14.4f, 18.4f, 14.4f,
+            yOffset = 0.048f, uvScale = 0.25f,
+            r = 0.88f, g = 0.85f, b = 0.79f,
+            custom = CustomWorldMat.MARKET_COBBLESTONE, subX = 8, subZ = 7
         )
-        // Lush lawn borders framing the West Pergola & East Trough corners
-        b.addTerrainPatch(
-            MatId.PASTURE_GROUND, -17.6f, 2.0f, -13.8f, 13.4f,
-            lift = 0.050f, nx = 3, nz = 4, uvScale = 0.28f,
-            r = 0.56f, g = 0.76f, b = 0.42f
+        // Warm ivory-limestone ceremonial promenades connecting North/South gates & arcade terrace
+        m.addTerrainPavingQuad(
+            MatId.STONE_LIGHT, -2.6f, -14.2f, 2.6f, 14.2f,
+            yOffset = 0.072f, uvScale = 0.28f,
+            r = 0.95f, g = 0.92f, b = 0.87f,
+            custom = CustomWorldMat.PALACE_LIMESTONE, subX = 2, subZ = 7
         )
-        b.addTerrainPatch(
-            MatId.PASTURE_GROUND, 13.6f, 2.0f, 17.6f, 13.4f,
-            lift = 0.050f, nx = 3, nz = 4, uvScale = 0.28f,
-            r = 0.56f, g = 0.76f, b = 0.42f
+        m.addTerrainPavingQuad(
+            MatId.STONE_LIGHT, -14.4f, -0.2f, 15.2f, 2.8f,
+            yOffset = 0.072f, uvScale = 0.28f,
+            r = 0.95f, g = 0.92f, b = 0.87f,
+            custom = CustomWorldMat.PALACE_LIMESTONE, subX = 7, subZ = 2
         )
+        // Flush inlaid Mosaic Medallion at main promenade crossroads (0.0, 1.5) — 100% walkable!
+        val medY = m.gy(0.0f, 1.5f)
+        m.addCylinder(MatId.STONE_LIGHT, 0.0f, medY + 0.06f, 1.5f, 2.15f, 2.10f, 0.036f, 16, 0.94f, 0.91f, 0.86f, CustomWorldMat.RALLY_PARADE_MOSAIC)
+        m.addCylinder(MatId.CANVAS_COLOR, 0.0f, medY + 0.092f, 1.5f, 0.78f, 0.76f, 0.024f, 12, 0.74f, 0.20f, 0.20f, CustomWorldMat.RALLY_VELVET_DAMASK)
+        m.addCylinder(MatId.CANVAS_COLOR, 0.0f, medY + 0.114f, 1.5f, 0.34f, 0.32f, 0.020f, 10, 0.95f, 0.79f, 0.28f, CustomWorldMat.PALACE_GOLD)
 
-        // Low dressed-stone garden wall topped with timber coping & blooming crimson flower beds
-        fun lowWallX(x0: Float, x1: Float, z: Float) {
-            val segs = maxOf(1, ((x1 - x0) / 4.2f).toInt())
-            val dx = (x1 - x0) / segs
-            for (i in 0 until segs) {
-                val xa = x0 + i * dx; val xb = xa + dx
-                val ym = b.gy((xa + xb) * 0.5f, z)
-                b.addBox(MatId.STONE_LIGHT, xa, ym - 0.14f, z - 0.34f, xb, ym + 1.05f, z + 0.34f, 0.88f, 0.84f, 0.76f, 0.48f, CustomWorldMat.FORTRESS_ASHLAR)
-                b.addBox(MatId.WALL_CREAM, xa - 0.02f, ym + 1.04f, z - 0.40f, xb + 0.02f, ym + 1.18f, z + 0.40f, 0.94f, 0.90f, 0.82f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
-                // Decorative wooden wall-top flower planter every other segment
-                if (i % 2 == 0) {
-                    val mx = (xa + xb) * 0.5f
-                    b.addBox(MatId.TIMBER_BARN, mx - 0.75f, ym + 1.18f, z - 0.24f, mx + 0.75f, ym + 1.44f, z + 0.24f, 0.76f, 0.56f, 0.38f)
-                    b.addSphere(MatId.PASTURE_GROUND, mx - 0.35f, ym + 1.54f, z, 0.36f, 0.22f, 0.28f, stacks = 3, slices = 6, r = 0.24f, g = 0.54f, b = 0.22f)
-                    b.addSphere(MatId.PASTURE_GROUND, mx + 0.35f, ym + 1.54f, z, 0.36f, 0.22f, 0.28f, stacks = 3, slices = 6, r = 0.24f, g = 0.54f, b = 0.22f)
-                    b.addSphere(MatId.WALL_CREAM, mx, ym + 1.62f, z, 0.30f, 0.18f, 0.22f, stacks = 3, slices = 6, r = 0.88f, g = 0.20f, b = 0.22f)
+        // Refined Belle Epoque Limestone Dwarf Wall + Forged-Iron Scroll Railings & Gaslamp Piers
+        fun addIronWallRun(x0: Float, z0: Float, x1: Float, z1: Float, bays: Int) {
+            val horiz = kotlin.math.abs(x1 - x0) > kotlin.math.abs(z1 - z0)
+            for (i in 0..bays) {
+                val t = i.toFloat() / bays
+                val cx = x0 + (x1 - x0) * t; val cz = z0 + (z1 - z0) * t
+                val cy = m.gy(cx, cz)
+                // Limestone pier with molded cap & gilded finial orb
+                m.addBox(MatId.STONE_LIGHT, cx, cy - 0.18f, cz, 0.76f, 1.68f, 0.76f, 0.92f, 0.89f, 0.83f, 0.48f, CustomWorldMat.FORTRESS_ASHLAR)
+                m.addBox(MatId.STONE_LIGHT, cx, cy + 1.50f, cz, 0.90f, 0.18f, 0.90f, 0.96f, 0.93f, 0.88f, 0.55f, CustomWorldMat.PALACE_LIMESTONE)
+                if (i == 0 || i == bays) {
+                    m.addWroughtIronLantern(cx, cy + 1.72f, cz, scale = 0.86f, warmTint = true)
+                } else {
+                    m.addSphere(MatId.CANVAS_COLOR, cx, cy + 1.84f, cz, 0.16f, 0.16f, 0.16f, 4, 6, 0.95f, 0.79f, 0.28f, CustomWorldMat.PALACE_GOLD)
+                }
+                if (i < bays) {
+                    val nx = x0 + (x1 - x0) * ((i + 1f) / bays); val nz = z0 + (z1 - z0) * ((i + 1f) / bays)
+                    val mx = (cx + nx) * 0.5f; val mz = (cz + nz) * 0.5f
+                    val my = m.gy(mx, mz)
+                    val span = if (horiz) kotlin.math.abs(nx - cx) else kotlin.math.abs(nz - cz)
+                    // Low dressed-stone dwarf wall + limestone coping
+                    m.addBox(MatId.STONE_LIGHT, mx, my - 0.16f, mz, if (horiz) span else 0.42f, 0.82f, if (!horiz) span else 0.42f, 0.90f, 0.87f, 0.81f, 0.48f, CustomWorldMat.FORTRESS_ASHLAR)
+                    m.addBox(MatId.STONE_LIGHT, mx, my + 0.66f, mz, if (horiz) span else 0.52f, 0.14f, if (!horiz) span else 0.52f, 0.96f, 0.93f, 0.88f, 0.55f, CustomWorldMat.PALACE_LIMESTONE)
+                    // Wrought-iron top & bottom rails + 5 gilded spearhead pickets per bay
+                    m.addBeam(MatId.CANVAS_COLOR, cx, my + 1.54f, cz, nx, my + 1.54f, nz, 0.028f, 0.028f, 4, 0.22f, 0.24f, 0.28f, CustomWorldMat.SMELTER_IRON)
+                    m.addBeam(MatId.CANVAS_COLOR, cx, my + 0.94f, cz, nx, my + 0.94f, nz, 0.024f, 0.024f, 4, 0.22f, 0.24f, 0.28f, CustomWorldMat.SMELTER_IRON)
+                    for (pk in 1..5) {
+                        val pt = pk / 6f
+                        val pxp = cx + (nx - cx) * pt; val pzp = cz + (nz - cz) * pt
+                        val pyp = m.gy(pxp, pzp)
+                        m.addCylinder(MatId.CANVAS_COLOR, pxp, pyp + 0.80f, pzp, 0.018f, 0.018f, 0.78f, 4, 0.22f, 0.24f, 0.28f, CustomWorldMat.SMELTER_IRON, capTop = false)
+                        m.addCone(MatId.CANVAS_COLOR, pxp, pyp + 1.58f, pzp, 0.036f, 0.13f, 4, 0.95f, 0.79f, 0.28f, CustomWorldMat.PALACE_GOLD)
+                    }
                 }
             }
         }
 
-        fun lowWallZ(x: Float, z0: Float, z1: Float) {
-            val segs = maxOf(1, ((z1 - z0) / 4.2f).toInt())
-            val dz = (z1 - z0) / segs
-            for (i in 0 until segs) {
-                val za = z0 + i * dz; val zb = za + dz
-                val ym = b.gy(x, (za + zb) * 0.5f)
-                b.addBox(MatId.STONE_LIGHT, x - 0.34f, ym - 0.14f, za, x + 0.34f, ym + 1.05f, zb, 0.88f, 0.84f, 0.76f, 0.48f, CustomWorldMat.FORTRESS_ASHLAR)
-                b.addBox(MatId.WALL_CREAM, x - 0.40f, ym + 1.04f, za - 0.02f, x + 0.40f, ym + 1.18f, zb + 0.02f, 0.94f, 0.90f, 0.82f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
+        // West & East walls + North & South walls split cleanly around the 6.8m coaching gates!
+        addIronWallRun(-18.4f, -14.4f, -18.4f, 14.4f, 5)
+        addIronWallRun(18.4f, -14.4f, 18.4f, 14.4f, 5)
+        addIronWallRun(-18.4f, -14.4f, -3.5f, -14.4f, 3)
+        addIronWallRun(3.5f, -14.4f, 18.4f, -14.4f, 3)
+        addIronWallRun(-18.4f, 14.4f, -3.5f, 14.4f, 3)
+        addIronWallRun(3.5f, 14.4f, 18.4f, 14.4f, 3)
+
+        // Twin Grand Belle Epoque Wrought-Iron Arch Coaching Gateways (North z = -14.4, South z = +14.4)
+        fun addCoachingGate(zPos: Float, outwardSign: Float) {
+            val gyG = m.gy(0f, zPos)
+            for (sx in floatArrayOf(-3.55f, 3.55f)) {
+                m.addBox(MatId.STONE_LIGHT, sx, gyG - 0.18f, zPos, 1.32f, 0.95f, 1.32f, 0.88f, 0.85f, 0.79f, 0.48f, CustomWorldMat.FORTRESS_ASHLAR)
+                m.addBox(MatId.WALL_BRICK, sx, gyG + 0.77f, zPos, 1.12f, 2.75f, 1.12f, 0.72f, 0.24f, 0.22f, 0.48f, CustomWorldMat.MARKET_BRICK)
+                m.addBox(MatId.STONE_LIGHT, sx, gyG + 3.52f, zPos, 1.36f, 0.30f, 1.36f, 0.96f, 0.93f, 0.88f, 0.55f, CustomWorldMat.PALACE_LIMESTONE)
+                // Ornate slate-and-gold obelisk cap + frosted gaslamp
+                m.addTaperedBox(MatId.ROOF_SLATE, sx, gyG + 3.82f, zPos, 1.08f, 1.08f, 0.26f, 0.26f, 0.72f, 0.26f, 0.31f, 0.40f, 0.5f, CustomWorldMat.PALACE_MANSARD)
+                m.addWroughtIronLantern(sx, gyG + 4.58f, zPos, scale = 0.82f, warmTint = true)
+                // Deep burgundy & gold heraldic tavern banner hanging on pier exterior
+                val bz = zPos + outwardSign * 0.62f
+                m.addBox(MatId.CANVAS_COLOR, sx, gyG + 1.55f, bz, 0.66f, 1.48f, 0.05f, 0.72f, 0.16f, 0.18f, 0.8f, CustomWorldMat.RALLY_VELVET_DAMASK)
+                m.addBox(MatId.CANVAS_COLOR, sx, gyG + 2.95f, bz + outwardSign * 0.02f, 0.74f, 0.10f, 0.06f, 0.96f, 0.80f, 0.28f, 0.8f, CustomWorldMat.PALACE_GOLD)
+                m.addDisk(MatId.CANVAS_COLOR, sx, gyG + 2.32f, bz + outwardSign * 0.04f, 0.18f, 10, 0f, 0f, outwardSign, 0.96f, 0.80f, 0.28f, CustomWorldMat.PALACE_GOLD)
             }
-        }
-
-        // West & East perimeter walls
-        lowWallZ(-18.4f, -14.4f, 14.4f)
-        lowWallZ(18.4f, -14.4f, 14.4f)
-        // North wall split for North Coaching Gate (x = -3.4..+3.4)
-        lowWallX(-18.4f, -3.4f, -14.4f)
-        lowWallX(3.4f, 18.4f, -14.4f)
-        // South wall split for South Beer-Garden Gate (x = -3.4..+3.4)
-        lowWallX(-18.4f, -3.4f, 14.4f)
-        lowWallX(3.4f, 18.4f, 14.4f)
-
-        // 4 Corner Stone Lantern Piers glowing with warm amber tavern lamps!
-        val corners = arrayOf(
-            floatArrayOf(-18.4f, -14.4f), floatArrayOf(18.4f, -14.4f),
-            floatArrayOf(-18.4f, 14.4f), floatArrayOf(18.4f, 14.4f)
-        )
-        for (c in corners) {
-            val cy = b.gy(c[0], c[1])
-            b.addBox(MatId.STONE_LIGHT, c[0] - 0.56f, cy - 0.14f, c[1] - 0.56f, c[0] + 0.56f, cy + 1.85f, c[1] + 0.56f, 0.88f, 0.84f, 0.78f, 0.5f, CustomWorldMat.FORTRESS_ASHLAR)
-            b.addBox(MatId.ROOF_SLATE, c[0] - 0.24f, cy + 1.85f, c[1] - 0.24f, c[0] + 0.24f, cy + 2.48f, c[1] + 0.24f, 0.22f, 0.22f, 0.24f)
-            b.addBox(MatId.WALL_CREAM, c[0] - 0.18f, cy + 1.96f, c[1] - 0.18f, c[0] + 0.18f, cy + 2.38f, c[1] + 0.18f, 1.0f, 0.84f, 0.42f, 1.0f, CustomWorldMat.SMELTER_MOLTEN)
-            b.addCylinder(MatId.ROOF_COPPER, c[0], cy + 2.46f, c[1], 0.36f, 0.03f, 0.38f, segs = 6, r = 0.42f, g = 0.70f, b = 0.62f)
-        }
-
-        // Helper for cozy timber-arch & terracotta-hooded Tavern Gates (North & South)
-        fun tavernGate(zPos: Float, bannerSignZ: Float) {
-            val gyG = b.gy(0f, zPos)
-            for (sx in floatArrayOf(-3.4f, 3.4f)) {
-                b.addBox(MatId.STONE_LIGHT, sx - 0.62f, gyG - 0.16f, zPos - 0.62f, sx + 0.62f, gyG + 1.75f, zPos + 0.62f, 0.88f, 0.84f, 0.76f, 0.5f, CustomWorldMat.FORTRESS_ASHLAR)
-                b.addBox(MatId.TIMBER_DARK, sx - 0.32f, gyG + 1.72f, zPos - 0.32f, sx + 0.32f, gyG + 4.35f, zPos + 0.32f, 0.54f, 0.38f, 0.26f)
-                b.addBeam(MatId.TIMBER_DARK, sx, gyG + 3.15f, zPos, sx * 0.52f, gyG + 4.18f, zPos, 0.14f, 0.52f, 0.38f, 0.26f)
+            // Sweeping Forged-Iron Arch Overthrow spanning the 7.1m gateway + Gilded Crest Medallion + Hanging Lantern!
+            val archSegs = 12
+            val halfSpan = 3.25f
+            for (i in 0 until archSegs) {
+                val t0 = i.toFloat() / archSegs; val t1 = (i + 1f) / archSegs
+                val a0 = PI.toFloat() * (1f - t0); val a1 = PI.toFloat() * (1f - t1)
+                val x0a = cos(a0) * halfSpan; val y0a = gyG + 3.68f + sin(a0) * 1.48f
+                val x1a = cos(a1) * halfSpan; val y1a = gyG + 3.68f + sin(a1) * 1.48f
+                m.addBeam(MatId.CANVAS_COLOR, x0a, y0a, zPos, x1a, y1a, zPos, 0.065f, 0.065f, 6, 0.22f, 0.24f, 0.28f, CustomWorldMat.SMELTER_IRON)
+                m.addBeam(MatId.CANVAS_COLOR, x0a, y0a + 0.34f, zPos, x1a, y1a + 0.34f, zPos, 0.045f, 0.045f, 5, 0.22f, 0.24f, 0.28f, CustomWorldMat.SMELTER_IRON)
+                if (i % 2 == 1) {
+                    m.addBeam(MatId.CANVAS_COLOR, x0a, y0a, zPos, x0a, y0a + 0.34f, zPos, 0.025f, 0.025f, 4, 0.95f, 0.79f, 0.28f, CustomWorldMat.PALACE_GOLD)
+                }
             }
-            b.addBox(MatId.TIMBER_DARK, -3.95f, gyG + 4.12f, zPos - 0.46f, 3.95f, gyG + 4.55f, zPos + 0.46f, 0.54f, 0.38f, 0.26f)
-            // Warm terracotta tiled gate roof + hanging amber inn lantern right in center!
-            b.addPitchedRoof(
-                MatId.ROOF_TERRACOTTA, -4.15f, 4.15f, zPos - 1.05f, zPos + 1.05f,
-                yEave = gyG + 4.50f, yRidge = gyG + 5.75f,
-                ridgeAlongX = true, overhang = 0.35f,
-                r = 0.96f, g = 0.82f, b = 0.68f,
-                custom = CustomWorldMat.VINEYARD_TERRACOTTA_TILE,
-                includeGables = false
-            )
-            // Hanging center golden lantern + festive amber/crimson tavern garlands
-            b.addBeam(MatId.ROOF_SLATE, 0f, gyG + 4.15f, zPos, 0f, gyG + 3.42f, zPos, 0.04f, 0.20f, 0.20f, 0.22f)
-            b.addBox(MatId.WALL_CREAM, -0.24f, gyG + 2.98f, zPos - 0.24f, 0.24f, gyG + 3.44f, zPos + 0.24f, 1.0f, 0.86f, 0.44f, 1.0f, CustomWorldMat.SMELTER_MOLTEN)
-            b.addQuad(
-                MatId.WALL_CREAM,
-                -3.65f, gyG + 2.85f, bannerSignZ, -3.65f, gyG + 4.05f, bannerSignZ,
-                -4.35f, gyG + 3.85f, bannerSignZ, -4.25f, gyG + 3.05f, bannerSignZ,
-                0f, 0f, 1f, 1f, 0.82f, 0.24f, 0.16f, doubleSided = true
-            )
-            b.addQuad(
-                MatId.WALL_CREAM,
-                3.65f, gyG + 2.85f, bannerSignZ, 3.65f, gyG + 4.05f, bannerSignZ,
-                4.35f, gyG + 3.85f, bannerSignZ, 4.25f, gyG + 3.05f, bannerSignZ,
-                0f, 0f, 1f, 1f, 0.86f, 0.64f, 0.16f, doubleSided = true
-            )
+            // Gilded crown crest at arch apex + hanging frosted entry lantern!
+            m.addDisk(MatId.CANVAS_COLOR, 0f, gyG + 5.65f, zPos + outwardSign * 0.03f, 0.44f, 12, 0f, 0f, outwardSign, 0.96f, 0.80f, 0.28f, CustomWorldMat.PALACE_GOLD)
+            m.addDisk(MatId.CANVAS_COLOR, 0f, gyG + 5.65f, zPos - outwardSign * 0.03f, 0.44f, 12, 0f, 0f, -outwardSign, 0.96f, 0.80f, 0.28f, CustomWorldMat.PALACE_GOLD)
+            m.addBeam(MatId.CANVAS_COLOR, 0f, gyG + 5.15f, zPos, 0f, gyG + 4.35f, zPos, 0.026f, 0.026f, 4, 0.22f, 0.24f, 0.28f, CustomWorldMat.SMELTER_IRON)
+            m.addWroughtIronLantern(0f, gyG + 3.92f, zPos, scale = 0.92f, warmTint = true)
         }
-        tavernGate(-14.4f, -14.85f)
-        tavernGate(14.4f, 14.85f)
+        addCoachingGate(-14.4f, -1f)
+        addCoachingGate(14.4f, 1f)
+
+        // 4 Living Alpha-Cutout Courtyard Trees (exact locked-village wind-swaying foliage!)
+        m.addLivingOakTree(-16.1f, -11.9f, scale = 0.92f, seed = 11)
+        m.addLivingYewTree(16.4f, -12.1f, height = 6.2f, seed = 17)
+        m.addLivingOakTree(-16.1f, 12.1f, scale = 0.96f, seed = 23)
+        m.addLivingYewTree(16.5f, 11.9f, height = 5.9f, seed = 29)
     }
 
     // =========================================================================
-    // 2. 3-STORY JETTIED HALF-TIMBERED GRAND TAVERN HALL & COPPER-DOME TURRET
+    // 2. 3-STORY BELLE EPOQUE CLARET-BRICK BRASSERIE & 18.6m CLOCK-TOWER INN
     // =========================================================================
-    private fun buildHalfTimberedTavernHallAndTurret(b: BrickFactoryMeshBuilder) {
-        val x0 = -13.4f; val x1 = 5.4f
-        val z0 = -11.4f; val z1 = -2.0f
-        val cx = (x0 + x1) * 0.5f; val cz = (z0 + z1) * 0.5f
-        val y0 = b.gy(cx, cz)
+    private fun buildBelleEpoqueClockTowerInnHall(m: ArsenalMeshBuilder) {
+        val x0 = -13.6f; val x1 = 3.6f
+        val z0 = -11.6f; val z1 = -2.2f
+        val cx = (x0 + x1) * 0.5f // -5.0f
+        val cz = (z0 + z1) * 0.5f // -6.9f
+        val w = x1 - x0           // 17.2f
+        val d = z1 - z0           // 9.4f
+        val y0 = m.gy(cx, cz)
 
-        b.addShadowBlob(cx + 0.5f, cz + 0.5f, 11.2f, 6.4f, 0.50f)
+        m.addShadowQuad(cx + 0.4f, cz + 0.6f, w * 0.56f, d * 0.62f, 0.52f)
 
-        // --- GROUND FLOOR: Warm Rusticated Stone Plinth & Tavern Taproom (y = y0..y0+3.55) ---
-        val y1 = y0 + 3.55f
-        b.addBox(MatId.STONE_LIGHT, x0, y0 - 0.18f, z0, x1, y1, z1, 0.88f, 0.82f, 0.72f, 0.44f, CustomWorldMat.FORTRESS_ASHLAR)
+        // --- GROUND FLOOR: Warm Rusticated Ivory Limestone Arcade & Taproom (y0..y0+3.85) ---
+        val y1 = y0 + 3.85f
+        m.addBox(MatId.STONE_LIGHT, cx, y0 - 0.22f, cz, w + 0.30f, 1.12f, d + 0.30f, 0.86f, 0.83f, 0.77f, 0.46f, CustomWorldMat.FORTRESS_ASHLAR)
+        m.addBox(MatId.STONE_LIGHT, cx, y0 + 0.90f, cz, w, 2.95f, d, 0.94f, 0.91f, 0.85f, 0.44f, CustomWorldMat.PALACE_LIMESTONE)
+        m.addBox(MatId.STONE_LIGHT, cx, y1 - 0.14f, cz, w + 0.48f, 0.28f, d + 0.48f, 0.97f, 0.94f, 0.89f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
 
-        // Wide Arched Grand Tavern Entrance on South Courtyard Facade (x = -5.8..-2.2, z = z1)
-        b.addBox(MatId.TIMBER_DARK, -6.05f, y0, z1 - 0.06f, -1.95f, y0 + 2.95f, z1 + 0.22f, 0.48f, 0.34f, 0.22f)
-        // Warm glowing tavern hearth light spilling from the open tavern doorway!
-        b.addBox(MatId.WALL_CREAM, -5.55f, y0 + 0.06f, z1 + 0.06f, -2.45f, y0 + 2.68f, z1 + 0.24f, 1.0f, 0.76f, 0.34f, 1.0f, CustomWorldMat.SMELTER_MOLTEN)
-        // Half-open heavy oak door leaves flanking the glowing entrance
-        b.addBox(MatId.TIMBER_BARN, -6.15f, y0 + 0.04f, z1 + 0.16f, -5.35f, y0 + 2.68f, z1 + 0.88f, 0.62f, 0.44f, 0.28f)
-        b.addBox(MatId.TIMBER_BARN, -2.65f, y0 + 0.04f, z1 + 0.16f, -1.85f, y0 + 2.68f, z1 + 0.88f, 0.62f, 0.44f, 0.28f)
-        // Projecting Covered Timber Entrance Porch Canopy + Steps
-        b.addBox(MatId.STONE_LIGHT, -6.4f, y0 - 0.08f, z1, -1.6f, y0 + 0.24f, z1 + 1.85f, 0.86f, 0.82f, 0.76f)
-        for (px in floatArrayOf(-6.2f, -1.8f)) {
-            b.addCylinder(MatId.TIMBER_DARK, px, y0 + 0.20f, z1 + 1.65f, 0.16f, 0.14f, 2.85f, segs = 7, r = 0.52f, g = 0.38f, b = 0.26f)
-        }
-        b.addPitchedRoof(
-            MatId.ROOF_TERRACOTTA, -6.55f, -1.45f, z1 - 0.15f, z1 + 2.05f,
-            yEave = y0 + 2.98f, yRidge = y0 + 4.10f,
-            ridgeAlongX = false, overhang = 0.28f,
-            r = 0.96f, g = 0.80f, b = 0.66f,
-            custom = CustomWorldMat.VINEYARD_TERRACOTTA_TILE, includeGables = true
-        )
-
-        // Glowing Warm-Amber Multi-Pane Tavern Windows on Ground Floor (South & North)
-        fun glowingWindow(wx: Float, wy0: Float, wz: Float, w: Float, h: Float, faceSouth: Boolean, hasFlowerBox: Boolean) {
-            val zOff = if (faceSouth) 0.14f else -0.14f
-            b.addBox(MatId.TIMBER_DARK, wx - w * 0.5f - 0.14f, wy0 - 0.12f, wz - 0.08f, wx + w * 0.5f + 0.14f, wy0 + h + 0.12f, wz + zOff, 0.48f, 0.34f, 0.22f)
-            b.addBox(MatId.WALL_CREAM, wx - w * 0.5f, wy0, wz + (if (faceSouth) 0.02f else -0.16f), wx + w * 0.5f, wy0 + h, wz + (if (faceSouth) 0.16f else -0.02f), 1.0f, 0.84f, 0.42f, 1.0f, CustomWorldMat.SMELTER_MOLTEN)
-            // Center dark-oak window cross muntins
-            b.addBox(MatId.TIMBER_DARK, wx - 0.05f, wy0, wz - 0.02f, wx + 0.05f, wy0 + h, wz + (if (faceSouth) 0.18f else -0.18f), 0.42f, 0.30f, 0.20f)
-            b.addBox(MatId.TIMBER_DARK, wx - w * 0.5f, wy0 + h * 0.5f - 0.04f, wz - 0.02f, wx + w * 0.5f, wy0 + h * 0.5f + 0.04f, wz + (if (faceSouth) 0.18f else -0.18f), 0.42f, 0.30f, 0.20f)
-            if (hasFlowerBox) {
-                val fz = wz + (if (faceSouth) 0.26f else -0.26f)
-                b.addBox(MatId.TIMBER_BARN, wx - w * 0.55f, wy0 - 0.34f, fz - 0.16f, wx + w * 0.55f, wy0 - 0.06f, fz + 0.16f, 0.72f, 0.52f, 0.34f)
-                b.addSphere(MatId.PASTURE_GROUND, wx - 0.35f, wy0 + 0.02f, fz, 0.32f, 0.18f, 0.20f, stacks = 3, slices = 5, r = 0.24f, g = 0.54f, b = 0.22f)
-                b.addSphere(MatId.WALL_CREAM, wx + 0.25f, wy0 + 0.06f, fz, 0.28f, 0.16f, 0.18f, stacks = 3, slices = 5, r = 0.90f, g = 0.20f, b = 0.22f)
+        // South Shaded Veranda Colonnade (z = -2.2..-0.35) with 6 Fluted Limestone Columns & Striped Bistro Awnings!
+        val colZ = z1 + 1.85f // -0.35f
+        val colXs = floatArrayOf(-13.2f, -9.9f, -6.7f, -3.3f, -0.1f, 3.2f)
+        // Raised stone veranda terrace floor
+        m.addBox(MatId.STONE_LIGHT, cx, y0 - 0.08f, z1 + 0.98f, w + 0.24f, 0.24f, 2.12f, 0.93f, 0.90f, 0.85f, 0.45f, CustomWorldMat.PALACE_LIMESTONE)
+        for (px in colXs) {
+            m.addBox(MatId.STONE_LIGHT, px, y0 + 0.14f, colZ, 0.56f, 0.62f, 0.56f, 0.94f, 0.91f, 0.86f, 0.55f, CustomWorldMat.PALACE_LIMESTONE)
+            m.addCylinder(MatId.STONE_LIGHT, px, y0 + 0.76f, colZ, 0.22f, 0.19f, 2.74f, 10, 0.96f, 0.93f, 0.88f, CustomWorldMat.PALACE_LIMESTONE)
+            m.addBox(MatId.STONE_LIGHT, px, y0 + 3.48f, colZ, 0.58f, 0.24f, 0.58f, 0.97f, 0.94f, 0.89f, 0.55f, CustomWorldMat.PALACE_LIMESTONE)
+            // Warm wrought-iron sconce gaslamp on center & outer veranda piers
+            if (px == -6.7f || px == -3.3f || px == -13.2f || px == 3.2f) {
+                m.addWroughtIronLantern(px, y0 + 2.45f, colZ + 0.34f, scale = 0.70f, warmTint = true)
             }
         }
-        for (wx in floatArrayOf(-11.2f, -8.4f, 0.4f, 3.0f)) {
-            glowingWindow(wx, y0 + 1.15f, z1, 1.55f, 1.48f, faceSouth = true, hasFlowerBox = true)
-            glowingWindow(wx, y0 + 1.15f, z0, 1.55f, 1.48f, faceSouth = false, hasFlowerBox = false)
+        // Veranda entablature roof slab & decorative wrought-iron parapet rail
+        m.addBox(MatId.STONE_LIGHT, cx, y0 + 3.70f, z1 + 1.02f, w + 0.42f, 0.34f, 2.26f, 0.96f, 0.93f, 0.88f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
+        m.addBeam(MatId.CANVAS_COLOR, x0 - 0.1f, y0 + 4.62f, colZ + 0.18f, x1 + 0.1f, y0 + 4.62f, colZ + 0.18f, 0.035f, 0.035f, 5, 0.22f, 0.24f, 0.28f, CustomWorldMat.SMELTER_IRON)
+        for (pi in 0..22) {
+            val bx = x0 + 0.15f + pi * ((w - 0.30f) / 22f)
+            m.addCylinder(MatId.CANVAS_COLOR, bx, y0 + 4.04f, colZ + 0.18f, 0.018f, 0.018f, 0.58f, 4, 0.22f, 0.24f, 0.28f, CustomWorldMat.SMELTER_IRON, capTop = false)
         }
 
-        // --- JETTIED 2ND STORY: Overhanging Half-Timbered Guest & Banquet Hall (y1..y2) ---
-        val jx0 = x0 - 0.52f; val jx1 = x1 + 0.52f
-        val jz0 = z0 - 0.52f; val jz1 = z1 + 0.52f
-        val y2 = y1 + 3.45f
-
-        // Heavy carved diagonal oak jetty corbel brackets under overhang!
-        for (kx in floatArrayOf(-12.6f, -9.8f, -6.8f, -1.2f, 1.8f, 4.6f)) {
-            b.addBeam(MatId.TIMBER_DARK, kx, y1 - 0.72f, z1, kx, y1 + 0.06f, jz1, 0.13f, 0.48f, 0.34f, 0.22f)
-            b.addBeam(MatId.TIMBER_DARK, kx, y1 - 0.72f, z0, kx, y1 + 0.06f, jz0, 0.13f, 0.48f, 0.34f, 0.22f)
-        }
-        // Main 2nd-story warm cream plaster body
-        b.addBox(MatId.WALL_CREAM, jx0, y1, jz0, jx1, y2, jz1, 0.96f, 0.91f, 0.80f, 0.40f, skipBottom = false)
-        // Exposed dark-oak horizontal bressummer & eaves beams + vertical & diagonal Fachwerk timbers!
-        b.addBox(MatId.TIMBER_DARK, jx0 - 0.08f, y1 - 0.08f, jz0 - 0.08f, jx1 + 0.08f, y1 + 0.24f, jz1 + 0.08f, 0.48f, 0.34f, 0.22f)
-        b.addBox(MatId.TIMBER_DARK, jx0 - 0.08f, y2 - 0.24f, jz0 - 0.08f, jx1 + 0.08f, y2 + 0.06f, jz1 + 0.08f, 0.48f, 0.34f, 0.22f)
-        val postsX = floatArrayOf(jx0, -10.4f, -7.2f, -4.0f, -0.8f, 2.4f, jx1)
-        for (px in postsX) {
-            b.addBox(MatId.TIMBER_DARK, px - 0.14f, y1, jz1 - 0.06f, px + 0.14f, y2, jz1 + 0.12f, 0.48f, 0.34f, 0.22f)
-            b.addBox(MatId.TIMBER_DARK, px - 0.14f, y1, jz0 - 0.12f, px + 0.14f, y2, jz0 + 0.06f, 0.48f, 0.34f, 0.22f)
-        }
-        // Classic Bavarian X-cross timber braces in outer bays
-        b.addBeam(MatId.TIMBER_DARK, jx0 + 0.12f, y1 + 0.20f, jz1 + 0.06f, -10.5f, y2 - 0.20f, jz1 + 0.06f, 0.09f, 0.46f, 0.32f, 0.20f)
-        b.addBeam(MatId.TIMBER_DARK, -10.5f, y1 + 0.20f, jz1 + 0.06f, jx0 + 0.12f, y2 - 0.20f, jz1 + 0.06f, 0.09f, 0.46f, 0.32f, 0.20f)
-        b.addBeam(MatId.TIMBER_DARK, 2.5f, y1 + 0.20f, jz1 + 0.06f, jx1 - 0.12f, y2 - 0.20f, jz1 + 0.06f, 0.09f, 0.46f, 0.32f, 0.20f)
-        b.addBeam(MatId.TIMBER_DARK, jx1 - 0.12f, y1 + 0.20f, jz1 + 0.06f, 2.5f, y2 - 0.20f, jz1 + 0.06f, 0.09f, 0.46f, 0.32f, 0.20f)
-
-        // Glowing 2nd-story mullioned guestroom windows with flower boxes!
-        for (wx in floatArrayOf(-8.8f, -5.6f, -2.4f, 0.8f)) {
-            glowingWindow(wx, y1 + 1.05f, jz1, 1.48f, 1.45f, faceSouth = true, hasFlowerBox = true)
-            glowingWindow(wx, y1 + 1.05f, jz0, 1.48f, 1.45f, faceSouth = false, hasFlowerBox = false)
+        // Emerald-and-Cream Striped French Bistro Awnings projecting from the two flanking veranda bays!
+        for (bay in arrayOf(floatArrayOf(-12.9f, -7.0f), floatArrayOf(-3.0f, 2.9f))) {
+            val bx0 = bay[0]; val bx1 = bay[1]
+            val stripes = 8
+            val sw = (bx1 - bx0) / stripes
+            for (si in 0 until stripes) {
+                val sx0 = bx0 + si * sw; val sx1 = sx0 + sw
+                val isGreen = si % 2 == 0
+                val sr = if (isGreen) 0.14f else 0.96f
+                val sg = if (isGreen) 0.44f else 0.93f
+                val sb = if (isGreen) 0.28f else 0.84f
+                m.addQuad(
+                    MatId.CANVAS_COLOR,
+                    sx0, y0 + 2.74f, colZ + 0.68f, sx1, y0 + 2.74f, colZ + 0.68f,
+                    sx1, y0 + 3.48f, colZ - 0.05f, sx0, y0 + 3.48f, colZ - 0.05f,
+                    0f, 0f, 1f, 1f, sr, sg, sb, CustomWorldMat.RALLY_VELVET_DAMASK
+                )
+                m.addQuad(
+                    MatId.CANVAS_COLOR,
+                    sx0, y0 + 2.48f, colZ + 0.69f, sx1, y0 + 2.48f, colZ + 0.69f,
+                    sx1, y0 + 2.74f, colZ + 0.69f, sx0, y0 + 2.74f, colZ + 0.69f,
+                    0f, 0f, 1f, 1f, sr * 0.92f, sg * 0.92f, sb * 0.92f, CustomWorldMat.RALLY_VELVET_DAMASK
+                )
+            }
         }
 
-        // --- STEEP TERRACOTTA ROOF + PROJECTING CENTRAL CROSS-GABLE + ATTIC DORMERS ---
-        val ridgeY = y2 + 4.85f
-        b.addPitchedRoof(
-            MatId.ROOF_TERRACOTTA, jx0, jx1, jz0, jz1,
-            yEave = y2 - 0.08f, yRidge = ridgeY,
-            ridgeAlongX = true, overhang = 0.68f,
-            r = 0.96f, g = 0.82f, b = 0.68f,
-            custom = CustomWorldMat.VINEYARD_TERRACOTTA_TILE,
-            gableMat = CustomWorldMat.NONE, includeGables = true
+        // Grand Recessed Mahogany & Brass Double Doors at Center (cx = -5.0, z = z1)
+        m.addBox(MatId.STONE_LIGHT, cx, y0 + 0.14f, z1 + 0.10f, 3.45f, 3.24f, 0.36f, 0.96f, 0.93f, 0.88f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
+        m.addBox(MatId.TIMBER_DARK, cx, y0 + 0.16f, z1 + 0.16f, 2.72f, 2.86f, 0.22f, 0.34f, 0.18f, 0.12f, 0.65f)
+        // Brass kickplates, door handles & arched glass transom fanlight above doors!
+        m.addBox(MatId.CANVAS_COLOR, cx, y0 + 0.20f, z1 + 0.28f, 2.52f, 0.28f, 0.04f, 0.94f, 0.78f, 0.28f, 0.8f, CustomWorldMat.PALACE_GOLD)
+        m.addBox(MatId.CANVAS_COLOR, cx - 0.18f, y0 + 1.42f, z1 + 0.30f, 0.08f, 0.42f, 0.08f, 0.96f, 0.80f, 0.28f, 0.8f, CustomWorldMat.PALACE_GOLD)
+        m.addBox(MatId.CANVAS_COLOR, cx + 0.18f, y0 + 1.42f, z1 + 0.30f, 0.08f, 0.42f, 0.08f, 0.96f, 0.80f, 0.28f, 0.8f, CustomWorldMat.PALACE_GOLD)
+        m.addGradientQuad(
+            MatId.CANVAS_COLOR,
+            cx - 1.24f, y0 + 2.48f, z1 + 0.28f, cx + 1.24f, y0 + 2.48f, z1 + 0.28f,
+            cx + 1.24f, y0 + 2.94f, z1 + 0.28f, cx - 1.24f, y0 + 2.94f, z1 + 0.28f,
+            0.94f, 0.78f, 0.42f, 1.0f, 0.92f, 0.68f, CustomWorldMat.NONE
         )
-        // Dramatic Front Cross-Gable Wing rising right above the Tavern Entrance (x = -7.4..-0.6)!
-        b.addBox(MatId.WALL_CREAM, -7.25f, y2 - 0.05f, jz1 - 2.6f, -0.75f, y2 + 2.35f, jz1 + 0.32f, 0.96f, 0.91f, 0.80f)
-        b.addBox(MatId.TIMBER_DARK, -7.32f, y2 - 0.05f, jz1 + 0.22f, -7.08f, y2 + 2.35f, jz1 + 0.38f, 0.48f, 0.34f, 0.22f)
-        b.addBox(MatId.TIMBER_DARK, -0.92f, y2 - 0.05f, jz1 + 0.22f, -0.68f, y2 + 2.35f, jz1 + 0.38f, 0.48f, 0.34f, 0.22f)
-        b.addBox(MatId.TIMBER_DARK, -7.32f, y2 + 2.25f, jz1 + 0.22f, -0.68f, y2 + 2.45f, jz1 + 0.38f, 0.48f, 0.34f, 0.22f)
-        glowingWindow(-4.0f, y2 + 0.55f, jz1 + 0.32f, 1.85f, 1.45f, faceSouth = true, hasFlowerBox = true)
-        b.addPitchedRoof(
-            MatId.ROOF_TERRACOTTA, -7.35f, -0.65f, jz1 - 4.2f, jz1 + 0.45f,
-            yEave = y2 + 2.25f, yRidge = ridgeY + 0.35f,
-            ridgeAlongX = false, overhang = 0.55f,
-            r = 0.98f, g = 0.84f, b = 0.70f,
-            custom = CustomWorldMat.VINEYARD_TERRACOTTA_TILE, includeGables = true
+
+        // Realistic 6-Pane European Casement Windows on Ground Floor (South, North, West)
+        for (wx in floatArrayOf(-11.5f, -8.3f, -1.7f, 1.5f)) {
+            m.addCasementWindowZ(wx, y0 + 2.15f, z1, 1.52f, 1.72f, facingSouth = true, ironGrille = false, withShutters = false, withFlowerBox = false)
+            m.addCasementWindowZ(wx, y0 + 2.15f, z0, 1.52f, 1.72f, facingSouth = false, ironGrille = false, withShutters = true, withFlowerBox = false)
+        }
+        for (wz in floatArrayOf(cz - 2.2f, cz + 2.2f)) {
+            m.addCasementWindowX(x0, y0 + 2.15f, wz, 1.48f, 1.68f, facingEast = false, ironGrille = false)
+        }
+
+        // --- 2ND FLOOR: Rich Claret-Burgundy Dressed Brick Banquet Hall & Corner Quoins (y1..y2) ---
+        val y2 = y1 + 3.65f
+        m.addBox(MatId.WALL_BRICK, cx, y1, cz, w, y2 - y1, d, 0.72f, 0.24f, 0.22f, 0.46f, CustomWorldMat.MARKET_BRICK)
+        // Carved ivory-limestone corner quoins & dentil cornice eaves!
+        for (qx in floatArrayOf(x0, x1)) {
+            for (qz in floatArrayOf(z0, z1)) {
+                for (q in 0 until 5) {
+                    val qw = if (q % 2 == 0) 0.56f else 0.40f
+                    m.addBox(MatId.STONE_LIGHT, qx, y1 + 0.14f + q * 0.68f, qz, qw, 0.50f, qw, 0.96f, 0.93f, 0.87f, 0.55f, CustomWorldMat.PALACE_LIMESTONE)
+                }
+            }
+        }
+        m.addBox(MatId.STONE_LIGHT, cx, y2 - 0.18f, cz, w + 0.62f, 0.34f, d + 0.62f, 0.97f, 0.94f, 0.89f, 0.5f, CustomWorldMat.PALACE_LIMESTONE)
+
+        // 2nd-floor tall casement windows with emerald louvered shutters & terracotta geranium flower boxes!
+        for (wx in floatArrayOf(-11.5f, -8.3f, -1.7f, 1.5f)) {
+            m.addCasementWindowZ(wx, y1 + 1.85f, z1, 1.45f, 1.88f, facingSouth = true, ironGrille = false, withShutters = true, withFlowerBox = true)
+            m.addCasementWindowZ(wx, y1 + 1.85f, z0, 1.45f, 1.88f, facingSouth = false, ironGrille = false, withShutters = true, withFlowerBox = false)
+        }
+        // Center 2nd-floor tall French balcony doors opening onto the veranda terrace!
+        m.addCasementWindowZ(cx, y1 + 1.72f, z1, 2.05f, 2.28f, facingSouth = true, ironGrille = false, withShutters = true, withFlowerBox = false)
+        for (wz in floatArrayOf(cz - 2.2f, cz + 2.2f)) {
+            m.addCasementWindowX(x0, y1 + 1.85f, wz, 1.45f, 1.82f, facingEast = false, ironGrille = false)
+        }
+
+        // --- 3RD FLOOR: Steep Parisian Midnight-Slate Mansard Roof + Gilded Cresting + 4 Dormers ---
+        val mansardH = 3.65f
+        val yRoofTop = y2 + mansardH
+        m.addTaperedBox(
+            MatId.ROOF_SLATE, cx, y2 + 0.12f, cz,
+            w + 0.72f, d + 0.72f, w - 2.40f, d - 2.60f, mansardH,
+            0.25f, 0.30f, 0.40f, 0.40f, CustomWorldMat.PALACE_MANSARD
         )
-        // Twin Cozy Attic Dormer Windows flanking the cross-gable
-        for (dx in floatArrayOf(-10.8f, 2.4f)) {
-            b.addBox(MatId.WALL_CREAM, dx - 0.95f, y2 + 0.95f, jz1 - 1.8f, dx + 0.95f, y2 + 2.35f, jz1 - 0.35f, 0.95f, 0.90f, 0.80f)
-            glowingWindow(dx, y2 + 1.15f, jz1 - 0.35f, 1.10f, 0.98f, faceSouth = true, hasFlowerBox = false)
-            b.addPitchedRoof(
-                MatId.ROOF_TERRACOTTA, dx - 1.05f, dx + 1.05f, jz1 - 2.2f, jz1 - 0.25f,
-                yEave = y2 + 2.30f, yRidge = y2 + 3.25f,
-                ridgeAlongX = false, overhang = 0.28f,
-                r = 0.96f, g = 0.80f, b = 0.66f,
-                custom = CustomWorldMat.VINEYARD_TERRACOTTA_TILE, includeGables = false
+        // Upper gently-hipped zinc-slate deck + gilded Parisian rooftop cresting balustrade!
+        m.addTaperedBox(
+            MatId.ROOF_SLATE, cx, yRoofTop + 0.10f, cz,
+            w - 2.30f, d - 2.50f, w - 4.40f, d - 4.40f, 0.72f,
+            0.22f, 0.27f, 0.36f, 0.45f, CustomWorldMat.PALACE_MANSARD
+        )
+        m.addBox(MatId.CANVAS_COLOR, cx, yRoofTop + 0.12f, cz + (d - 2.55f) * 0.5f, w - 2.36f, 0.34f, 0.10f, 0.96f, 0.80f, 0.28f, 0.7f, CustomWorldMat.PALACE_GOLD)
+        m.addBox(MatId.CANVAS_COLOR, cx, yRoofTop + 0.12f, cz - (d - 2.55f) * 0.5f, w - 2.36f, 0.34f, 0.10f, 0.96f, 0.80f, 0.28f, 0.7f, CustomWorldMat.PALACE_GOLD)
+
+        // 4 Sculpted Limestone & Slate Parisian Attic Dormer Windows (South & North mansard slopes!)
+        for (dx in floatArrayOf(-11.2f, -8.3f, -1.7f, 1.2f)) {
+            for (sideS in booleanArrayOf(true, false)) {
+                val dz = if (sideS) z1 - 0.55f else z0 + 0.55f
+                m.addBox(MatId.STONE_LIGHT, dx, y2 + 0.55f, dz, 1.56f, 1.85f, 1.35f, 0.95f, 0.92f, 0.87f, 0.55f, CustomWorldMat.PALACE_LIMESTONE)
+                m.addCasementWindowZ(dx, y2 + 1.48f, dz + (if (sideS) 0.68f else -0.68f), 0.98f, 1.18f, facingSouth = sideS, ironGrille = false, withShutters = false, withFlowerBox = false)
+                m.addTaperedBox(MatId.ROOF_SLATE, dx, y2 + 2.38f, dz, 1.72f, 1.52f, 0.24f, 0.90f, 0.72f, 0.24f, 0.29f, 0.38f, 0.55f, CustomWorldMat.PALACE_MANSARD)
+            }
+        }
+
+        // --- ICONIC 18.6m CENTRAL BELLE EPOQUE CLOCK & BELL TOWER (cx = -5.0, cz = -4.2) ---
+        run {
+            val tx = cx; val tz = z1 - 2.0f // -4.2f — rises proudly above the grand front facade!
+            val tw = 3.85f
+            val baseT = y2 + 0.12f
+            // Claret-brick & limestone pilastered clock-tower shaft (y2..y2+5.1)
+            m.addBox(MatId.WALL_BRICK, tx, baseT, tz, tw, 4.95f, tw, 0.72f, 0.24f, 0.22f, 0.48f, CustomWorldMat.MARKET_BRICK)
+            for (sx in floatArrayOf(-1f, 1f)) {
+                for (sz in floatArrayOf(-1f, 1f)) {
+                    m.addBox(MatId.STONE_LIGHT, tx + sx * (tw * 0.48f), baseT, tz + sz * (tw * 0.48f), 0.46f, 5.05f, 0.46f, 0.96f, 0.93f, 0.88f, 0.55f, CustomWorldMat.PALACE_LIMESTONE)
+                }
+            }
+            m.addBox(MatId.STONE_LIGHT, tx, baseT + 4.95f, tz, tw + 0.58f, 0.36f, tw + 0.58f, 0.97f, 0.94f, 0.89f, 0.55f, CustomWorldMat.PALACE_LIMESTONE)
+
+            // 4 Crisp Gilded-Ring Ivory Clock Faces (South, North, East, West) with dark-iron hands!
+            val clkY = baseT + 3.05f
+            val clkOff = tw * 0.5f + 0.08f
+            val faces = arrayOf(
+                floatArrayOf(0f, 0f, 1f), floatArrayOf(0f, 0f, -1f),
+                floatArrayOf(1f, 0f, 0f), floatArrayOf(-1f, 0f, 0f)
             )
+            for (f in faces) {
+                val fx = tx + f[0] * clkOff; val fz = tz + f[2] * clkOff
+                m.addDisk(MatId.CANVAS_COLOR, fx, clkY, fz, 1.18f, 16, f[0], 0f, f[2], 0.96f, 0.80f, 0.28f, CustomWorldMat.PALACE_GOLD)
+                m.addDisk(MatId.WALL_CREAM, fx + f[0] * 0.03f, clkY, fz + f[2] * 0.03f, 0.98f, 16, f[0], 0f, f[2], 0.98f, 0.96f, 0.90f)
+                // Dark iron clock hands (10:10 classic showcase pose!)
+                val hx = fx + f[0] * 0.06f; val hz = fz + f[2] * 0.06f
+                val txDir = -f[2]; val tzDir = f[0]
+                m.addBeam(MatId.CANVAS_COLOR, hx, clkY, hz, hx + txDir * 0.52f, clkY + 0.48f, hz + tzDir * 0.52f, 0.042f, 0.025f, 4, 0.14f, 0.15f, 0.18f, CustomWorldMat.SMELTER_IRON)
+                m.addBeam(MatId.CANVAS_COLOR, hx, clkY, hz, hx - txDir * 0.42f, clkY + 0.28f, hz - tzDir * 0.42f, 0.052f, 0.030f, 4, 0.14f, 0.15f, 0.18f, CustomWorldMat.SMELTER_IRON)
+                m.addSphere(MatId.CANVAS_COLOR, hx, clkY, hz, 0.09f, 0.09f, 0.09f, 3, 6, 0.96f, 0.80f, 0.28f, CustomWorldMat.PALACE_GOLD)
+            }
+
+            // Open 8-Column Stone Belfry Lantern Cupola housing a Sculpted Bronze Tavern Dinner Bell!
+            val belfryY = baseT + 5.31f
+            m.addCylinder(MatId.STONE_LIGHT, tx, belfryY, tz, 1.88f, 1.82f, 0.36f, 8, 0.95f, 0.92f, 0.87f, CustomWorldMat.PALACE_LIMESTONE)
+            for (k in 0 until 8) {
+                val a = k * (TWO_PI / 8f) + (PI / 8.0).toFloat()
+                m.addCylinder(MatId.STONE_LIGHT, tx + cos(a) * 1.54f, belfryY + 0.34f, tz + sin(a) * 1.54f, 0.14f, 0.12f, 2.08f, 7, 0.96f, 0.93f, 0.88f, CustomWorldMat.PALACE_LIMESTONE)
+            }
+            // Hanging sculpted bronze tavern bell right inside the open belfry!
+            m.addBeam(MatId.TIMBER_DARK, tx - 1.35f, belfryY + 2.28f, tz, tx + 1.35f, belfryY + 2.28f, tz, 0.11f, 0.11f, 6, 0.38f, 0.24f, 0.15f)
+            m.addCylinder(MatId.CANVAS_COLOR, tx, belfryY + 1.02f, tz, 0.62f, 0.32f, 0.88f, 12, 0.84f, 0.56f, 0.24f, CustomWorldMat.RALLY_BRONZE_RELIEF)
+            m.addSphere(MatId.CANVAS_COLOR, tx, belfryY + 1.92f, tz, 0.32f, 0.24f, 0.32f, 4, 8, 0.88f, 0.60f, 0.26f, CustomWorldMat.RALLY_BRONZE_RELIEF)
+            m.addCylinder(MatId.STONE_LIGHT, tx, belfryY + 2.40f, tz, 1.88f, 2.04f, 0.34f, 8, 0.97f, 0.94f, 0.89f, CustomWorldMat.PALACE_LIMESTONE)
+
+            // Ribbed Midnight-Slate & Gilded-Brass Bell-Cast Pavilion Spire + Golden Finial!
+            val spireY = belfryY + 2.74f
+            m.addCylinder(MatId.ROOF_SLATE, tx, spireY, tz, 2.02f, 1.18f, 1.48f, 8, 0.25f, 0.30f, 0.40f, CustomWorldMat.PALACE_MANSARD)
+            m.addCone(MatId.ROOF_SLATE, tx, spireY + 1.46f, tz, 1.22f, 2.35f, 8, 0.22f, 0.27f, 0.36f, CustomWorldMat.PALACE_MANSARD)
+            for (k in 0 until 8) {
+                val a = k * (TWO_PI / 8f) + (PI / 8.0).toFloat()
+                val cs = cos(a); val sn = sin(a)
+                m.addBeam(MatId.CANVAS_COLOR, tx + cs * 1.98f, spireY + 0.04f, tz + sn * 1.98f, tx + cs * 1.18f, spireY + 1.48f, tz + sn * 1.18f, 0.042f, 0.036f, 5, 0.96f, 0.80f, 0.28f, CustomWorldMat.PALACE_GOLD)
+                m.addBeam(MatId.CANVAS_COLOR, tx + cs * 1.18f, spireY + 1.48f, tz + sn * 1.18f, tx, spireY + 3.82f, tz, 0.036f, 0.022f, 5, 0.96f, 0.80f, 0.28f, CustomWorldMat.PALACE_GOLD)
+            }
+            m.addCylinder(MatId.CANVAS_COLOR, tx, spireY + 3.74f, tz, 0.14f, 0.035f, 1.18f, 8, 0.96f, 0.80f, 0.28f, CustomWorldMat.PALACE_GOLD)
+            m.addSphere(MatId.CANVAS_COLOR, tx, spireY + 4.18f, tz, 0.24f, 0.24f, 0.24f, 4, 8, 0.98f, 0.84f, 0.32f, CustomWorldMat.PALACE_GOLD)
         }
 
-        // --- SIGNATURE CORNER OCTAGONAL BAY TURRET + COPPER ONION CUPOLA + GOLDEN TANKARD SIGN ---
+        // --- SIGNATURE PROJECTING WROUGHT-IRON INN SIGN: 3D GILDED HOP-WREATH & FOAMING TANKARD! ---
         run {
-            val tx = x1 + 0.45f; val tz = z1 + 0.35f
-            val ty = b.gy(tx, tz)
-            // Stone cylindrical plinth + jettied half-timber octagonal turret + glowing panoramic bay windows
-            b.addCylinder(MatId.STONE_LIGHT, tx, ty - 0.16f, tz, 2.05f, 1.98f, 3.65f, segs = 8, r = 0.88f, g = 0.82f, b = 0.72f, custom = CustomWorldMat.FORTRESS_ASHLAR)
-            b.addCylinder(MatId.TIMBER_DARK, tx, ty + 3.48f, tz, 2.22f, 2.22f, 0.26f, segs = 8, r = 0.48f, g = 0.34f, b = 0.22f)
-            b.addCylinder(MatId.WALL_CREAM, tx, ty + 3.72f, tz, 2.15f, 2.15f, 3.95f, segs = 8, r = 0.96f, g = 0.91f, b = 0.80f)
-            // Glowing amber turret windows facing courtyard!
-            for (a in floatArrayOf(0.35f, 1.25f, 2.15f)) {
-                val wx = tx + cos(a) * 2.05f; val wz = tz + sin(a) * 2.05f
-                b.addBox(MatId.WALL_CREAM, wx - 0.34f, ty + 4.85f, wz - 0.34f, wx + 0.34f, ty + 6.25f, wz + 0.34f, 1.0f, 0.84f, 0.42f, 1.0f, CustomWorldMat.SMELTER_MOLTEN)
-            }
-            // Ribbed Verdigris-Copper Onion Cupola & Gilded Spire Finial!
-            val domeBaseY = ty + 7.65f
-            b.addCylinder(MatId.ROOF_COPPER, tx, domeBaseY, tz, 2.55f, 2.05f, 1.15f, segs = 8, r = 0.42f, g = 0.74f, b = 0.64f)
-            b.addSphere(MatId.ROOF_COPPER, tx, domeBaseY + 1.75f, tz, 1.88f, 1.45f, 1.88f, stacks = 5, slices = 8, r = 0.40f, g = 0.72f, b = 0.62f)
-            b.addCylinder(MatId.ROOF_COPPER, tx, domeBaseY + 2.85f, tz, 1.05f, 0.06f, 2.35f, segs = 8, r = 0.44f, g = 0.76f, b = 0.66f)
-            b.addSphere(MatId.WALL_CREAM, tx, domeBaseY + 5.25f, tz, 0.24f, 0.24f, 0.24f, stacks = 4, slices = 6, r = 0.96f, g = 0.80f, b = 0.26f)
-
-            // SIGNATURE PROJECTING WROUGHT-IRON INN SIGN BRACKET + 3D GOLDEN FOAMING BEER TANKARD!!
-            val signY = ty + 4.45f
-            val signX = tx + 1.85f
-            val signZ = tz + 2.45f
-            b.addBeam(MatId.ROOF_SLATE, tx + 1.2f, signY + 0.55f, tz + 1.1f, signX + 0.5f, signY + 0.55f, signZ + 0.4f, 0.07f, 0.18f, 0.18f, 0.20f)
-            b.addBeam(MatId.ROOF_SLATE, tx + 1.2f, signY - 0.35f, tz + 1.1f, signX + 0.1f, signY + 0.55f, signZ + 0.1f, 0.06f, 0.18f, 0.18f, 0.20f)
-            // Sculpted Golden Tankard Mug hanging from bracket + snowy white foam crown!
-            b.addCylinder(MatId.WALL_CREAM, signX, signY - 0.75f, signZ, 0.46f, 0.42f, 1.05f, segs = 9, r = 0.96f, g = 0.74f, b = 0.18f)
-            b.addSphere(MatId.WALL_CREAM, signX, signY + 0.32f, signZ, 0.50f, 0.26f, 0.50f, stacks = 4, slices = 8, r = 1.0f, g = 0.98f, b = 0.92f)
-            b.addBox(MatId.WALL_CREAM, signX + 0.40f, signY - 0.55f, signZ - 0.08f, signX + 0.76f, signY + 0.08f, signZ + 0.08f, 0.94f, 0.72f, 0.18f)
+            val sx = x1 + 0.15f; val sz = colZ + 0.12f
+            val sy = y1 + 0.65f
+            m.addBeam(MatId.CANVAS_COLOR, sx - 0.15f, sy + 0.82f, sz, sx + 1.95f, sy + 0.82f, sz + 0.45f, 0.055f, 0.050f, 6, 0.20f, 0.22f, 0.26f, CustomWorldMat.SMELTER_IRON, capEnds = true)
+            m.addBeam(MatId.CANVAS_COLOR, sx - 0.15f, sy - 0.32f, sz, sx + 1.25f, sy + 0.82f, sz + 0.28f, 0.045f, 0.040f, 5, 0.20f, 0.22f, 0.26f, CustomWorldMat.SMELTER_IRON)
+            val signX = sx + 1.28f; val signZ = sz + 0.30f
+            // Gilded oval wreath medallion + sculpted 3D foaming beer tankard suspended inside!
+            m.addDisk(MatId.CANVAS_COLOR, signX, sy - 0.08f, signZ + 0.04f, 0.78f, 14, 0f, 0f, 1f, 0.96f, 0.80f, 0.28f, CustomWorldMat.PALACE_GOLD)
+            m.addDisk(MatId.CANVAS_COLOR, signX, sy - 0.08f, signZ - 0.04f, 0.78f, 14, 0f, 0f, -1f, 0.96f, 0.80f, 0.28f, CustomWorldMat.PALACE_GOLD)
+            m.addDisk(MatId.CANVAS_COLOR, signX, sy - 0.08f, signZ + 0.07f, 0.62f, 14, 0f, 0f, 1f, 0.68f, 0.16f, 0.18f, CustomWorldMat.RALLY_VELVET_DAMASK)
+            m.addDisk(MatId.CANVAS_COLOR, signX, sy - 0.08f, signZ - 0.07f, 0.62f, 14, 0f, 0f, -1f, 0.68f, 0.16f, 0.18f, CustomWorldMat.RALLY_VELVET_DAMASK)
+            m.addCylinder(MatId.CANVAS_COLOR, signX, sy - 0.56f, signZ, 0.30f, 0.27f, 0.72f, 10, 0.96f, 0.78f, 0.24f, CustomWorldMat.PALACE_GOLD)
+            m.addSphere(MatId.WALL_CREAM, signX, sy + 0.20f, signZ, 0.34f, 0.18f, 0.34f, 4, 8, 1.0f, 0.98f, 0.93f)
         }
 
-        // --- TWIN TALL COZY BRICK HEARTH CHIMNEYS (Smoke Origins!) ---
-        for (ch in arrayOf(floatArrayOf(CHIMNEY_W_X, CHIMNEY_W_Z), floatArrayOf(CHIMNEY_E_X, CHIMNEY_E_Z))) {
-            val chY = b.gy(ch[0], ch[1])
-            b.addBox(MatId.CHIMNEY_BRICK, ch[0] - 0.62f, chY + 6.5f, ch[1] - 0.62f, ch[0] + 0.62f, chY + 13.4f, ch[1] + 0.62f, 0.88f, 0.52f, 0.40f)
-            b.addBox(MatId.WALL_CREAM, ch[0] - 0.76f, chY + 13.35f, ch[1] - 0.76f, ch[0] + 0.76f, chY + 13.68f, ch[1] + 0.76f, 0.92f, 0.88f, 0.82f)
-            b.addCylinder(MatId.ROOF_TERRACOTTA, ch[0] - 0.24f, chY + 13.65f, ch[1], 0.16f, 0.14f, 0.55f, segs = 7, r = 0.88f, g = 0.46f, b = 0.30f)
-            b.addCylinder(MatId.ROOF_TERRACOTTA, ch[0] + 0.24f, chY + 13.65f, ch[1], 0.16f, 0.14f, 0.55f, segs = 7, r = 0.88f, g = 0.46f, b = 0.30f)
-        }
-    }
-
-    // =========================================================================
-    // 3. EAST BREW-CELLAR ANNEX, OPEN-AIR TAP BAR & STACKED OAK ALE BARRELS
-    // =========================================================================
-    private fun buildCellarAnnexBarAndBarrelDeck(b: BrickFactoryMeshBuilder) {
-        val x0 = 6.2f; val x1 = 15.2f; val z0 = -10.8f; val z1 = -3.0f
-        val y0 = b.gy((x0 + x1) * 0.5f, (z0 + z1) * 0.5f)
-        b.addShadowBlob(10.7f, -6.5f, 5.4f, 4.6f, 0.42f)
-
-        // Stone & Red-Brick Brew-Cellar Annex with stepped gable terracotta roof
-        b.addBox(MatId.WALL_BRICK, x0, y0 - 0.16f, z0, x1, y0 + 4.15f, z1, 0.86f, 0.52f, 0.40f, 0.44f, CustomWorldMat.MARKET_BRICK)
-        b.addBox(MatId.STONE_LIGHT, x0 - 0.08f, y0 - 0.16f, z0 - 0.08f, x1 + 0.08f, y0 + 1.15f, z1 + 0.08f, 0.84f, 0.80f, 0.74f, 0.48f, CustomWorldMat.FORTRESS_ASHLAR)
-        b.addPitchedRoof(
-            MatId.ROOF_TERRACOTTA, x0, x1, z0, z1,
-            yEave = y0 + 4.10f, yRidge = y0 + 7.20f,
-            ridgeAlongX = true, overhang = 0.52f,
-            r = 0.94f, g = 0.78f, b = 0.64f,
-            custom = CustomWorldMat.VINEYARD_TERRACOTTA_TILE,
-            gableMat = CustomWorldMat.MARKET_BRICK, includeGables = true
-        )
-        // Wide timber cellar doors on East gable
-        b.addBox(MatId.TIMBER_DARK, x1 - 0.06f, y0, -8.2f, x1 + 0.16f, y0 + 2.55f, -5.6f, 0.52f, 0.36f, 0.24f)
-
-        // Open-Air Covered Beer-Dispensing Bar Counter along South front of Annex (x = 7.4..14.6, z = -3.0..-0.4)
-        val by = b.gy(11.0f, -1.6f)
-        for (px in floatArrayOf(7.6f, 11.0f, 14.4f)) {
-            b.addCylinder(MatId.TIMBER_DARK, px, by - 0.06f, -0.5f, 0.14f, 0.12f, 2.75f, segs = 6, r = 0.54f, g = 0.38f, b = 0.26f)
-        }
-        // Lean-to striped awning canopy over outdoor tap bar!
-        b.addQuad(
-            MatId.ROOF_TERRACOTTA,
-            7.2f, by + 2.68f, -0.15f, 14.8f, by + 2.68f, -0.15f,
-            14.8f, by + 3.65f, -3.05f, 7.2f, by + 3.65f, -3.05f,
-            0f, 0f, 3.0f, 1.2f, 0.94f, 0.78f, 0.62f,
-            custom = CustomWorldMat.VINEYARD_TERRACOTTA_TILE, doubleSided = true
-        )
-        // Heavy oak bar counter topped with polished brass beer taps & golden foaming mugs!
-        b.addBox(MatId.TIMBER_BARN, 7.8f, by - 0.04f, -1.55f, 14.2f, by + 1.08f, -0.82f, 0.76f, 0.56f, 0.36f)
-        b.addBox(MatId.TIMBER_DARK, 7.65f, by + 1.06f, -1.68f, 14.35f, by + 1.18f, -0.68f, 0.52f, 0.36f, 0.24f)
-        for (mx in floatArrayOf(8.5f, 9.4f, 10.6f, 11.8f, 12.9f, 13.7f)) {
-            b.addCylinder(MatId.WALL_CREAM, mx, by + 1.18f, -1.18f, 0.11f, 0.10f, 0.24f, segs = 6, r = 0.96f, g = 0.76f, b = 0.20f)
-            b.addSphere(MatId.WALL_CREAM, mx, by + 1.44f, -1.18f, 0.12f, 0.07f, 0.12f, stacks = 3, slices = 5, r = 1.0f, g = 0.98f, b = 0.92f)
-        }
-        // Pyramid of iron-hooped Oak Ale Barrels stacked along the bar back & annex wall!
-        fun addOakBarrel(cx: Float, yBot: Float, cz: Float, rad: Float = 0.48f, h: Float = 1.12f) {
-            b.addCylinder(MatId.TIMBER_BARN, cx, yBot, cz, rad * 0.90f, rad, h * 0.5f, segs = 9, r = 0.76f, g = 0.54f, b = 0.34f, capTop = false)
-            b.addCylinder(MatId.TIMBER_BARN, cx, yBot + h * 0.5f, cz, rad, rad * 0.90f, h * 0.5f, segs = 9, r = 0.78f, g = 0.56f, b = 0.36f)
-            // Twin black iron barrel hoops
-            b.addCylinder(MatId.ROOF_SLATE, cx, yBot + h * 0.22f, cz, rad * 0.98f, rad * 0.99f, 0.08f, segs = 9, r = 0.20f, g = 0.20f, b = 0.22f, capTop = false)
-            b.addCylinder(MatId.ROOF_SLATE, cx, yBot + h * 0.74f, cz, rad * 0.99f, rad * 0.98f, 0.08f, segs = 9, r = 0.20f, g = 0.20f, b = 0.22f, capTop = false)
-        }
-        for (i in 0..4) {
-            addOakBarrel(8.2f + i * 1.25f, by, -2.35f)
-        }
-        for (i in 0..2) {
-            addOakBarrel(9.45f + i * 1.25f, by + 1.10f, -2.35f, rad = 0.44f, h = 1.02f)
-        }
-    }
-
-    // =========================================================================
-    // 4. VINE-DRAPED BEER-GARDEN PERGOLA, ROASTING FIREPIT, TROUGH & ALE WAGON
-    // =========================================================================
-    private fun buildBeerGardenPergolaFirepitAndWagon(b: BrickFactoryMeshBuilder) {
-        // A. Sunlit Oak Vine-Pergola Beer Garden (SW Courtyard x = -13.6..-2.6, z = 2.6..11.4)
+        // --- WEST ORNATE CLARET-BRICK & LIMESTONE HEARTH CHIMNEY (Smoke Origin #1!) ---
         run {
-            val px0 = -13.4f; val px1 = -2.8f; val pz0 = 2.8f; val pz1 = 11.2f
-            val py = b.gy(-8.1f, 7.0f)
-            b.addShadowBlob(-8.1f, 7.0f, 6.2f, 5.0f, 0.34f)
-
-            val postXs = floatArrayOf(px0, -8.1f, px1)
-            val postZs = floatArrayOf(pz0, 7.0f, pz1)
-            for (px in postXs) {
-                for (pz in postZs) {
-                    val gyp = b.gy(px, pz)
-                    b.addCylinder(MatId.TIMBER_DARK, px, gyp - 0.08f, pz, 0.16f, 0.14f, 3.05f, segs = 6, r = 0.56f, g = 0.40f, b = 0.26f)
-                }
-            }
-            // Overhead pergola purlins & cross-trellis rafters
-            val topY = py + 2.98f
-            for (pz in postZs) {
-                b.addBeam(MatId.TIMBER_DARK, px0 - 0.35f, topY, pz, px1 + 0.35f, topY, pz, 0.11f, 0.54f, 0.38f, 0.26f)
-            }
-            for (i in 0..8) {
-                val rx = px0 + i * ((px1 - px0) / 8f)
-                b.addBeam(MatId.TIMBER_BARN, rx, topY + 0.14f, pz0 - 0.35f, rx, topY + 0.14f, pz1 + 0.35f, 0.07f, 0.68f, 0.50f, 0.34f)
-            }
-            // Lush climbing grapevine & golden hops canopy clusters draped over the pergola!
-            for (vx in floatArrayOf(-12.2f, -9.6f, -6.6f, -4.0f)) {
-                for (vz in floatArrayOf(3.8f, 7.0f, 10.2f)) {
-                    b.addSphere(MatId.PASTURE_GROUND, vx, topY + 0.34f, vz, 1.35f, 0.32f, 1.25f, stacks = 3, slices = 7, r = 0.24f, g = 0.54f, b = 0.22f)
-                }
-            }
-            // Hanging glowing amber festoon lanterns suspended beneath the pergola!
-            for (lx in floatArrayOf(-10.8f, -5.4f)) {
-                for (lz in floatArrayOf(4.8f, 9.2f)) {
-                    b.addBeam(MatId.ROOF_SLATE, lx, topY, lz, lx, topY - 0.52f, lz, 0.025f, 0.20f, 0.20f, 0.22f)
-                    b.addSphere(MatId.WALL_CREAM, lx, topY - 0.64f, lz, 0.18f, 0.22f, 0.18f, stacks = 4, slices = 6, r = 1.0f, g = 0.86f, b = 0.42f, custom = CustomWorldMat.SMELTER_MOLTEN)
-                }
-            }
-
-            // 4 Long Bavarian Oak Beer-Garden Tables & Twin Benches laden with foaming tankards!
-            val tables = arrayOf(
-                floatArrayOf(-10.8f, 4.9f), floatArrayOf(-5.4f, 4.9f),
-                floatArrayOf(-10.8f, 9.1f), floatArrayOf(-5.4f, 9.1f)
-            )
-            for (tb in tables) {
-                val tx = tb[0]; val tz = tb[1]; val ty = b.gy(tx, tz)
-                // Tabletop + trestle legs
-                b.addBox(MatId.TIMBER_BARN, tx - 1.55f, ty + 0.78f, tz - 0.52f, tx + 1.55f, ty + 0.90f, tz + 0.52f, 0.82f, 0.62f, 0.40f)
-                b.addBox(MatId.TIMBER_DARK, tx - 1.25f, ty - 0.02f, tz - 0.42f, tx - 1.08f, ty + 0.78f, tz + 0.42f, 0.52f, 0.36f, 0.24f)
-                b.addBox(MatId.TIMBER_DARK, tx + 1.08f, ty - 0.02f, tz - 0.42f, tx + 1.25f, ty + 0.78f, tz + 0.42f, 0.52f, 0.36f, 0.24f)
-                // Twin wooden benches
-                for (bz in floatArrayOf(tz - 0.92f, tz + 0.92f)) {
-                    b.addBox(MatId.TIMBER_BARN, tx - 1.50f, ty + 0.44f, bz - 0.18f, tx + 1.50f, ty + 0.54f, bz + 0.18f, 0.78f, 0.58f, 0.38f)
-                    b.addBox(MatId.TIMBER_DARK, tx - 1.18f, ty - 0.02f, bz - 0.12f, tx - 1.06f, ty + 0.44f, bz + 0.12f, 0.50f, 0.34f, 0.22f)
-                    b.addBox(MatId.TIMBER_DARK, tx + 1.06f, ty - 0.02f, bz - 0.12f, tx + 1.18f, ty + 0.44f, bz + 0.12f, 0.50f, 0.34f, 0.22f)
-                }
-                // Foaming golden beer tankards & dark-green wine pitcher on each table!
-                for (mx in floatArrayOf(tx - 0.92f, tx - 0.15f, tx + 0.72f)) {
-                    b.addCylinder(MatId.WALL_CREAM, mx, ty + 0.90f, tz + (if (mx < tx) -0.18f else 0.16f), 0.10f, 0.09f, 0.22f, segs = 6, r = 0.96f, g = 0.76f, b = 0.20f)
-                }
-                b.addCylinder(MatId.ROOF_COPPER, tx + 0.25f, ty + 0.90f, tz - 0.14f, 0.11f, 0.05f, 0.36f, segs = 6, r = 0.20f, g = 0.46f, b = 0.22f)
-            }
-        }
-
-        // B. Stone-Ringed Outdoor Roasting-Spit Firepit (FIREPIT_X = 4.2, FIREPIT_Z = 6.6 — Live 3D Fire!)
-        run {
-            val fx = FIREPIT_X; val fz = FIREPIT_Z; val fy = b.gy(fx, fz)
-            b.addShadowBlob(fx, fz, 2.2f, 2.2f, 0.30f)
-            // Dressed circular stone firepit ring
-            b.addCylinder(MatId.STONE_LIGHT, fx, fy - 0.08f, fz, 1.48f, 1.38f, 0.52f, segs = 10, r = 0.80f, g = 0.76f, b = 0.70f, custom = CustomWorldMat.FORTRESS_ASHLAR, capTop = false)
-            // Glowing incandescent coal bed (`SMELTER_MOLTEN`) + crossed charred oak logs
-            b.addCylinder(MatId.WALL_BRICK, fx, fy + 0.18f, fz, 1.15f, 1.02f, 0.22f, segs = 10, r = 1.0f, g = 0.94f, b = 0.82f, custom = CustomWorldMat.SMELTER_MOLTEN)
-            // Wrought-iron roasting spit Y-uprights & turning crossbar!
-            b.addBeam(MatId.ROOF_SLATE, fx - 1.55f, fy - 0.04f, fz, fx - 1.55f, fy + 1.48f, fz, 0.06f, 0.20f, 0.20f, 0.22f)
-            b.addBeam(MatId.ROOF_SLATE, fx + 1.55f, fy - 0.04f, fz, fx + 1.55f, fy + 1.48f, fz, 0.06f, 0.20f, 0.20f, 0.22f)
-            b.addBeam(MatId.ROOF_SLATE, fx - 1.75f, fy + 1.42f, fz, fx + 1.85f, fy + 1.42f, fz, 0.045f, 0.26f, 0.26f, 0.28f)
-            // 3 Upended Oak Barrel Standing Tables around the warm roasting pit
-            for (bt in arrayOf(floatArrayOf(fx - 2.65f, fz - 1.65f), floatArrayOf(fx + 2.75f, fz - 1.35f), floatArrayOf(fx + 0.45f, fz + 2.85f))) {
-                val byT = b.gy(bt[0], bt[1])
-                b.addCylinder(MatId.TIMBER_BARN, bt[0], byT, bt[1], 0.46f, 0.46f, 1.06f, segs = 8, r = 0.76f, g = 0.56f, b = 0.36f)
-                b.addCylinder(MatId.WALL_CREAM, bt[0] + 0.14f, byT + 1.06f, bt[1] - 0.10f, 0.10f, 0.09f, 0.22f, segs = 6, r = 0.96f, g = 0.76f, b = 0.20f)
-            }
-        }
-
-        // C. Stone Horse-Watering Trough (`addWaterRect`) & Hitching Post (SE Courtyard)
-        run {
-            val tx0 = 10.6f; val tx1 = 14.2f; val tz0 = 5.4f; val tz1 = 7.4f
-            val ty = b.gy(12.4f, 6.4f)
-            b.addBox(MatId.STONE_LIGHT, tx0, ty - 0.10f, tz0, tx1, ty + 0.84f, tz0 + 0.28f, 0.84f, 0.80f, 0.74f, 0.5f, CustomWorldMat.FORTRESS_ASHLAR)
-            b.addBox(MatId.STONE_LIGHT, tx0, ty - 0.10f, tz1 - 0.28f, tx1, ty + 0.84f, tz1, 0.84f, 0.80f, 0.74f, 0.5f, CustomWorldMat.FORTRESS_ASHLAR)
-            b.addBox(MatId.STONE_LIGHT, tx0, ty - 0.10f, tz0, tx0 + 0.28f, ty + 0.84f, tz1, 0.84f, 0.80f, 0.74f, 0.5f, CustomWorldMat.FORTRESS_ASHLAR)
-            b.addBox(MatId.STONE_LIGHT, tx1 - 0.28f, ty - 0.10f, tz0, tx1, ty + 0.84f, tz1, 0.84f, 0.80f, 0.74f, 0.5f, CustomWorldMat.FORTRESS_ASHLAR)
-            b.addWaterRect(tx0 + 0.24f, tz0 + 0.24f, tx1 - 0.24f, tz1 - 0.24f, ty + 0.68f, flowDir = 0.12f)
-            // Timber horse hitching rail beside trough
-            b.addCylinder(MatId.TIMBER_DARK, 10.4f, ty - 0.06f, 9.4f, 0.09f, 0.08f, 1.24f, segs = 6, r = 0.56f, g = 0.40f, b = 0.26f)
-            b.addCylinder(MatId.TIMBER_DARK, 14.4f, ty - 0.06f, 9.4f, 0.09f, 0.08f, 1.24f, segs = 6, r = 0.56f, g = 0.40f, b = 0.26f)
-            b.addBeam(MatId.TIMBER_BARN, 10.25f, ty + 1.10f, 9.4f, 14.55f, ty + 1.10f, 9.4f, 0.08f, 0.76f, 0.58f, 0.38f)
-        }
-
-        // D. Heavy 4-Wheeled Ale-Barrel Delivery Dray Wagon parked inside North Coaching Gate!
-        run {
-            val wx = -9.6f; val wz = -12.6f; val wy = b.gy(wx, wz)
-            b.addShadowBlob(wx, wz, 2.6f, 1.6f, 0.34f)
-            b.addBox(MatId.TIMBER_BARN, wx - 2.15f, wy + 0.78f, wz - 0.95f, wx + 2.15f, wy + 1.18f, wz + 0.95f, 0.78f, 0.58f, 0.38f)
-            // 3 strapped oak ale casks riding horizontally on the dray bed
-            for (bx in floatArrayOf(wx - 1.25f, wx, wx + 1.25f)) {
-                b.addCylinder(MatId.TIMBER_BARN, bx, wy + 1.16f, wz, 0.52f, 0.52f, 1.05f, segs = 8, r = 0.74f, g = 0.52f, b = 0.32f)
-                b.addCylinder(MatId.ROOF_SLATE, bx, wy + 1.56f, wz, 0.54f, 0.54f, 0.08f, segs = 8, r = 0.20f, g = 0.20f, b = 0.22f, capTop = false)
-            }
-            for (ax in floatArrayOf(wx - 1.35f, wx + 1.35f)) {
-                for (az in floatArrayOf(wz - 1.05f, wz + 1.05f)) {
-                    b.addCylinder(MatId.TIMBER_DARK, ax, wy + 0.62f, az, 0.62f, 0.62f, 0.14f, segs = 10, r = 0.42f, g = 0.30f, b = 0.20f)
-                }
+            val chX = CHIMNEY_W_X; val chZ = CHIMNEY_W_Z
+            val chY = m.gy(chX, chZ)
+            m.addBox(MatId.WALL_BRICK, chX, chY + 7.2f, chZ, 1.38f, 5.85f, 1.38f, 0.72f, 0.25f, 0.22f, 0.48f, CustomWorldMat.MARKET_BRICK)
+            m.addBox(MatId.STONE_LIGHT, chX, chY + 13.02f, chZ, 1.66f, 0.36f, 1.66f, 0.96f, 0.93f, 0.88f, 0.55f, CustomWorldMat.PALACE_LIMESTONE)
+            for (ox in floatArrayOf(-0.30f, 0.30f)) {
+                m.addCylinder(MatId.ROOF_TERRACOTTA, chX + ox, chY + 13.36f, chZ, 0.17f, 0.14f, 0.56f, 8, 0.86f, 0.48f, 0.30f)
             }
         }
     }
 
     // =========================================================================
-    // 5. COZY TAVERN HEARTH CHIMNEY & ROASTING-PIT SMOKE ORIGINS
+    // 3. COZY TAVERN HEARTH CHIMNEY & ROASTING-PIT SMOKE ORIGINS
     // =========================================================================
     fun buildTavernSmokeOrigins(): List<SmokeOrigin> {
         val ls = WorldGeography.OUTER_LANDMARK_SCALE
@@ -552,14 +456,14 @@ object WorldTavernBuilder {
             return SmokeOrigin(wx, wy, wz)
         }
         return listOf(
-            pt(CHIMNEY_W_X, CHIMNEY_W_Z, 14.3f),
-            pt(CHIMNEY_E_X, CHIMNEY_E_Z, 14.3f),
+            pt(CHIMNEY_W_X, CHIMNEY_W_Z, 14.0f),
+            pt(CHIMNEY_E_X, CHIMNEY_E_Z, 14.4f),
             pt(FIREPIT_X, FIREPIT_Z, 2.05f)
         )
     }
 
     // =========================================================================
-    // 6. TAVERN INNKEEPER / PATRON UNIT MESH & 10 ANIMATED ACTORS
+    // 4. TAVERN INNKEEPER / PATRON UNIT MESH & 10 ANIMATED ACTORS
     // =========================================================================
     private class TavernPartBuf {
         private var verts = FloatArray(4096)
@@ -644,8 +548,8 @@ object WorldTavernBuilder {
         val prop = TavernPartBuf()
 
         val skinR = 0.90f; val skinG = 0.72f; val skinB = 0.58f
-        val bootR = 0.28f; val bootG = 0.18f; val bootB = 0.12f
-        val trouserR = 0.30f; val trouserG = 0.26f; val trouserB = 0.22f
+        val bootR = 0.26f; val bootG = 0.17f; val bootB = 0.11f
+        val trouserR = 0.24f; val trouserG = 0.23f; val trouserB = 0.26f
 
         for (side in floatArrayOf(1f, -1f)) {
             val lx = side * 0.114f
@@ -653,13 +557,13 @@ object WorldTavernBuilder {
             body.loft(arrayOf(floatArrayOf(lx, 0.05f, 0f, 0.056f, 0.060f), floatArrayOf(lx, 0.36f, -0.004f, 0.066f, 0.070f)), 8, 0, bootR * 1.06f, bootG * 1.06f, bootB * 1.06f)
             body.loft(arrayOf(floatArrayOf(lx, 0.35f, -0.004f, 0.072f, 0.078f), floatArrayOf(lx, 0.58f, 0.006f, 0.078f, 0.084f), floatArrayOf(lx, 0.86f, 0f, 0.082f, 0.090f)), 9, 0, trouserR, trouserG, trouserB)
         }
-        // Festive 19th-century waistcoat/dirndl (coat) + crisp cream tavern apron!
+        // Smart Belle Epoque waistcoat & crisp bistro apron!
         coat.loft(arrayOf(floatArrayOf(0f, 0.72f, 0f, 0.204f, 0.146f), floatArrayOf(0f, 1.04f, 0.006f, 0.190f, 0.138f), floatArrayOf(0f, 1.28f, 0.012f, 0.220f, 0.148f), floatArrayOf(0f, 1.44f, 0.008f, 0.230f, 0.138f), floatArrayOf(0f, 1.48f, 0f, 0.144f, 0.108f)), 12, 1, 0.94f, 0.94f, 0.94f)
-        body.box(-0.15f, 0.56f, 0.13f, 0.15f, 1.18f, 0.175f, 1, 0.95f, 0.92f, 0.84f) // Crisp cream apron
+        body.box(-0.15f, 0.56f, 0.13f, 0.15f, 1.18f, 0.175f, 1, 0.96f, 0.94f, 0.88f)
         body.loft(arrayOf(floatArrayOf(0f, 1.45f, 0.006f, 0.056f, 0.058f), floatArrayOf(0f, 1.53f, 0.008f, 0.054f, 0.056f)), 8, 1, skinR * 0.95f, skinG * 0.94f, skinB * 0.93f)
         body.sphere(0f, 1.62f, 0.012f, 0.096f, 0.112f, 0.104f, 6, 10, 1, skinR, skinG, skinB)
-        // Jaunty European feathered tavern cap
-        body.loft(arrayOf(floatArrayOf(0f, 1.67f, 0.004f, 0.138f, 0.142f), floatArrayOf(0f, 1.76f, 0f, 0.105f, 0.110f)), 9, 1, 0.34f, 0.24f, 0.16f)
+        // Classic Belle Epoque bowler / straw boater cap
+        body.loft(arrayOf(floatArrayOf(0f, 1.67f, 0.004f, 0.146f, 0.150f), floatArrayOf(0f, 1.77f, 0f, 0.102f, 0.108f)), 10, 1, 0.22f, 0.20f, 0.24f)
 
         for (idx in 0 until 2) {
             val isLeft = (idx == 0); val bone = if (isLeft) 2 else 3
@@ -670,7 +574,7 @@ object WorldTavernBuilder {
             body.sphere(ax * 1.10f, 0.90f, 0.054f, 0.040f, 0.054f, 0.046f, 4, 6, bone, skinR, skinG, skinB)
         }
         // Golden foaming beer tankard raised cheerily in right hand (Bone 3)!
-        prop.box(-0.31f, 0.90f, 0.06f, -0.17f, 1.14f, 0.20f, 3, 0.96f, 0.74f, 0.18f)
+        prop.box(-0.31f, 0.90f, 0.06f, -0.17f, 1.14f, 0.20f, 3, 0.96f, 0.76f, 0.20f)
         prop.box(-0.32f, 1.14f, 0.05f, -0.16f, 1.21f, 0.21f, 3, 1.0f, 0.98f, 0.92f)
 
         return TavernUnitMesh(body.toArray(), coat.toArray(), prop.toArray())
@@ -679,16 +583,16 @@ object WorldTavernBuilder {
     fun buildTavernActors(): List<TavernActor> {
         fun yawTo(x0: Float, z0: Float, x1: Float, z1: Float) = atan2(x1 - x0, z1 - z0)
         return listOf(
-            // 3 Innkeepers & Bar Servers tending the Outdoor Tap Bar, Entrance & Roasting Pit
-            TavernActor(TavernActorRole.INNKEEPER_SERVER, 10.8f, -0.1f, yawTo(10.8f, -0.1f, 10.8f, 4.0f), 0.2f, -1, 0.78f, 0.22f, 0.18f),
-            TavernActor(TavernActorRole.INNKEEPER_SERVER, -3.8f, 0.4f, yawTo(-3.8f, 0.4f, -3.8f, 6.0f), 1.4f, -1, 0.24f, 0.50f, 0.28f),
-            TavernActor(TavernActorRole.INNKEEPER_SERVER, 4.2f, 4.4f, yawTo(4.2f, 4.4f, 4.2f, 6.6f), 2.6f, -1, 0.76f, 0.48f, 0.18f),
-            // 4 Merry Beer-Garden Patrons toasting around the Pergola Tables & Roasting Pit Barrel Tables
-            TavernActor(TavernActorRole.BEER_GARDEN_PATRON, -8.2f, 4.8f, yawTo(-8.2f, 4.8f, -5.4f, 4.9f), 0.7f, -1, 0.26f, 0.40f, 0.64f),
-            TavernActor(TavernActorRole.BEER_GARDEN_PATRON, -8.2f, 9.2f, yawTo(-8.2f, 9.2f, -10.8f, 9.1f), 1.9f, -1, 0.62f, 0.30f, 0.42f),
-            TavernActor(TavernActorRole.BEER_GARDEN_PATRON, 1.5f, 5.4f, yawTo(1.5f, 5.4f, 4.2f, 6.6f), 3.2f, -1, 0.34f, 0.48f, 0.24f),
-            TavernActor(TavernActorRole.BEER_GARDEN_PATRON, 7.2f, 5.4f, yawTo(7.2f, 5.4f, 4.2f, 6.6f), 4.5f, -1, 0.72f, 0.32f, 0.22f),
-            // 3 Courtyard Strollers & Servers carrying trays between Bar, Pergola & Gates
+            // 3 Innkeepers & Bar Servers tending the Brass Draft Tap Bar, Grand Arcade & Rotisserie Hearth
+            TavernActor(TavernActorRole.INNKEEPER_SERVER, 10.2f, 0.35f, yawTo(10.2f, 0.35f, 10.2f, 4.0f), 0.2f, -1, 0.74f, 0.18f, 0.20f),
+            TavernActor(TavernActorRole.INNKEEPER_SERVER, -5.0f, 0.65f, yawTo(-5.0f, 0.65f, -5.0f, 6.0f), 1.4f, -1, 0.16f, 0.44f, 0.28f),
+            TavernActor(TavernActorRole.INNKEEPER_SERVER, 4.2f, 4.35f, yawTo(4.2f, 4.35f, 4.2f, 6.6f), 2.6f, -1, 0.78f, 0.48f, 0.18f),
+            // 4 Merry Patrons & Bandstand Musicians around the Striped Umbrella Tables, Bandstand & Rotisserie Hearth
+            TavernActor(TavernActorRole.BEER_GARDEN_PATRON, -7.2f, 5.2f, yawTo(-7.2f, 5.2f, -4.8f, 4.9f), 0.7f, -1, 0.22f, 0.36f, 0.62f),
+            TavernActor(TavernActorRole.BEER_GARDEN_PATRON, -7.2f, 9.2f, yawTo(-7.2f, 9.2f, -11.0f, 7.2f), 1.9f, -1, 0.64f, 0.26f, 0.38f),
+            TavernActor(TavernActorRole.BEER_GARDEN_PATRON, 1.5f, 5.4f, yawTo(1.5f, 5.4f, 4.2f, 6.6f), 3.2f, -1, 0.28f, 0.48f, 0.26f),
+            TavernActor(TavernActorRole.BEER_GARDEN_PATRON, 7.4f, 5.6f, yawTo(7.4f, 5.6f, 4.2f, 6.6f), 4.5f, -1, 0.74f, 0.30f, 0.22f),
+            // 3 Courtyard Strollers & Servers promenading along tavernLoop0 & tavernLoop1
             TavernActor(TavernActorRole.COURTYARD_STROLLER, 0.0f, 1.4f, 0.0f, 0.5f, 0, 0.80f, 0.56f, 0.20f),
             TavernActor(TavernActorRole.COURTYARD_STROLLER, 8.8f, 1.6f, 0.0f, 2.4f, 0, 0.22f, 0.46f, 0.56f),
             TavernActor(TavernActorRole.COURTYARD_STROLLER, -1.6f, 11.8f, 0.0f, 4.2f, 1, 0.68f, 0.24f, 0.28f)

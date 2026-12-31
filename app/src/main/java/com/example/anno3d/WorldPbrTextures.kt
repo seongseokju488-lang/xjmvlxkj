@@ -329,7 +329,7 @@ object WorldPbrTextures {
             val workers = if (lowMemoryMode) {
                 1
             } else {
-                (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 6)
+                Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
             }
             Executors.newFixedThreadPool(workers) { r ->
                 Thread(r, "WorldPbrWorker").apply {

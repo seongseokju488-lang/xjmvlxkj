@@ -376,7 +376,7 @@ object AnnoVillageTextures {
             Callable { make(MatId.SMOKE, drawSmokeBitmap(1515), rough = 0.96f, bump = 0.08f, metal = 0.0f, bumpScale = 1.2f) }
         )
 
-        val workers = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 8)
+        val workers = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
         val pool = Executors.newFixedThreadPool(workers) { r ->
             Thread(r, "AnnoTexWorker").apply {
                 isDaemon = true

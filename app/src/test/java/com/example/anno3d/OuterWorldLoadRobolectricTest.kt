@@ -1226,7 +1226,336 @@ class OuterWorldLoadRobolectricTest {
             WorldGeography.setMapMode(prevMode)
         }
     }
+
+    @Test
+    fun aureliaShadowAndWaterVertexBuffersHaveValidStrideAndNoSpikes() {
+        val prevMode = WorldGeography.currentMapMode
+        try {
+            for (mode in listOf(WorldMapMode.NINE_CONTINENTS, WorldMapMode.CENTRAL_SEA)) {
+                WorldGeography.setMapMode(mode)
+                val batch = WorldExpansionRenderer.buildAureliaZonesBatch()
+                assertTrue("$mode: Expected shadow chunks in Aurelia batch", batch.shadowChunks.isNotEmpty())
+                assertTrue("$mode: Expected inland water chunks in Aurelia batch", batch.waterChunks.isNotEmpty())
+
+                // 1. Validate EVERY shadow quad: 5 floats/vert (x, y, z, u, v), 30 floats/quad, u,v in [-1, 1], bounded span & sane Y
+                for ((ci, chunk) in batch.shadowChunks.withIndex()) {
+                    val d = chunk.verts
+                    assertEquals("$mode: Shadow chunk[$ci] size must be multiple of 30 floats (5/vert * 6)", 0, d.size % 30)
+                    var off = 0
+                    while (off + 30 <= d.size) {
+                        var minX = Float.POSITIVE_INFINITY; var maxX = Float.NEGATIVE_INFINITY
+                        var minY = Float.POSITIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY
+                        var minZ = Float.POSITIVE_INFINITY; var maxZ = Float.NEGATIVE_INFINITY
+                        for (vi in 0 until 6) {
+                            val b = off + vi * 5
+                            val x = d[b]; val y = d[b + 1]; val z = d[b + 2]; val u = d[b + 3]; val v = d[b + 4]
+                            assertTrue("$mode: Shadow vert must be finite", x.isFinite() && y.isFinite() && z.isFinite() && u.isFinite() && v.isFinite())
+                            assertTrue("$mode: Shadow UV out of [-1.05, 1.05]: ($u, $v) at ($x,$y,$z)", kotlin.math.abs(u) <= 1.05f && kotlin.math.abs(v) <= 1.05f)
+                            assertTrue("$mode: Shadow Y out of range: y=$y at ($x,$z)", y in -50f..450f)
+                            if (x < minX) minX = x; if (x > maxX) maxX = x
+                            if (y < minY) minY = y; if (y > maxY) maxY = y
+                            if (z < minZ) minZ = z; if (z > maxZ) maxZ = z
+                        }
+                        val spanX = maxX - minX
+                        val spanZ = maxZ - minZ
+                        assertTrue("$mode: Shadow quad has extreme vertical spike: dy=${maxY - minY} at ($minX,$minZ)", (maxY - minY) < 24f)
+                        assertTrue("$mode: Corrupt oversized shadow quad detected: span=($spanX, $spanZ) at ($minX,$minZ)", spanX < 120f && spanZ < 120f)
+                        off += 30
+                    }
+                }
+
+                // 2. Validate EVERY inland water triangle: 5 floats/vert (x, y, z, -depthNorm, flow), 15 floats/tri, sane Y & no sky spikes
+                for ((ci, chunk) in batch.waterChunks.withIndex()) {
+                    val d = chunk.verts
+                    assertEquals("$mode: Water chunk[$ci] size must be multiple of 15 floats (5/vert * 3)", 0, d.size % 15)
+                    var off = 0
+                    while (off + 15 <= d.size) {
+                        var minX = Float.POSITIVE_INFINITY; var maxX = Float.NEGATIVE_INFINITY
+                        var minY = Float.POSITIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY
+                        var minZ = Float.POSITIVE_INFINITY; var maxZ = Float.NEGATIVE_INFINITY
+                        for (vi in 0 until 3) {
+                            val b = off + vi * 5
+                            val x = d[b]; val y = d[b + 1]; val z = d[b + 2]; val u = d[b + 3]; val v = d[b + 4]
+                            assertTrue("$mode: Water vert must be finite", x.isFinite() && y.isFinite() && z.isFinite() && u.isFinite() && v.isFinite())
+                            assertTrue("$mode: Water Y out of range: y=$y at ($x,$z)", y in -50f..450f)
+                            assertTrue("$mode: Inland water u must be <= 0.05 (negative depthNorm), was $u at ($x,$y,$z)", u <= 0.05f && u >= -1.2f)
+                            assertTrue("$mode: Inland water flow v must be in [-0.05, 1.05], was $v at ($x,$y,$z)", v in -0.05f..1.05f)
+                            if (x < minX) minX = x; if (x > maxX) maxX = x
+                            if (y < minY) minY = y; if (y > maxY) maxY = y
+                            if (z < minZ) minZ = z; if (z > maxZ) maxZ = z
+                        }
+                        val isAureliaCore = kotlin.math.abs(minX) < 350f && kotlin.math.abs(minZ) < 350f
+                        val maxDy = if (isAureliaCore) 10f else 120f
+                        assertTrue("$mode: Water triangle has extreme vertical spike: dy=${maxY - minY} at ($minX,$minZ)", (maxY - minY) < maxDy)
+                        if (isAureliaCore) {
+                            assertTrue(
+                                "$mode: Corrupt oversized water triangle inside Aurelia core: span=(${maxX - minX}, ${maxZ - minZ}) at ($minX,$minZ)",
+                                (maxX - minX) < 160f && (maxZ - minZ) < 160f
+                            )
+                        }
+                        off += 15
+                    }
+                }
+            }
+        } finally {
+            WorldGeography.setMapMode(prevMode)
+        }
+    }
+
+    @Test
+    fun centralSeaGeometryIntegrityTest() {
+        val prevMode = WorldGeography.currentMapMode
+        val issues = ArrayList<String>()
+        try {
+            WorldGeography.setMapMode(WorldMapMode.CENTRAL_SEA)
+            val core = WorldExpansionRenderer.buildCoreGeometryOnly()
+            try {
+                // 1. Center (0, 0) must be deep Central Sea (never a fake village island plateau!)
+                val centerSample = WorldGeography.sampleTerrain(0f, 0f)
+                val centerRendered = WorldGeography.renderedTerrainY(0f, 0f)
+                if (centerSample.height > -100f || centerRendered > -100f) {
+                    issues.add("Center (0,0) should be deep sea, got sampleH=${centerSample.height} renderedY=$centerRendered")
+                }
+
+                // 2. Terrain tiers: zero NaN, zero OOB indices, zero un-sampled verts, zero extreme cliff spikes
+                for ((ti, tier) in core.indexedChunks.withIndex()) {
+                    val vCount = tier.verts.size / 13
+                    if (vCount > 65535) issues.add("Terrain tier[$ti] vCount=$vCount > 65535")
+                    var bigDy = 0
+                    var zeroNorm = 0
+                    for (tile in tier.tiles) {
+                        var k = 0
+                        while (k + 2 < tile.indices.size) {
+                            val i0 = tile.indices[k].toInt() and 0xFFFF
+                            val i1 = tile.indices[k + 1].toInt() and 0xFFFF
+                            val i2 = tile.indices[k + 2].toInt() and 0xFFFF
+                            if (i0 >= vCount || i1 >= vCount || i2 >= vCount) {
+                                issues.add("Terrain tier[$ti] OOB idx ($i0,$i1,$i2) >= $vCount")
+                                break
+                            }
+                            val o0 = i0 * 13; val o1 = i1 * 13; val o2 = i2 * 13
+                            val y0 = tier.verts[o0 + 1]; val y1 = tier.verts[o1 + 1]; val y2 = tier.verts[o2 + 1]
+                            val ny0 = tier.verts[o0 + 4]; val ny1 = tier.verts[o1 + 4]; val ny2 = tier.verts[o2 + 4]
+                            if (!y0.isFinite() || !y1.isFinite() || !y2.isFinite()) {
+                                issues.add("Terrain tier[$ti] NaN y")
+                                break
+                            }
+                            if (ny0 == 0f || ny1 == 0f || ny2 == 0f) zeroNorm++
+                            val x0 = tier.verts[o0]; val z0 = tier.verts[o0 + 2]
+                            val x1 = tier.verts[o1]; val z1 = tier.verts[o1 + 2]
+                            val x2 = tier.verts[o2]; val z2 = tier.verts[o2 + 2]
+                            val dy = maxOf(y0, y1, y2) - minOf(y0, y1, y2)
+                            val horizSpan = maxOf(
+                                kotlin.math.hypot((x1 - x0).toDouble(), (z1 - z0).toDouble()).toFloat(),
+                                kotlin.math.hypot((x2 - x1).toDouble(), (z2 - z1).toDouble()).toFloat(),
+                                kotlin.math.hypot((x0 - x2).toDouble(), (z0 - z2).toDouble()).toFloat()
+                            )
+                            val slopeRatio = dy / kotlin.math.max(1f, horizSpan)
+                            if (dy > 165f || (dy > 40f && slopeRatio > 2.2f)) {
+                                bigDy++
+                                if (bigDy <= 2) {
+                                    issues.add("Terrain tier[$ti] cliffSpike dy=${dy.toInt()} span=${horizSpan.toInt()} at (${x0.toInt()},${y0.toInt()},${z0.toInt()})")
+                                }
+                            }
+                            k += 3
+                        }
+                    }
+                    if (zeroNorm > 0) issues.add("Terrain tier[$ti] zeroNorm=$zeroNorm")
+                }
+
+                // 3. Ocean chunks: aligned to 15 floats/tri, bounded quad span
+                for ((ci, oc) in core.oceanChunks.withIndex()) {
+                    if (oc.verts.size % 15 != 0) issues.add("Ocean chunk[$ci] size=${oc.verts.size} % 15 != 0")
+                    var off = 0
+                    while (off + 15 <= oc.verts.size) {
+                        val x0 = oc.verts[off]; val z0 = oc.verts[off + 2]
+                        val x1 = oc.verts[off + 5]; val z1 = oc.verts[off + 7]
+                        val x2 = oc.verts[off + 10]; val z2 = oc.verts[off + 12]
+                        val span = maxOf(
+                            kotlin.math.abs(x1 - x0), kotlin.math.abs(x2 - x0), kotlin.math.abs(x2 - x1),
+                            kotlin.math.abs(z1 - z0), kotlin.math.abs(z2 - z0), kotlin.math.abs(z2 - z1)
+                        )
+                        if (span > 1400f) {
+                            issues.add("Ocean chunk[$ci] huge tri span=$span")
+                            break
+                        }
+                        off += 15
+                    }
+                }
+            } finally {
+                if (!core.bathyBitmap.isRecycled) core.bathyBitmap.recycle()
+            }
+
+            // 4. Outer river helpers must work beyond legacy 36000x28000 bounds in CENTRAL_SEA
+            val eastRiver = WorldGeography.expandedRivers.first { it.id == "river_cs_east" }
+            val outerX = eastRiver.pointXAt(0.15f)
+            val outerZ = eastRiver.pointZAt(0.15f)
+            assertTrue("Expected east river sample beyond 36000, got $outerX", outerX > 38000f)
+            assertTrue("isNearAnyExpandedRiver must detect outer CENTRAL_SEA rivers", WorldGeography.isNearAnyExpandedRiver(outerX, outerZ))
+            assertNotNull("expandedWaterSurfaceYOrNull must resolve outer CENTRAL_SEA rivers", WorldGeography.expandedWaterSurfaceYOrNull(outerX, outerZ))
+
+            fun auditBatch(tag: String, batch: WorldDetailBatch) {
+                for ((si, sc) in batch.shadowChunks.withIndex()) {
+                    if (sc.verts.size % 15 != 0) issues.add("$tag shadow[$si] size=${sc.verts.size} % 15 != 0")
+                    var off = 0
+                    while (off + 15 <= sc.verts.size) {
+                        val x0 = sc.verts[off]; val y0 = sc.verts[off + 1]; val z0 = sc.verts[off + 2]
+                        val x1 = sc.verts[off + 5]; val y1 = sc.verts[off + 6]; val z1 = sc.verts[off + 7]
+                        val x2 = sc.verts[off + 10]; val y2 = sc.verts[off + 11]; val z2 = sc.verts[off + 12]
+                        if (!x0.isFinite() || !y0.isFinite() || !z0.isFinite() ||
+                            !x1.isFinite() || !y1.isFinite() || !z1.isFinite() ||
+                            !x2.isFinite() || !y2.isFinite() || !z2.isFinite()
+                        ) {
+                            issues.add("$tag shadow[$si] NaN vertex")
+                            break
+                        }
+                        val maxE = maxOf(
+                            kotlin.math.hypot((x1 - x0).toDouble(), (z1 - z0).toDouble()).toFloat(),
+                            kotlin.math.hypot((x2 - x1).toDouble(), (z2 - z1).toDouble()).toFloat(),
+                            kotlin.math.hypot((x0 - x2).toDouble(), (z0 - z2).toDouble()).toFloat()
+                        )
+                        val dy = maxOf(y0, y1, y2) - minOf(y0, y1, y2)
+                        if (maxE > 110f || dy > 25f) {
+                            issues.add("$tag shadow[$si] oversized tri maxE=${maxE.toInt()} dy=${dy.toInt()}")
+                            break
+                        }
+                        off += 15
+                    }
+                }
+
+                for ((ci, ch) in batch.settlementChunks.withIndex()) {
+                    val vCount = ch.verts.size / 11
+                    if (vCount > 65535) issues.add("$tag matChunk[$ci] vCount=$vCount > 65535")
+                    val isRoad = ch.customMat == CustomWorldMat.DIRT_ROAD
+                    var k = 0
+                    while (k + 2 < ch.indices.size) {
+                        val i0 = ch.indices[k].toInt() and 0xFFFF
+                        val i1 = ch.indices[k + 1].toInt() and 0xFFFF
+                        val i2 = ch.indices[k + 2].toInt() and 0xFFFF
+                        if (i0 >= vCount || i1 >= vCount || i2 >= vCount) {
+                            issues.add("$tag matChunk[$ci] OOB idx ($i0,$i1,$i2) >= $vCount")
+                            break
+                        }
+                        val o0 = i0 * 11; val o1 = i1 * 11; val o2 = i2 * 11
+                        val x0 = ch.verts[o0]; val y0 = ch.verts[o0 + 1]; val z0 = ch.verts[o0 + 2]
+                        val x1 = ch.verts[o1]; val y1 = ch.verts[o1 + 1]; val z1 = ch.verts[o1 + 2]
+                        val x2 = ch.verts[o2]; val y2 = ch.verts[o2 + 1]; val z2 = ch.verts[o2 + 2]
+                        if (!x0.isFinite() || !y0.isFinite() || !z0.isFinite() ||
+                            !x1.isFinite() || !y1.isFinite() || !z1.isFinite() ||
+                            !x2.isFinite() || !y2.isFinite() || !z2.isFinite()
+                        ) {
+                            issues.add("$tag matChunk[$ci] NaN vertex")
+                            break
+                        }
+                        val maxE = maxOf(
+                            kotlin.math.hypot((x1 - x0).toDouble(), (z1 - z0).toDouble()).toFloat(),
+                            kotlin.math.hypot((x2 - x1).toDouble(), (z2 - z1).toDouble()).toFloat(),
+                            kotlin.math.hypot((x0 - x2).toDouble(), (z0 - z2).toDouble()).toFloat()
+                        )
+                        if (isRoad && maxE > 155f) {
+                            issues.add("$tag road chunk[$ci] coarse tri maxE=${maxE.toInt()}")
+                            break
+                        }
+                        val mx = (x0 + x1 + x2) / 3f
+                        val my = (y0 + y1 + y2) / 3f
+                        val mz = (z0 + z1 + z2) / 3f
+                        val mm = WorldGeography.continentMask(mx, mz)
+                        // Coral reefs & underwater meshes in open ocean must stay submerged below ocean waves (-0.85f)
+                        if (!isRoad && mm < -0.03f && my > -0.95f) {
+                            issues.add("$tag protruding sea mesh chunk[$ci] (${ch.mat}/${ch.customMat}) y=${"%.2f".format(my)} mask=${"%.3f".format(mm)} at (${mx.toInt()},${mz.toInt()})")
+                            break
+                        }
+                        k += 3
+                    }
+                }
+
+                for ((ci, wc) in batch.waterChunks.withIndex()) {
+                    if (wc.verts.size % 15 != 0) issues.add("$tag water[$ci] size=${wc.verts.size} % 15 != 0")
+                    var off = 0
+                    while (off + 15 <= wc.verts.size) {
+                        val x0 = wc.verts[off]; val y0 = wc.verts[off + 1]; val z0 = wc.verts[off + 2]; val u0 = wc.verts[off + 3]
+                        val x1 = wc.verts[off + 5]; val y1 = wc.verts[off + 6]; val z1 = wc.verts[off + 7]; val u1 = wc.verts[off + 8]
+                        val x2 = wc.verts[off + 10]; val y2 = wc.verts[off + 11]; val z2 = wc.verts[off + 12]; val u2 = wc.verts[off + 13]
+                        if (!x0.isFinite() || !y0.isFinite() || !z0.isFinite() || !u0.isFinite() ||
+                            !x1.isFinite() || !y1.isFinite() || !z1.isFinite() || !u1.isFinite() ||
+                            !x2.isFinite() || !y2.isFinite() || !z2.isFinite() || !u2.isFinite()
+                        ) {
+                            issues.add("$tag water[$ci] NaN vertex")
+                            break
+                        }
+                        val maxE = maxOf(
+                            kotlin.math.hypot((x1 - x0).toDouble(), (z1 - z0).toDouble()).toFloat(),
+                            kotlin.math.hypot((x2 - x1).toDouble(), (z2 - z1).toDouble()).toFloat(),
+                            kotlin.math.hypot((x0 - x2).toDouble(), (z0 - z2).toDouble()).toFloat()
+                        )
+                        val dy = maxOf(y0, y1, y2) - minOf(y0, y1, y2)
+                        if (maxE > 320f || dy > 12f) {
+                            issues.add("$tag water[$ci] spiky tri maxE=${maxE.toInt()} dy=${dy.toInt()} at (${x0.toInt()},${y0.toInt()},${z0.toInt()})")
+                            break
+                        }
+                        val minM = minOf(
+                            WorldGeography.continentMask(x0, z0),
+                            WorldGeography.continentMask(x1, z1),
+                            WorldGeography.continentMask(x2, z2)
+                        )
+                        if (minM < -0.01f && (u0 < -0.01f || u1 < -0.01f || u2 < -0.01f)) {
+                            issues.add("$tag water[$ci] freshwater protrudes over open ocean minM=${"%.3f".format(minM)} at (${x0.toInt()},${z0.toInt()})")
+                            break
+                        }
+                        off += 15
+                    }
+                }
+            }
+
+            auditBatch("Stage1", WorldExpansionRenderer.buildPropsAndSettlementsBatch())
+            auditBatch("Stage2", WorldExpansionRenderer.buildAureliaZonesBatch())
+            auditBatch("Stage3", WorldExpansionRenderer.buildOuterZonesBatch())
+
+            assertTrue("CENTRAL_SEA geometry integrity issues:\n" + issues.joinToString("\n"), issues.isEmpty())
+        } finally {
+            WorldGeography.setMapMode(prevMode)
+        }
+    }
+
+    @Test
+    fun mapModeSwitchConcurrencySafetyTest() {
+        val prevMode = WorldGeography.currentMapMode
+        val errors = java.util.Collections.synchronizedList(ArrayList<Throwable>())
+        try {
+            val modes = arrayOf(WorldMapMode.CENTRAL_SEA, WorldMapMode.NINE_CONTINENTS)
+            val threads = modes.mapIndexed { idx, mode ->
+                Thread({
+                    try {
+                        repeat(2) {
+                            WorldGeography.runInMapMode(mode) {
+                                val expectedCenterSea = (mode == WorldMapMode.CENTRAL_SEA)
+                                val h = WorldGeography.sampleTerrain(0f, 0f).height
+                                if (expectedCenterSea && h > -100f) {
+                                    error("Mode race detected: expected deep sea at (0,0) in CENTRAL_SEA, got $h")
+                                }
+                                if (!expectedCenterSea && h < -10f) {
+                                    error("Mode race detected: expected village cradle at (0,0) in NINE_CONTINENTS, got $h")
+                                }
+                                Thread.sleep(15L)
+                                if (WorldGeography.currentMapMode != mode) {
+                                    error("Active map mode changed while read lock was held: expected=$mode actual=${WorldGeography.currentMapMode}")
+                                }
+                            }
+                        }
+                    } catch (t: Throwable) {
+                        errors.add(t)
+                    }
+                }, "ModeRaceWorker-$idx")
+            }
+            threads.forEach { it.start() }
+            threads.forEach { it.join() }
+            assertTrue("Concurrent runInMapMode failures: ${errors.joinToString { it.message ?: it.toString() }}", errors.isEmpty())
+        } finally {
+            WorldGeography.setMapMode(prevMode)
+        }
+    }
 }
+
 
 
 

@@ -360,19 +360,50 @@ class WorldExpansionRenderer {
         CustomWorldMat.VINEYARD_GRAPE_FOLIAGE -> 1022
     }
 
-    /**
-     * Stage 0 GPU upload: replaces world VBOs with all 8 terrain tiers, ocean, bathymetry & optional PBR textures.
-     */
-    fun beginCoreUpload(core: WorldCoreData) {
-        cancelUpload()
-        worldAtlasBitmap = core.atlasBitmap
-
+    private fun releaseWorldGpuBuffers() {
+        val bufs = HashSet<Int>(
+            terrainVbos.size * 2 + propsVbos.size * 2 + settlementVbos.size * 2 +
+                shadowVboChunks.size + waterVboChunks.size
+        )
+        for (c in terrainVbos) {
+            if (c.vboId > 0) bufs.add(c.vboId)
+            if (c.iboId > 0) bufs.add(c.iboId)
+        }
+        for (c in propsVbos) {
+            if (c.vboId > 0) bufs.add(c.vboId)
+            if (c.iboId > 0) bufs.add(c.iboId)
+        }
+        for (c in settlementVbos) {
+            if (c.vboId > 0) bufs.add(c.vboId)
+            if (c.iboId > 0) bufs.add(c.iboId)
+        }
+        for (c in shadowVboChunks) {
+            if (c.vboId > 0) bufs.add(c.vboId)
+        }
+        for (c in waterVboChunks) {
+            if (c.vboId > 0) bufs.add(c.vboId)
+        }
+        if (bufs.isNotEmpty()) {
+            val arr = IntArray(bufs.size)
+            var idx = 0
+            for (id in bufs) arr[idx++] = id
+            GLES20.glDeleteBuffers(arr.size, arr, 0)
+        }
         terrainVbos.clear()
         propsVbos.clear()
         settlementVbos.clear()
         shadowVboChunks.clear()
         maxShadowDrawY = 0f
         waterVboChunks.clear()
+    }
+
+    /**
+     * Stage 0 GPU upload: replaces world VBOs with all 8 terrain tiers, ocean, bathymetry & optional PBR textures.
+     */
+    fun beginCoreUpload(core: WorldCoreData) {
+        cancelUpload()
+        worldAtlasBitmap = core.atlasBitmap
+        releaseWorldGpuBuffers()
 
         pendingUpload = PendingUploadState(
             bathyBitmap = core.bathyBitmap,
@@ -429,13 +460,7 @@ class WorldExpansionRenderer {
     fun beginUpload(data: WorldExpansionData) {
         cancelUpload()
         worldAtlasBitmap = data.atlasBitmap
-
-        terrainVbos.clear()
-        propsVbos.clear()
-        settlementVbos.clear()
-        shadowVboChunks.clear()
-        maxShadowDrawY = 0f
-        waterVboChunks.clear()
+        releaseWorldGpuBuffers()
 
         val sortedSettlements = ArrayList<WorldMatChunk?>(data.settlementChunks.size)
         sortedSettlements.addAll(data.settlementChunks.sortedBy { settlementSortKey(it.mat, it.customMat) })
@@ -467,6 +492,11 @@ class WorldExpansionRenderer {
             val bathy = state.bathyBitmap
             state.bathyBitmap = null
             if (bathy != null && !bathy.isRecycled) {
+                if (bathyTexId > 0) {
+                    glIdScratch[0] = bathyTexId
+                    GLES20.glDeleteTextures(1, glIdScratch, 0)
+                    bathyTexId = 0
+                }
                 GLES20.glGenTextures(1, glIdScratch, 0)
                 bathyTexId = glIdScratch[0]
                 val bw = bathy.width
@@ -1603,6 +1633,18 @@ class WorldExpansionRenderer {
         )
 
         @Volatile private var cachedSharedUnitMeshes: SharedWorldUnitMeshes? = null
+        private val prewarmWorkerThreads = java.util.concurrent.CopyOnWriteArrayList<Thread>()
+        @Volatile private var prewarmWorkersPromoted = false
+
+        fun promoteActivePrewarmWorkers() {
+            prewarmWorkersPromoted = true
+            for (t in prewarmWorkerThreads) {
+                try {
+                    t.priority = Thread.NORM_PRIORITY
+                } catch (_: Throwable) {
+                }
+            }
+        }
 
         private fun buildCoreWorldDataInternal(
             resources: Resources?,
@@ -1611,28 +1653,46 @@ class WorldExpansionRenderer {
             isCancelled: () -> Boolean = { false }
         ): WorldCoreData {
             if (isCancelled()) throw PrewarmCancelledException()
+            if (isBackgroundPrewarm) {
+                prewarmWorkersPromoted = false
+            }
             val workers = if (isBackgroundPrewarm) {
                 (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 2)
             } else {
-                (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 8)
+                Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
             }
+            val spawnedPrewarm = if (isBackgroundPrewarm) ArrayList<Thread>(workers) else null
             val pool = Executors.newFixedThreadPool(workers) { r ->
-                Thread({
+                val th = Thread({
                     if (isBackgroundPrewarm) {
                         try {
-                            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                            android.os.Process.setThreadPriority(
+                                if (prewarmWorkersPromoted) android.os.Process.THREAD_PRIORITY_DEFAULT
+                                else android.os.Process.THREAD_PRIORITY_BACKGROUND
+                            )
                         } catch (_: Throwable) {
                         }
                     }
                     r.run()
                 }, if (isBackgroundPrewarm) "WorldPrewarmWorker" else "WorldCoreWorker").apply {
                     isDaemon = true
-                    priority = if (isBackgroundPrewarm) Thread.MIN_PRIORITY else Thread.NORM_PRIORITY
+                    priority = if (isBackgroundPrewarm && !prewarmWorkersPromoted) Thread.MIN_PRIORITY else Thread.NORM_PRIORITY
                 }
+                if (spawnedPrewarm != null) {
+                    synchronized(spawnedPrewarm) { spawnedPrewarm.add(th) }
+                    prewarmWorkerThreads.add(th)
+                }
+                th
             }
             fun <T> submitGuarded(block: () -> T): java.util.concurrent.Future<T> =
                 pool.submit(Callable {
                     if (isCancelled()) throw PrewarmCancelledException()
+                    if (isBackgroundPrewarm && prewarmWorkersPromoted) {
+                        try {
+                            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT)
+                        } catch (_: Throwable) {
+                        }
+                    }
                     block()
                 })
             return try {
@@ -1647,8 +1707,8 @@ class WorldExpansionRenderer {
                 val infantryMeshF = if (cachedUnits == null) submitGuarded { WorldBarracksBuilder.buildInfantryUnitMesh() } else null
                 val militaryMeshesF = if (cachedUnits == null) submitGuarded { WorldMilitaryUnitsBuilder.buildAllUnitMeshes() } else null
                 val pbrCollector = if (includePbr) WorldPbrTextures.submitBitmaps(resources, pool) else null
-                // Overlap atlas & bathymetry (instant <2ms if prewarmed by MapSelectionScreen) concurrently with terrain tiers!
-                val atlasBathyF = submitGuarded { WorldGeography.generateAtlasAndBathymetryBitmaps(pool) }
+                // Submit atlas & bathymetry strips directly into pool without blocking a worker thread on nested futures!
+                val atlasBathyCollector = WorldGeography.submitAtlasAndBathymetryBitmaps(pool)
 
                 val tier0F = submitGuarded {
                     buildIndexedGridMesh(
@@ -1895,12 +1955,13 @@ class WorldExpansionRenderer {
                 }
                 if (isCancelled()) throw PrewarmCancelledException()
 
-                // All 13 terrain height caches are now populated — build ocean while collecting parallel atlas/unit futures!
+                // All 13 terrain height caches are now populated — build ocean in parallel across pool while collecting atlas/units!
                 val oceanCellSize = if (WorldGeography.isRealEarthMode) 24000f else 4800f
+                val oceanMesh = buildOceanMesh(pool)
                 val oceanF = submitGuarded {
-                    bucketFlatPrimitives(buildOceanMesh(), primFloats = 15, cellSize = oceanCellSize, pad = 64f)
+                    bucketFlatPrimitives(oceanMesh, primFloats = 15, cellSize = oceanCellSize, pad = 64f)
                 }
-                val (atlasBmp, bathyBmp) = atlasBathyF.get()
+                val (atlasBmp, bathyBmp) = atlasBathyCollector()
                 if (isCancelled()) {
                     if (!bathyBmp.isRecycled) bathyBmp.recycle()
                     throw PrewarmCancelledException()
@@ -1928,17 +1989,20 @@ class WorldExpansionRenderer {
                     militaryUnitMeshes = units.militaryUnitMeshes
                 )
             } finally {
+                if (spawnedPrewarm != null) {
+                    synchronized(spawnedPrewarm) { prewarmWorkerThreads.removeAll(spawnedPrewarm) }
+                }
                 pool.shutdownNow()
             }
         }
 
         /**
          * Stage 1: Builds village borderland woods, scattered multi-continent flora,
-         * and all 24 Anno towns & highways (~40MB peak).
+         * and all Anno towns & highways in parallel across all cores (~40MB peak).
          */
         fun buildPropsAndSettlementsBatch(isBackgroundPrewarm: Boolean = false): WorldDetailBatch {
             val pool = if (isBackgroundPrewarm) null else {
-                val workers = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 6)
+                val workers = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
                 Executors.newFixedThreadPool(workers) { r ->
                     Thread(r, "WorldSettWorker").apply {
                         isDaemon = true
@@ -1951,12 +2015,12 @@ class WorldExpansionRenderer {
                 var settlementData: WorldSettlementData?
                 if (pool != null) {
                     val propsF = pool.submit(Callable { buildWorldPropsAndShadows() })
-                    val settlementsF = pool.submit(Callable { WorldSettlementBuilder.buildSettlements() })
+                    // Run settlements on calling thread while fanning individual towns across pool workers!
+                    settlementData = WorldSettlementBuilder.buildSettlements(pool)
                     propsRes = propsF.get()
-                    settlementData = settlementsF.get()
                 } else {
                     propsRes = buildWorldPropsAndShadows()
-                    settlementData = WorldSettlementBuilder.buildSettlements()
+                    settlementData = WorldSettlementBuilder.buildSettlements(null)
                 }
                 val propsChunks = propsRes!!.first
                 val shadowChunks = run {
@@ -2001,11 +2065,15 @@ class WorldExpansionRenderer {
         private fun buildZonesBatchInternal(includeAurelia: Boolean, includeOuter: Boolean): WorldDetailBatch {
             var zones: WorldTerrainZonesData? = WorldTerrainZonesBuilder.buildZonePhase(includeAurelia, includeOuter)
             val zoneCell = if (WorldGeography.isRealEarthMode) 18000f else 4800f
-            val shadowChunks = bucketFlatPrimitives(zones!!.shadowVerts, primFloats = 30, cellSize = zoneCell, pad = 28f)
-            val waterChunks = bucketFlatPrimitives(zones!!.inlandWaterVerts, primFloats = 15, cellSize = zoneCell, pad = 64f)
+            var rawShadows: FloatArray? = zones!!.shadowVerts
+            var rawWater: FloatArray? = zones!!.inlandWaterVerts
             val combined = ArrayList<WorldMatChunk?>(zones!!.matChunks.size)
             combined.addAll(zones!!.matChunks)
             zones = null
+            val shadowChunks = bucketFlatPrimitives(rawShadows!!, primFloats = 30, cellSize = zoneCell, pad = 28f)
+            rawShadows = null
+            val waterChunks = bucketFlatPrimitives(rawWater!!, primFloats = 15, cellSize = zoneCell, pad = 64f)
+            rawWater = null
             val coalesced = coalesceMatChunks(combined)
             return WorldDetailBatch(
                 propsChunks = emptyList(),
@@ -2401,7 +2469,10 @@ class WorldExpansionRenderer {
                 off += primFloats
             }
             val out = ArrayList<FlatMeshChunk>(map.size)
-            for (acc in map.values) {
+            val it = map.values.iterator()
+            while (it.hasNext()) {
+                val acc = it.next()
+                it.remove()
                 if (acc.size <= 0) continue
                 val cx = (acc.minX + acc.maxX) * 0.5f
                 val cy = (acc.minY + acc.maxY) * 0.5f
@@ -2410,7 +2481,9 @@ class WorldExpansionRenderer {
                 val dy = (acc.maxY - acc.minY) * 0.5f
                 val dz = (acc.maxZ - acc.minZ) * 0.5f
                 val rad = sqrt(dx * dx + dy * dy + dz * dz) + pad
-                out.add(FlatMeshChunk(acc.data.copyOf(acc.size), cx, cy, cz, rad))
+                val trimmed = if (acc.data.size == acc.size) acc.data else acc.data.copyOf(acc.size)
+                acc.data = FloatArray(0)
+                out.add(FlatMeshChunk(trimmed, cx, cy, cz, rad))
             }
             return out
         }
@@ -2563,6 +2636,7 @@ class WorldExpansionRenderer {
             val padCutX = dx * 2.05f
             val padCutZ = dz * 2.05f
 
+            val sampleOut = TerrainSampleOut()
             for (iz in 0 until vz) {
                 val z = minZ + iz * dz
                 val rowOff = iz * vx
@@ -2587,20 +2661,20 @@ class WorldExpansionRenderer {
                         verts[o + 2] = z
                         continue
                     }
-                    val s = WorldGeography.sampleTerrain(x, z)
-                    val safeH = if (s.height.isFinite()) s.height else 0f
+                    WorldGeography.sampleTerrainInto(x, z, sampleOut)
+                    val safeH = if (sampleOut.height.isFinite()) sampleOut.height else 0f
                     heights[idx] = safeH
                     val o = idx * VERTEX_FLOATS
                     verts[o] = x
                     verts[o + 1] = safeH
                     verts[o + 2] = z
-                    verts[o + 6] = linTerrain(if (s.r.isFinite()) s.r else 0.35f)
-                    verts[o + 7] = linTerrain(if (s.g.isFinite()) s.g else 0.45f)
-                    verts[o + 8] = linTerrain(if (s.b.isFinite()) s.b else 0.30f)
-                    verts[o + 9] = if (s.roughness.isFinite()) s.roughness.coerceIn(0.05f, 1f) else 0.85f
-                    verts[o + 10] = if (s.lavaGlow.isFinite()) s.lavaGlow.coerceIn(0f, 1f) else 0f
-                    verts[o + 11] = if (s.rockWeight.isFinite()) s.rockWeight.coerceIn(0f, 1f) else 0f
-                    verts[o + 12] = if (s.sandSnowWeight.isFinite()) s.sandSnowWeight.coerceIn(0f, 1f) else 0f
+                    verts[o + 6] = linTerrain(if (sampleOut.r.isFinite()) sampleOut.r else 0.35f)
+                    verts[o + 7] = linTerrain(if (sampleOut.g.isFinite()) sampleOut.g else 0.45f)
+                    verts[o + 8] = linTerrain(if (sampleOut.b.isFinite()) sampleOut.b else 0.30f)
+                    verts[o + 9] = if (sampleOut.roughness.isFinite()) sampleOut.roughness.coerceIn(0.05f, 1f) else 0.85f
+                    verts[o + 10] = if (sampleOut.lavaGlow.isFinite()) sampleOut.lavaGlow.coerceIn(0f, 1f) else 0f
+                    verts[o + 11] = if (sampleOut.rockWeight.isFinite()) sampleOut.rockWeight.coerceIn(0f, 1f) else 0f
+                    verts[o + 12] = if (sampleOut.sandSnowWeight.isFinite()) sampleOut.sandSnowWeight.coerceIn(0f, 1f) else 0f
                 }
             }
 
@@ -3275,7 +3349,7 @@ class WorldExpansionRenderer {
             return Triple(builder.build(), forest.build(), shadows.toArray())
         }
 
-        private fun buildOceanMesh(): FloatArray {
+        private fun buildOceanMesh(pool: java.util.concurrent.ExecutorService? = null): FloatArray {
             val cols = 196
             val rows = 158
             val activeW = WorldGeography.activeWorldWidth
@@ -3297,15 +3371,6 @@ class WorldExpansionRenderer {
             val dz = (maxZ - minZ) / rows
             val waterY = -0.85f
 
-            val data = FloatArray(cols * rows * 6 * 5)
-            var idx = 0
-            fun emit(x: Float, z: Float) {
-                val u = ((x / activeW) + 0.5f).coerceIn(0f, 1f)
-                val v = ((z / activeD) + 0.5f).coerceIn(0f, 1f)
-                data[idx++] = x; data[idx++] = waterY; data[idx++] = z
-                data[idx++] = u; data[idx++] = v
-            }
-
             fun isHighDryLand(px: Float, pz: Float): Boolean {
                 if (abs(px) > activeHW || abs(pz) > activeHD) return false
                 if (WorldGeography.continentMask(px, pz) < 0.30f) return false
@@ -3313,34 +3378,66 @@ class WorldExpansionRenderer {
             }
 
             val centralSeaMaxR2 = (CentralSeaSpec.SEA_RADIUS + 2_400f) * (CentralSeaSpec.SEA_RADIUS + 2_400f)
-            for (iz in 0 until rows) {
-                val z0 = minZ + iz * dz
-                val z1 = z0 + dz
-                val zMid = (z0 + z1) * 0.5f
-                for (ix in 0 until cols) {
-                    val x0 = minX + ix * dx
-                    val x1 = x0 + dx
-                    val xMid = (x0 + x1) * 0.5f
-                    if (!isCentralSea && abs(xMid) < 220f && abs(zMid) < 220f) continue
-                    // In Central Sea mode, ocean exists strictly inside the circular central sea (zero outer rim ocean!)
-                    if (isCentralSea &&
-                        (x0 * x0 + z0 * z0) > centralSeaMaxR2 &&
-                        (x1 * x1 + z0 * z0) > centralSeaMaxR2 &&
-                        (x0 * x0 + z1 * z1) > centralSeaMaxR2 &&
-                        (x1 * x1 + z1 * z1) > centralSeaMaxR2
-                    ) continue
-                    // Prune ocean quads 100% hidden underneath solid high continents (9-point check prevents straight-edge clipping!)
-                    if (isHighDryLand(xMid, zMid) &&
-                        isHighDryLand(x0, z0) && isHighDryLand(x1, z0) &&
-                        isHighDryLand(x0, z1) && isHighDryLand(x1, z1) &&
-                        isHighDryLand(xMid, z0) && isHighDryLand(xMid, z1) &&
-                        isHighDryLand(x0, zMid) && isHighDryLand(x1, zMid)
-                    ) continue
-                    emit(x0, z0); emit(x0, z1); emit(x1, z1)
-                    emit(x0, z0); emit(x1, z1); emit(x1, z0)
+
+            fun buildStrip(izStart: Int, izEnd: Int): FloatArray {
+                val stripData = FloatArray((izEnd - izStart) * cols * 6 * 5)
+                var idx = 0
+                fun emit(x: Float, z: Float) {
+                    val u = ((x / activeW) + 0.5f).coerceIn(0f, 1f)
+                    val v = ((z / activeD) + 0.5f).coerceIn(0f, 1f)
+                    stripData[idx++] = x; stripData[idx++] = waterY; stripData[idx++] = z
+                    stripData[idx++] = u; stripData[idx++] = v
+                }
+                for (iz in izStart until izEnd) {
+                    val z0 = minZ + iz * dz
+                    val z1 = z0 + dz
+                    val zMid = (z0 + z1) * 0.5f
+                    for (ix in 0 until cols) {
+                        val x0 = minX + ix * dx
+                        val x1 = x0 + dx
+                        val xMid = (x0 + x1) * 0.5f
+                        if (!isCentralSea && abs(xMid) < 220f && abs(zMid) < 220f) continue
+                        // In Central Sea mode, ocean exists strictly inside the circular central sea (zero outer rim ocean!)
+                        if (isCentralSea &&
+                            (x0 * x0 + z0 * z0) > centralSeaMaxR2 &&
+                            (x1 * x1 + z0 * z0) > centralSeaMaxR2 &&
+                            (x0 * x0 + z1 * z1) > centralSeaMaxR2 &&
+                            (x1 * x1 + z1 * z1) > centralSeaMaxR2
+                        ) continue
+                        // Prune ocean quads 100% hidden underneath solid high continents (9-point check prevents straight-edge clipping!)
+                        if (isHighDryLand(xMid, zMid) &&
+                            isHighDryLand(x0, z0) && isHighDryLand(x1, z0) &&
+                            isHighDryLand(x0, z1) && isHighDryLand(x1, z1) &&
+                            isHighDryLand(xMid, z0) && isHighDryLand(xMid, z1) &&
+                            isHighDryLand(x0, zMid) && isHighDryLand(x1, zMid)
+                        ) continue
+                        emit(x0, z0); emit(x0, z1); emit(x1, z1)
+                        emit(x0, z0); emit(x1, z1); emit(x1, z0)
+                    }
+                }
+                return stripData.copyOf(idx)
+            }
+
+            if (pool == null) {
+                return buildStrip(0, rows)
+            }
+            val strips = 6
+            val futs = (0 until strips).map { s ->
+                val r0 = (rows * s) / strips
+                val r1 = (rows * (s + 1)) / strips
+                pool.submit(Callable { buildStrip(r0, r1) })
+            }
+            val parts = futs.map { it.get() }
+            val totalFloats = parts.sumOf { it.size }
+            val combined = FloatArray(totalFloats)
+            var off = 0
+            for (p in parts) {
+                if (p.isNotEmpty()) {
+                    System.arraycopy(p, 0, combined, off, p.size)
+                    off += p.size
                 }
             }
-            return data.copyOf(idx)
+            return combined
         }
 
         // =========================================================================
@@ -3732,7 +3829,7 @@ class WorldExpansionRenderer {
         """
 
         private const val SHADOW_BLOB_FS = """
-            precision mediump float;
+            precision highp float;
             uniform vec3 uCamPos;
             uniform vec4 uWeatherA;
             varying vec3 vWorldPos;

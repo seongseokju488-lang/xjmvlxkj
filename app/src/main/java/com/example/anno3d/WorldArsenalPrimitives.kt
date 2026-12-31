@@ -130,9 +130,8 @@ internal class ArsenalMeshBuilder(val ox: Float, val oz: Float) {
             shadowBuf[o + 3] = u; shadowBuf[o + 4] = v
             shadowCount += 5
         }
-        val d = darkness.coerceIn(0.15f, 0.78f)
-        put(wx0, y00, wz0, -1f, -d); put(wx1, y10, wz0, 1f, -d); put(wx1, y11, wz1, 1f, d)
-        put(wx0, y00, wz0, -1f, -d); put(wx1, y11, wz1, 1f, d); put(wx0, y01, wz1, -1f, d)
+        put(wx0, y00, wz0, -1f, -1f); put(wx1, y10, wz0, 1f, -1f); put(wx1, y11, wz1, 1f, 1f)
+        put(wx0, y00, wz0, -1f, -1f); put(wx1, y11, wz1, 1f, 1f); put(wx0, y01, wz1, -1f, 1f)
     }
 
     fun addWaterQuad(lcx: Float, wy: Float, lcz: Float, hw: Float, hd: Float) {
@@ -140,14 +139,14 @@ internal class ArsenalMeshBuilder(val ox: Float, val oz: Float) {
         if (need > waterBuf.size) waterBuf = waterBuf.copyOf(max(need, waterBuf.size * 2))
         val x0 = ox + lcx - hw; val x1 = ox + lcx + hw
         val z0 = oz + lcz - hd; val z1 = oz + lcz + hd
-        fun put(x: Float, z: Float, u: Float, v: Float) {
+        fun put(x: Float, z: Float) {
             val o = waterCount
             waterBuf[o] = x; waterBuf[o + 1] = wy; waterBuf[o + 2] = z
-            waterBuf[o + 3] = u; waterBuf[o + 4] = v
+            waterBuf[o + 3] = -0.40f; waterBuf[o + 4] = 0.12f
             waterCount += 5
         }
-        put(x0, z0, 0f, 0f); put(x1, z0, 1f, 0f); put(x1, z1, 1f, 1f)
-        put(x0, z0, 0f, 0f); put(x1, z1, 1f, 1f); put(x0, z1, 0f, 1f)
+        put(x0, z0); put(x1, z0); put(x1, z1)
+        put(x0, z0); put(x1, z1); put(x0, z1)
     }
 
     fun addQuad(
@@ -998,6 +997,7 @@ internal class ArsenalMeshBuilder(val ox: Float, val oz: Float) {
 
     fun build(): WorldArsenalMeshData {
         for ((k, b) in active) flushBucket(k, b)
+        active.clear()
         return WorldArsenalMeshData(
             matChunks = finished,
             shadowVerts = shadowBuf.copyOf(shadowCount),

@@ -80,6 +80,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -144,6 +145,7 @@ private fun WeightOfTheCrownApp() {
         )
     }
 
+    val appContext = LocalContext.current.applicationContext
     Crossfade(
         targetState = currentScreen,
         animationSpec = tween(durationMillis = 180),
@@ -162,6 +164,7 @@ private fun WeightOfTheCrownApp() {
                                 selectedWeatherName = WeatherType.CLEAR.name
                                 customTargetEntry = true
                                 openAtlasOnEntry = false
+                                AnnoGlRenderer.promotePrewarmToForeground(appContext, com.example.anno3d.WorldMapMode.NINE_CONTINENTS)
                                 currentScreen = AppScreen.WORLD
                             }
                             CoverEntryMode.WORLD_ATLAS -> {
@@ -169,6 +172,7 @@ private fun WeightOfTheCrownApp() {
                                 selectedWeatherName = WeatherType.CLEAR.name
                                 customTargetEntry = false
                                 openAtlasOnEntry = true
+                                AnnoGlRenderer.promotePrewarmToForeground(appContext, com.example.anno3d.WorldMapMode.NINE_CONTINENTS)
                                 currentScreen = AppScreen.WORLD
                             }
                         }
@@ -185,6 +189,7 @@ private fun WeightOfTheCrownApp() {
                         selectedWeatherName = request.weather.name
                         customTargetEntry = request.customTarget != null
                         openAtlasOnEntry = request.openAtlasImmediately
+                        AnnoGlRenderer.promotePrewarmToForeground(appContext, request.savedMap.mapMode)
                         currentScreen = AppScreen.WORLD
                     }
                 )
@@ -222,10 +227,10 @@ private fun AnnoDioramaScreen(
 
     BackHandler(onBack = exitToMapSelect)
 
-    // Synchronize the active map mode BEFORE AnnoGlView / AnnoGlRenderer constructs world geometry
+    // Synchronize the active map mode & promote any background prewarm to full foreground speed BEFORE AnnoGlView mounts
+    val worldAppContext = LocalContext.current.applicationContext
     remember(launchRequest.savedMap.mapMode) {
-        WorldGeography.setMapMode(launchRequest.savedMap.mapMode)
-        AnnoGlRenderer.syncPrewarmForMapMode(launchRequest.savedMap.mapMode)
+        AnnoGlRenderer.promotePrewarmToForeground(worldAppContext, launchRequest.savedMap.mapMode)
         true
     }
 
