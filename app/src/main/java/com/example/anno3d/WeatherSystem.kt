@@ -385,17 +385,20 @@ class WeatherPrecipitationRenderer {
         targetX: Float, targetZ: Float,
         distance: Float,
         elapsed: Float,
-        weather: WeatherState
+        weather: WeatherState,
+        extraSnowIntensity: Float = 0f,
+        targetY: Float = 0f
     ) {
         if (!initialized) return
+        val effectiveSnow = max(weather.snowIntensity, extraSnowIntensity)
         val hasRain = weather.rainIntensity > 0.01f
-        val hasSnow = weather.snowIntensity > 0.01f
+        val hasSnow = effectiveSnow > 0.01f
         val hasBolt = weather.boltAlpha > 0.03f
         if (!hasRain && !hasSnow && !hasBolt) return
 
         // Camera basis vectors for screen-aligned snowflakes & lightning ribbon
         var fx = targetX - camX
-        var fy = -camY
+        var fy = targetY - camY
         var fz = targetZ - camZ
         val fl = max(1e-5f, kotlin.math.sqrt(fx * fx + fy * fy + fz * fz))
         fx /= fl; fy /= fl; fz /= fl
@@ -406,12 +409,12 @@ class WeatherPrecipitationRenderer {
         val uy = rz * fx - rx * fz
         val uz = rx * fy
 
-        // Focus precipitation volume midway between camera & target, fading smoothly at orbital zoom
+        // Focus precipitation volume midway between camera & target, anchored above current terrain elevation (targetY)
         val altFade = 1f - smoothstep(210f, 440f, distance)
         val boxW = (distance * 0.85f).coerceIn(28f, 150f)
         val boxH = (distance * 0.58f).coerceIn(20f, 92f)
         val focusX = targetX + (camX - targetX) * 0.32f
-        val focusY = max(boxH * 0.45f, camY * 0.46f)
+        val focusY = targetY + max(boxH * 0.45f, (camY - targetY) * 0.46f)
         val focusZ = targetZ + (camZ - targetZ) * 0.32f
 
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
@@ -493,7 +496,7 @@ class WeatherPrecipitationRenderer {
             GLES20.glUniform1f(sUTime, elapsed)
             GLES20.glUniform1f(sUWind, weather.windMult)
             GLES20.glUniform2f(sUWindDir, weather.windDirX, weather.windDirZ)
-            GLES20.glUniform1f(sUIntensity, weather.snowIntensity * altFade)
+            GLES20.glUniform1f(sUIntensity, effectiveSnow * altFade)
 
             val stride = 7 * 4
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, snowVbo)
@@ -504,7 +507,7 @@ class WeatherPrecipitationRenderer {
             GLES20.glEnableVertexAttribArray(sAExtra)
             GLES20.glVertexAttribPointer(sAExtra, 2, GLES20.GL_FLOAT, false, stride, 5 * 4)
 
-            val drawVerts = ((SNOW_COUNT * (0.40f + 0.60f * weather.snowIntensity)).toInt().coerceIn(220, SNOW_COUNT)) * 6
+            val drawVerts = ((SNOW_COUNT * (0.40f + 0.60f * effectiveSnow)).toInt().coerceIn(220, SNOW_COUNT)) * 6
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, drawVerts)
 
             GLES20.glDisableVertexAttribArray(sASeed)

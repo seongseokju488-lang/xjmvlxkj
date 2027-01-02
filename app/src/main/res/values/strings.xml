@@ -25,6 +25,8 @@
     <string name="map_name_supercontinent">단일 초대륙</string>
     <string name="map_name_real_earth">실제 지구 대륙</string>
     <string name="map_name_central_sea">중앙 내해 대륙</string>
+    <string name="map_name_four_continents">사대 대륙</string>
+    <string name="map_name_donut_continent">도넛 초대륙</string>
     <string name="map_select_eyebrow_latin">IMPERIAL CARTOGRAPHY</string>
     <string name="map_select_title">맵 선택</string>
     <string name="map_select_back_cover">표지 화면</string>
@@ -35,8 +37,26 @@
     <string name="map_select_regions_header">초대륙 주요 권역</string>
     <string name="map_select_earth_regions_header">지구 주요 대륙 · 지역</string>
     <string name="map_select_central_sea_regions_header">중앙 내해 · 주변 권역</string>
+    <string name="map_select_four_continents_regions_header">4개 대륙 · 주변 해역</string>
+    <string name="map_select_donut_continent_regions_header">도넛 초대륙 · 내해·외해 권역</string>
     <string name="map_select_weather_label">시작 날씨</string>
     <string name="map_select_launch_button_format">%1$s 시작하기</string>
     <string name="map_select_atlas_loading">%1$s 지형도를 불러오는 중…</string>
     <string name="map_select_atlas_hint">지역 핀을 눌러 위치를 미리 확인하세요</string>
+    <string name="atlas_filter_all">전체</string>
+    <string name="atlas_filter_land">육지</string>
+    <string name="atlas_filter_wildlife">동물</string>
+    <string name="atlas_filter_freshwater_short">민물</string>
+    <string name="atlas_filter_ocean_mini">바다</string>
+    <string name="atlas_filter_freshwater_hotspots">민물 구역</string>
+    <string name="atlas_filter_ocean_short">바다 구역</string>
+    <string name="atlas_filter_ocean_hotspots">바다 집중구역</string>
+    <string name="atlas_ocean_hotspot_legend">해양 집중구역 %1$d곳 표시됨</string>
+    <string name="season_panel_title">계절 설정</string>
+    <string name="season_auto_label">자동</string>
+    <string name="season_auto_enable_cd">자동 계절 순환 켜기</string>
+    <string name="season_auto_disable_cd">자동 계절 순환 끄기</string>
+    <string name="season_toggle_open_cd">계절 설정 열기</string>
+    <string name="season_toggle_close_cd">계절 설정 닫기</string>
+    <string name="season_option_cd_format">%1$s 계절 선택</string>
 </resources>

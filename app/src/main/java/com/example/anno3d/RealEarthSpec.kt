@@ -104,13 +104,14 @@ internal object RealEarthSpec {
      */
     fun evalLandMask(wx: Float, wz: Float): Float {
         val grid = sdfGrid
-        val gx = ((wx + HALF_W) / WORLD_WIDTH) * SDF_W - 0.5f
         val gy = ((wz + HALF_D) / WORLD_DEPTH) * SDF_H - 0.5f
-        if (gx < -1f || gx > SDF_W.toFloat() || gy < -1f || gy > SDF_H.toFloat()) return -0.95f
+        if (gy < -1f || gy > SDF_H.toFloat()) return -0.95f
+        var gx = (((wx + HALF_W) / WORLD_WIDTH) * SDF_W - 0.5f) % SDF_W
+        if (gx < 0f) gx += SDF_W
 
         val x0 = floor(gx).toInt().coerceIn(0, SDF_W - 1)
         val y0 = floor(gy).toInt().coerceIn(0, SDF_H - 1)
-        val x1 = (x0 + 1).coerceAtMost(SDF_W - 1)
+        val x1 = (x0 + 1) % SDF_W
         val y1 = (y0 + 1).coerceAtMost(SDF_H - 1)
         val tx = (gx - x0).coerceIn(0f, 1f)
         val ty = (gy - y0).coerceIn(0f, 1f)

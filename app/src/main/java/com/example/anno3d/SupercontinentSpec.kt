@@ -10,7 +10,9 @@ enum class WorldMapMode(val id: String) {
     NINE_CONTINENTS("nine_continents"),
     SUPERCONTINENT("supercontinent"),
     REAL_EARTH("real_earth"),
-    CENTRAL_SEA("central_sea")
+    CENTRAL_SEA("central_sea"),
+    FOUR_CONTINENTS("four_continents"),
+    DONUT_CONTINENT("donut_continent")
 }
 
 /**

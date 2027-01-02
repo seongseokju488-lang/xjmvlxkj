@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +52,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -122,7 +125,7 @@ fun GameCoverScreen(
     }
 
     val infinite = rememberInfiniteTransition(label = "cover_atmosphere")
-    val kenBurnsScale by infinite.animateFloat(
+    val kenBurnsScaleState = infinite.animateFloat(
         initialValue = 1.02f,
         targetValue = 1.08f,
         animationSpec = infiniteRepeatable(
@@ -131,7 +134,7 @@ fun GameCoverScreen(
         ),
         label = "ken_burns_scale"
     )
-    val kenBurnsDriftX by infinite.animateFloat(
+    val kenBurnsDriftXState = infinite.animateFloat(
         initialValue = -14f,
         targetValue = 14f,
         animationSpec = infiniteRepeatable(
@@ -140,7 +143,7 @@ fun GameCoverScreen(
         ),
         label = "ken_burns_drift"
     )
-    val motePhase by infinite.animateFloat(
+    val motePhaseState = infinite.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -149,7 +152,7 @@ fun GameCoverScreen(
         ),
         label = "golden_mote_phase"
     )
-    val ctaSheen by infinite.animateFloat(
+    val ctaSheenState = infinite.animateFloat(
         initialValue = -0.35f,
         targetValue = 1.35f,
         animationSpec = infiniteRepeatable(
@@ -158,7 +161,7 @@ fun GameCoverScreen(
         ),
         label = "cta_sheen"
     )
-    val pulseAlpha by infinite.animateFloat(
+    val pulseAlphaState = infinite.animateFloat(
         initialValue = 0.45f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
@@ -167,6 +170,34 @@ fun GameCoverScreen(
         ),
         label = "ready_dot_pulse"
     )
+
+    val horizVignette = remember {
+        Brush.horizontalGradient(
+            0.00f to ObsidianDeep.copy(alpha = 0.90f),
+            0.28f to ObsidianDeep.copy(alpha = 0.76f),
+            0.50f to ObsidianDeep.copy(alpha = 0.34f),
+            0.72f to Color.Transparent,
+            1.00f to ObsidianDeep.copy(alpha = 0.22f)
+        )
+    }
+    val vertVignette = remember {
+        Brush.verticalGradient(
+            0.00f to ObsidianDeep.copy(alpha = 0.42f),
+            0.24f to Color.Transparent,
+            0.72f to Color.Transparent,
+            1.00f to ObsidianDeep.copy(alpha = 0.72f)
+        )
+    }
+    val titleGoldBrush = remember {
+        Brush.verticalGradient(
+            0.0f to IvoryText,
+            0.48f to ParchmentGoldBright,
+            1.0f to ParchmentGold
+        )
+    }
+    val eyebrowRuleBrush = remember {
+        Brush.horizontalGradient(listOf(Color.Transparent, ParchmentGoldBright))
+    }
 
     val motes = remember {
         listOf(
@@ -210,7 +241,7 @@ fun GameCoverScreen(
             else -> 52.sp
         }
 
-        // 1. Full-bleed Painterly Key Art with subtle cinematic Ken Burns motion
+        // 1. Full-bleed Painterly Key Art with subtle cinematic Ken Burns motion (read ONLY in graphicsLayer -> zero recompositions!)
         AsyncImage(
             model = R.drawable.img_game_cover_art_1798286468232,
             contentDescription = stringResource(R.string.cover_art_content_description),
@@ -220,115 +251,109 @@ fun GameCoverScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    scaleX = kenBurnsScale
-                    scaleY = kenBurnsScale
-                    translationX = kenBurnsDriftX
+                    val s = kenBurnsScaleState.value
+                    scaleX = s
+                    scaleY = s
+                    translationX = kenBurnsDriftXState.value
                 }
         )
 
-        // 2. Painterly directional vignettes (deep obsidian-amber on left for crystal-clear typography; sunlit citadel stays vivid on right)
+        // 2. Painterly directional vignettes (cached brushes, zero per-frame allocations)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.horizontalGradient(
-                        0.00f to ObsidianDeep.copy(alpha = 0.90f),
-                        0.28f to ObsidianDeep.copy(alpha = 0.76f),
-                        0.50f to ObsidianDeep.copy(alpha = 0.34f),
-                        0.72f to Color.Transparent,
-                        1.00f to ObsidianDeep.copy(alpha = 0.22f)
-                    )
-                )
+                .background(horizVignette)
         )
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.00f to ObsidianDeep.copy(alpha = 0.42f),
-                        0.24f to Color.Transparent,
-                        0.72f to Color.Transparent,
-                        1.00f to ObsidianDeep.copy(alpha = 0.72f)
-                    )
-                )
+                .background(vertVignette)
         )
 
-        // 3. Drifting Golden Sunbeams / Embers & Illuminated Chronicle Hairline Border
-        Canvas(
+        // 3. Drifting Golden Sunbeams / Embers & Cached Illuminated Chronicle Hairline Border (zero recompositions & zero Path/Brush allocs/frame)
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-        ) {
-            val w = size.width
-            val h = size.height
+                .drawWithCache {
+                    val w = size.width
+                    val h = size.height
+                    val inset = 14.dp.toPx()
+                    val corner = 18.dp.toPx()
+                    val frameColor = ParchmentGold.copy(alpha = 0.36f)
+                    val accentColor = ParchmentGoldBright.copy(alpha = 0.62f)
+                    val stroke = 1.dp.toPx()
+                    val accentStroke = stroke * 1.5f
+                    val dSize = 3.5.dp.toPx()
+                    val dOff = 6.dp.toPx()
 
-            // Soft golden sunlit motes drifting diagonally upward
-            for (m in motes) {
-                val prog = (m.yOffset - motePhase * m.speed + 1f) % 1f
-                val sway = sin((motePhase * 2f * PI + m.phase).toDouble()).toFloat() * m.swayAmp * w
-                val mx = (m.xFrac * w + sway).coerceIn(0f, w)
-                val my = prog * h
-                val edgeFade = (sin(prog * PI).toFloat()).coerceIn(0f, 1f)
-                val alpha = m.peakAlpha * edgeFade
-                val rPx = m.radiusDp.dp.toPx()
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            ParchmentGoldBright.copy(alpha = alpha),
-                            ParchmentGold.copy(alpha = alpha * 0.35f),
-                            Color.Transparent
-                        ),
-                        center = Offset(mx, my),
-                        radius = rPx * 3.2f
-                    ),
-                    radius = rPx * 3.2f,
-                    center = Offset(mx, my)
-                )
-                drawCircle(
-                    color = IvoryText.copy(alpha = alpha * 0.85f),
-                    radius = rPx * 0.55f,
-                    center = Offset(mx, my)
-                )
-            }
+                    val diamondsPath = Path().apply {
+                        fun addDiamond(mx: Float, my: Float) {
+                            moveTo(mx, my - dSize)
+                            lineTo(mx + dSize, my)
+                            lineTo(mx, my + dSize)
+                            lineTo(mx - dSize, my)
+                            close()
+                        }
+                        addDiamond(inset + dOff, inset + dOff)
+                        addDiamond(w - inset - dOff, inset + dOff)
+                        addDiamond(inset + dOff, h - inset - dOff)
+                        addDiamond(w - inset - dOff, h - inset - dOff)
+                    }
+                    val moteRadiiPx = FloatArray(motes.size) { i -> motes[i].radiusDp.dp.toPx() }
 
-            // Illuminated royal chronicle hairline frame with gilded diamond corner ornaments
-            val inset = 14.dp.toPx()
-            val corner = 18.dp.toPx()
-            val frameColor = ParchmentGold.copy(alpha = 0.36f)
-            val accentColor = ParchmentGoldBright.copy(alpha = 0.62f)
-            val stroke = 1.dp.toPx()
+                    onDrawBehind {
+                        val phase = motePhaseState.value
+                        val twoPi = (2.0 * PI).toFloat()
+                        val piF = PI.toFloat()
 
-            // Outer delicate hairline rectangle
-            drawLine(frameColor, Offset(inset + corner, inset), Offset(w - inset - corner, inset), stroke)
-            drawLine(frameColor, Offset(inset + corner, h - inset), Offset(w - inset - corner, h - inset), stroke)
-            drawLine(frameColor, Offset(inset, inset + corner), Offset(inset, h - inset - corner), stroke)
-            drawLine(frameColor, Offset(w - inset, inset + corner), Offset(w - inset, h - inset - corner), stroke)
+                        // Soft golden sunlit motes drifting diagonally upward (zero heap allocations per frame)
+                        for (i in motes.indices) {
+                            val m = motes[i]
+                            val prog = (m.yOffset - phase * m.speed + 1f) % 1f
+                            val sway = sin((phase * twoPi + m.phase).toDouble()).toFloat() * m.swayAmp * w
+                            val mx = (m.xFrac * w + sway).coerceIn(0f, w)
+                            val my = prog * h
+                            val edgeFade = sin((prog * piF).toDouble()).toFloat().coerceIn(0f, 1f)
+                            val alpha = m.peakAlpha * edgeFade
+                            val rPx = moteRadiiPx[i]
+                            val pos = Offset(mx, my)
+                            drawCircle(
+                                color = ParchmentGold.copy(alpha = alpha * 0.22f),
+                                radius = rPx * 3.0f,
+                                center = pos
+                            )
+                            drawCircle(
+                                color = ParchmentGoldBright.copy(alpha = alpha * 0.48f),
+                                radius = rPx * 1.55f,
+                                center = pos
+                            )
+                            drawCircle(
+                                color = IvoryText.copy(alpha = alpha * 0.85f),
+                                radius = rPx * 0.55f,
+                                center = pos
+                            )
+                        }
 
-            // Four gilded L-corner brackets + tiny diamond finials
-            val corners = listOf(
-                Triple(inset, inset, 1f to 1f),
-                Triple(w - inset, inset, -1f to 1f),
-                Triple(inset, h - inset, 1f to -1f),
-                Triple(w - inset, h - inset, -1f to -1f)
-            )
-            val dSize = 3.5.dp.toPx()
-            for ((cx, cy, dir) in corners) {
-                val dx = dir.first
-                val dy = dir.second
-                drawLine(accentColor, Offset(cx, cy), Offset(cx + dx * corner, cy), stroke * 1.5f)
-                drawLine(accentColor, Offset(cx, cy), Offset(cx, cy + dy * corner), stroke * 1.5f)
-                val diamond = Path().apply {
-                    val mx = cx + dx * 6.dp.toPx()
-                    val my = cy + dy * 6.dp.toPx()
-                    moveTo(mx, my - dSize)
-                    lineTo(mx + dSize, my)
-                    lineTo(mx, my + dSize)
-                    lineTo(mx - dSize, my)
-                    close()
+                        // Outer delicate hairline rectangle
+                        drawLine(frameColor, Offset(inset + corner, inset), Offset(w - inset - corner, inset), stroke)
+                        drawLine(frameColor, Offset(inset + corner, h - inset), Offset(w - inset - corner, h - inset), stroke)
+                        drawLine(frameColor, Offset(inset, inset + corner), Offset(inset, h - inset - corner), stroke)
+                        drawLine(frameColor, Offset(w - inset, inset + corner), Offset(w - inset, h - inset - corner), stroke)
+
+                        // Four gilded L-corner brackets + cached diamond finials
+                        drawLine(accentColor, Offset(inset, inset), Offset(inset + corner, inset), accentStroke)
+                        drawLine(accentColor, Offset(inset, inset), Offset(inset, inset + corner), accentStroke)
+                        drawLine(accentColor, Offset(w - inset, inset), Offset(w - inset - corner, inset), accentStroke)
+                        drawLine(accentColor, Offset(w - inset, inset), Offset(w - inset, inset + corner), accentStroke)
+                        drawLine(accentColor, Offset(inset, h - inset), Offset(inset + corner, h - inset), accentStroke)
+                        drawLine(accentColor, Offset(inset, h - inset), Offset(inset, h - inset - corner), accentStroke)
+                        drawLine(accentColor, Offset(w - inset, h - inset), Offset(w - inset - corner, h - inset), accentStroke)
+                        drawLine(accentColor, Offset(w - inset, h - inset), Offset(w - inset, h - inset - corner), accentStroke)
+                        drawPath(diamondsPath, color = accentColor)
+                    }
                 }
-                drawPath(diamond, color = accentColor)
-            }
-        }
+        )
 
         // 4. Foreground Editorial Cover Content (safeDrawing inset protected)
         Box(
@@ -403,11 +428,7 @@ fun GameCoverScreen(
                             modifier = Modifier
                                 .width(26.dp)
                                 .height(1.5.dp)
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(Color.Transparent, ParchmentGoldBright)
-                                    )
-                                )
+                                .background(eyebrowRuleBrush)
                         )
                         Text(
                             text = stringResource(R.string.cover_eyebrow_latin),
@@ -449,11 +470,7 @@ fun GameCoverScreen(
                                 fontSize = titleFontSize,
                                 lineHeight = titleLineHeight,
                                 letterSpacing = 1.5.sp,
-                                brush = Brush.verticalGradient(
-                                    0.0f to IvoryText,
-                                    0.48f to ParchmentGoldBright,
-                                    1.0f to ParchmentGold
-                                )
+                                brush = titleGoldBrush
                             ),
                             maxLines = 1,
                             modifier = Modifier.testTag("cover_game_title")
@@ -483,7 +500,7 @@ fun GameCoverScreen(
                     // Primary Imperial CTA Button ("통치 시작하기")
                     ImperialPrimaryStartButton(
                         label = stringResource(R.string.cover_action_start),
-                        sheenProgress = ctaSheen,
+                        sheenProgressState = ctaSheenState,
                         onClick = { onEnterWorld(CoverEntryMode.ROYAL_VILLAGE) },
                         modifier = Modifier
                             .fillMaxWidth(0.86f)
@@ -536,14 +553,11 @@ fun GameCoverScreen(
                     Box(
                         modifier = Modifier
                             .size(8.dp)
+                            .graphicsLayer {
+                                alpha = if (worldReady) 1f else pulseAlphaState.value
+                            }
                             .clip(CircleShape)
-                            .background(
-                                if (worldReady) {
-                                    EmeraldProsperity
-                                } else {
-                                    ParchmentGoldBright.copy(alpha = pulseAlpha)
-                                }
-                            )
+                            .background(if (worldReady) EmeraldProsperity else ParchmentGoldBright)
                     )
                     Text(
                         text = if (worldReady) {
@@ -565,125 +579,130 @@ fun GameCoverScreen(
 
 @Composable
 private fun RoyalCrownEmblem(modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val crownPath = Path().apply {
-            moveTo(w * 0.10f, h * 0.78f)
-            lineTo(w * 0.04f, h * 0.28f)
-            lineTo(w * 0.28f, h * 0.52f)
-            lineTo(w * 0.50f, h * 0.12f)
-            lineTo(w * 0.72f, h * 0.52f)
-            lineTo(w * 0.96f, h * 0.28f)
-            lineTo(w * 0.90f, h * 0.78f)
-            close()
+    Box(
+        modifier = modifier.drawWithCache {
+            val w = size.width
+            val h = size.height
+            val crownPath = Path().apply {
+                moveTo(w * 0.10f, h * 0.78f)
+                lineTo(w * 0.04f, h * 0.28f)
+                lineTo(w * 0.28f, h * 0.52f)
+                lineTo(w * 0.50f, h * 0.12f)
+                lineTo(w * 0.72f, h * 0.52f)
+                lineTo(w * 0.96f, h * 0.28f)
+                lineTo(w * 0.90f, h * 0.78f)
+                close()
+            }
+            val fillBrush = Brush.verticalGradient(listOf(IvoryText, ParchmentGoldBright, ParchmentGold))
+            val bandBrush = Brush.horizontalGradient(listOf(ParchmentGold, ParchmentGoldBright, ParchmentGold))
+            val outlineStroke = Stroke(width = 1.2.dp.toPx())
+            val bandStrokeW = 2.4.dp.toPx()
+            val pearlR = 2.2.dp.toPx()
+            onDrawBehind {
+                drawPath(path = crownPath, brush = fillBrush)
+                drawPath(path = crownPath, color = ParchmentGoldDim, style = outlineStroke)
+                drawLine(
+                    brush = bandBrush,
+                    start = Offset(w * 0.09f, h * 0.90f),
+                    end = Offset(w * 0.91f, h * 0.90f),
+                    strokeWidth = bandStrokeW
+                )
+                drawCircle(IvoryText, pearlR * 1.15f, Offset(w * 0.50f, h * 0.10f))
+                drawCircle(ParchmentGoldBright, pearlR, Offset(w * 0.04f, h * 0.26f))
+                drawCircle(ParchmentGoldBright, pearlR, Offset(w * 0.96f, h * 0.26f))
+            }
         }
-        drawPath(
-            path = crownPath,
-            brush = Brush.verticalGradient(
-                listOf(IvoryText, ParchmentGoldBright, ParchmentGold)
-            )
-        )
-        drawPath(
-            path = crownPath,
-            color = ParchmentGoldDim,
-            style = Stroke(width = 1.2.dp.toPx())
-        )
-        // Crown base band
-        drawLine(
-            brush = Brush.horizontalGradient(listOf(ParchmentGold, ParchmentGoldBright, ParchmentGold)),
-            start = Offset(w * 0.09f, h * 0.90f),
-            end = Offset(w * 0.91f, h * 0.90f),
-            strokeWidth = 2.4.dp.toPx()
-        )
-        // Three crown finials
-        val pearlR = 2.2.dp.toPx()
-        drawCircle(IvoryText, pearlR * 1.15f, Offset(w * 0.50f, h * 0.10f))
-        drawCircle(ParchmentGoldBright, pearlR, Offset(w * 0.04f, h * 0.26f))
-        drawCircle(ParchmentGoldBright, pearlR, Offset(w * 0.96f, h * 0.26f))
-    }
+    )
 }
 
 @Composable
 private fun OrnamentalGoldRule(modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier.height(10.dp)) {
-        val cy = size.height * 0.5f
-        val d = 4.dp.toPx()
-        val cx = 22.dp.toPx()
-        drawLine(
-            brush = Brush.horizontalGradient(
-                0f to ParchmentGoldBright.copy(alpha = 0.85f),
-                1f to Color.Transparent
-            ),
-            start = Offset(cx + d + 4.dp.toPx(), cy),
-            end = Offset(size.width, cy),
-            strokeWidth = 1.dp.toPx()
-        )
-        drawLine(
-            color = ParchmentGoldBright.copy(alpha = 0.85f),
-            start = Offset(0f, cy),
-            end = Offset(cx - d - 4.dp.toPx(), cy),
-            strokeWidth = 1.dp.toPx()
-        )
-        val diamond = Path().apply {
-            moveTo(cx, cy - d)
-            lineTo(cx + d, cy)
-            lineTo(cx, cy + d)
-            lineTo(cx - d, cy)
-            close()
-        }
-        drawPath(diamond, color = ParchmentGoldBright)
-    }
+    Box(
+        modifier = modifier
+            .height(10.dp)
+            .drawWithCache {
+                val cy = size.height * 0.5f
+                val d = 4.dp.toPx()
+                val cx = 22.dp.toPx()
+                val gap = 4.dp.toPx()
+                val strokeW = 1.dp.toPx()
+                val fadeBrush = Brush.horizontalGradient(
+                    0f to ParchmentGoldBright.copy(alpha = 0.85f),
+                    1f to Color.Transparent
+                )
+                val lineColor = ParchmentGoldBright.copy(alpha = 0.85f)
+                val diamond = Path().apply {
+                    moveTo(cx, cy - d)
+                    lineTo(cx + d, cy)
+                    lineTo(cx, cy + d)
+                    lineTo(cx - d, cy)
+                    close()
+                }
+                onDrawBehind {
+                    drawLine(fadeBrush, Offset(cx + d + gap, cy), Offset(size.width, cy), strokeWidth = strokeW)
+                    drawLine(lineColor, Offset(0f, cy), Offset(cx - d - gap, cy), strokeWidth = strokeW)
+                    drawPath(diamond, color = ParchmentGoldBright)
+                }
+            }
+    )
 }
 
 @Composable
 private fun ImperialPrimaryStartButton(
     label: String,
-    sheenProgress: Float,
+    sheenProgressState: State<Float>,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = remember { RoundedCornerShape(14.dp) }
     val interactionSource = remember { MutableInteractionSource() }
+    val bgBrush = remember {
+        Brush.horizontalGradient(
+            0.0f to Color(0xFFB8883B),
+            0.45f to ParchmentGoldBright,
+            1.0f to ParchmentGold
+        )
+    }
+    val sheenColors = remember {
+        listOf(Color.Transparent, IvoryText.copy(alpha = 0.34f), Color.Transparent)
+    }
 
     Box(
         modifier = modifier
             .clip(shape)
-            .background(
-                Brush.horizontalGradient(
-                    0.0f to Color(0xFFB8883B),
-                    0.45f to ParchmentGoldBright,
-                    1.0f to ParchmentGold
-                )
-            )
+            .background(bgBrush)
             .clickable(
                 interactionSource = interactionSource,
                 indication = ripple(color = ObsidianDeep.copy(alpha = 0.25f)),
                 onClick = onClick
             )
     ) {
-        // Animated subtle specular gold sheen sweeping across button
-        Canvas(modifier = Modifier.matchParentSize()) {
-            val sx = sheenProgress * size.width
-            val band = size.width * 0.28f
-            drawRect(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        IvoryText.copy(alpha = 0.34f),
-                        Color.Transparent
-                    ),
-                    start = Offset(sx - band, 0f),
-                    end = Offset(sx + band, size.height)
-                )
-            )
-            // Crisp inner golden highlight rim
-            drawRoundRect(
-                color = IvoryText.copy(alpha = 0.55f),
-                style = Stroke(width = 1.2.dp.toPx()),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(14.dp.toPx())
-            )
-        }
+        // Animated subtle specular gold sheen sweeping across button (draw-phase only -> zero recompositions)
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .drawWithCache {
+                    val rimColor = IvoryText.copy(alpha = 0.55f)
+                    val rimStroke = Stroke(width = 1.2.dp.toPx())
+                    val rimCorner = CornerRadius(14.dp.toPx())
+                    val band = size.width * 0.28f
+                    onDrawBehind {
+                        val sx = sheenProgressState.value * size.width
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colors = sheenColors,
+                                start = Offset(sx - band, 0f),
+                                end = Offset(sx + band, size.height)
+                            )
+                        )
+                        drawRoundRect(
+                            color = rimColor,
+                            style = rimStroke,
+                            cornerRadius = rimCorner
+                        )
+                    }
+                }
+        )
 
         Row(
             modifier = Modifier

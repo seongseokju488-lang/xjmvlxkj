@@ -954,7 +954,7 @@ object WorldTerrainZonesBuilder {
         includeOuter: Boolean
     ): () -> WorldTerrainZonesData {
         val partFutures = ArrayList<Future<ZonePartResult>>(32)
-        val buildAureliaCore = includeAurelia && !WorldGeography.isCentralSeaMode
+        val buildAureliaCore = includeAurelia && WorldGeography.hasLockedCentralVillage
 
         // 1. Locked 6 inner Aurelia zones
         if (buildAureliaCore) {
@@ -1155,16 +1155,29 @@ object WorldTerrainZonesBuilder {
             return out
         }
         fun scaleLandmarkWater(verts: FloatArray, cx: Float, cz: Float): FloatArray {
-            if (ls == 1f || verts.isEmpty()) return verts
+            if (verts.isEmpty()) return verts
             val out = verts.copyOf()
             var o = 0
             while (o + 4 < out.size) {
                 val ox = out[o]; val oy = out[o + 1]; val oz = out[o + 2]
-                val nx = cx + (ox - cx) * ls
-                val nz = cz + (oz - cz) * ls
-                val hAbove = oy - WorldGeography.renderedTerrainY(ox, oz)
-                val ny = WorldGeography.renderedTerrainY(nx, nz) + hAbove * ls
+                val nx = if (ls == 1f) ox else cx + (ox - cx) * ls
+                val nz = if (ls == 1f) oz else cz + (oz - cz) * ls
+                val ny = if (ls == 1f) {
+                    max(oy, WorldGeography.renderedTerrainY(ox, oz) + 0.08f)
+                } else {
+                    val hAbove = oy - WorldGeography.renderedTerrainY(ox, oz)
+                    WorldGeography.renderedTerrainY(nx, nz) + max(0.08f, hAbove * ls)
+                }
                 out[o] = nx; out[o + 1] = ny; out[o + 2] = nz
+                // Encode building-basin water into vUv.x <= -2.0 so OCEAN_FS renders opaque pure
+                // animated water with zero map/terrain bleed-through while keeping rivers/lakes intact.
+                val rawU = out[o + 3]
+                val d = when {
+                    rawU < -1.5f -> (-rawU - 2.0f).coerceIn(0.25f, 1.0f)
+                    rawU < 0f -> (-rawU).coerceIn(0.25f, 1.0f)
+                    else -> 0.60f
+                }
+                out[o + 3] = -2.0f - d
                 o += 5
             }
             return out
@@ -1391,6 +1404,11 @@ object WorldTerrainZonesBuilder {
             val cx = WorldGeography.TAVERN_X; val cz = WorldGeography.TAVERN_Z
             WorldArsenalMeshData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
         }) else null
+        val archaeologyAcademyF = if (buildAureliaCore) pool.submit(Callable {
+            val d = WorldArchaeologyAcademyBuilder.buildArchaeologyAcademy()
+            val cx = WorldGeography.ARCHAEOLOGY_ACADEMY_X; val cz = WorldGeography.ARCHAEOLOGY_ACADEMY_Z
+            WorldArsenalMeshData(scaleLandmarkChunks(d.matChunks, cx, cz), scaleLandmarkShadows(d.shadowVerts, cx, cz), scaleLandmarkWater(d.waterVerts, cx, cz))
+        }) else null
         val flowerMeadowsF = pool.submit(Callable {
             WorldFlowerMeadowsBuilder.buildFlowerMeadows(includeAurelia, includeOuter)
         })
@@ -1400,6 +1418,12 @@ object WorldTerrainZonesBuilder {
         val mudflatsF = pool.submit(Callable {
             WorldMudflatsBuilder.buildMudflats(includeAurelia, includeOuter)
         })
+        val fossilRuinsF = pool.submit(Callable {
+            WorldFossilRuinsBuilder.buildFossilAndRuins(includeAurelia, includeOuter)
+        })
+        val volcanoesF = if (includeOuter) pool.submit(Callable {
+            WorldVolcanoBuilder.buildActiveVolcanoes()
+        }) else null
         val citadelWallF = if (buildAureliaCore) pool.submit(Callable {
             WorldFortressWallBuilder.buildCitadelWall()
         }) else null
@@ -1458,9 +1482,12 @@ object WorldTerrainZonesBuilder {
             val engineerCamp = engineerCampF?.get()
             val scoutCamp = scoutCampF?.get()
             val tavern = tavernF?.get()
+            val archaeologyAcademy = archaeologyAcademyF?.get()
             val flowerMeadows = flowerMeadowsF.get()
             val coralReefs = coralReefsF.get()
             val mudflats = mudflatsF.get()
+            val fossilRuins = fossilRuinsF.get()
+            val volcanoes = volcanoesF?.get()
             val citadelWall = citadelWallF?.get()
             val baseWater = baseWaterF.get()
 
@@ -1512,9 +1539,12 @@ object WorldTerrainZonesBuilder {
             engineerCamp?.let { allChunks.addAll(it.matChunks) }
             scoutCamp?.let { allChunks.addAll(it.matChunks) }
             tavern?.let { allChunks.addAll(it.matChunks) }
+            archaeologyAcademy?.let { allChunks.addAll(it.matChunks) }
             allChunks.addAll(flowerMeadows.matChunks)
             allChunks.addAll(coralReefs.matChunks)
             allChunks.addAll(mudflats.matChunks)
+            allChunks.addAll(fossilRuins.matChunks)
+            volcanoes?.let { allChunks.addAll(it.matChunks) }
             citadelWall?.let { allChunks.addAll(it.matChunks) }
 
             val combinedShadows = FloatArray(
@@ -1564,8 +1594,11 @@ object WorldTerrainZonesBuilder {
                     (engineerCamp?.shadowVerts?.size ?: 0) +
                     (scoutCamp?.shadowVerts?.size ?: 0) +
                     (tavern?.shadowVerts?.size ?: 0) +
+                    (archaeologyAcademy?.shadowVerts?.size ?: 0) +
                     flowerMeadows.shadowVerts.size +
                     mudflats.shadowVerts.size +
+                    fossilRuins.shadowVerts.size +
+                    (volcanoes?.shadowVerts?.size ?: 0) +
                     (citadelWall?.shadowVerts?.size ?: 0)
             )
             var sOff = 0
@@ -1621,6 +1654,7 @@ object WorldTerrainZonesBuilder {
             engineerCamp?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
             scoutCamp?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
             tavern?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
+            archaeologyAcademy?.shadowVerts?.let { System.arraycopy(it, 0, combinedShadows, sOff, it.size); sOff += it.size }
             if (flowerMeadows.shadowVerts.isNotEmpty()) {
                 System.arraycopy(flowerMeadows.shadowVerts, 0, combinedShadows, sOff, flowerMeadows.shadowVerts.size)
                 sOff += flowerMeadows.shadowVerts.size
@@ -1628,6 +1662,16 @@ object WorldTerrainZonesBuilder {
             if (mudflats.shadowVerts.isNotEmpty()) {
                 System.arraycopy(mudflats.shadowVerts, 0, combinedShadows, sOff, mudflats.shadowVerts.size)
                 sOff += mudflats.shadowVerts.size
+            }
+            if (fossilRuins.shadowVerts.isNotEmpty()) {
+                System.arraycopy(fossilRuins.shadowVerts, 0, combinedShadows, sOff, fossilRuins.shadowVerts.size)
+                sOff += fossilRuins.shadowVerts.size
+            }
+            volcanoes?.shadowVerts?.let {
+                if (it.isNotEmpty()) {
+                    System.arraycopy(it, 0, combinedShadows, sOff, it.size)
+                    sOff += it.size
+                }
             }
             citadelWall?.shadowVerts?.let {
                 if (it.isNotEmpty()) {
@@ -1675,7 +1719,9 @@ object WorldTerrainZonesBuilder {
                     (engineerCamp?.waterVerts?.size ?: 0) +
                     (scoutCamp?.waterVerts?.size ?: 0) +
                     (tavern?.waterVerts?.size ?: 0) +
-                    mudflats.waterVerts.size
+                    (archaeologyAcademy?.waterVerts?.size ?: 0) +
+                    mudflats.waterVerts.size +
+                    fossilRuins.waterVerts.size
             )
             var wOff = 0
             System.arraycopy(baseWater, 0, combinedWater, wOff, baseWater.size); wOff += baseWater.size
@@ -1716,9 +1762,14 @@ object WorldTerrainZonesBuilder {
             engineerCamp?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
             scoutCamp?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
             tavern?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
+            archaeologyAcademy?.waterVerts?.let { System.arraycopy(it, 0, combinedWater, wOff, it.size); wOff += it.size }
             if (mudflats.waterVerts.isNotEmpty()) {
                 System.arraycopy(mudflats.waterVerts, 0, combinedWater, wOff, mudflats.waterVerts.size)
                 wOff += mudflats.waterVerts.size
+            }
+            if (fossilRuins.waterVerts.isNotEmpty()) {
+                System.arraycopy(fossilRuins.waterVerts, 0, combinedWater, wOff, fossilRuins.waterVerts.size)
+                wOff += fossilRuins.waterVerts.size
             }
 
             WorldTerrainZonesData(allChunks, combinedShadows, combinedWater)
@@ -3624,7 +3675,7 @@ object WorldTerrainZonesBuilder {
         }
 
         // 1. INNER EMERALD LAKE (standalone meadow lake; inner valley river removed)
-        if (includeAurelia && !WorldGeography.isCentralSeaMode) {
+        if (includeAurelia && WorldGeography.hasLockedCentralVillage) {
             for (iz in 0 until rows) {
                 val z0 = minZ + iz * step
                 val z1 = z0 + step
@@ -3663,10 +3714,10 @@ object WorldTerrainZonesBuilder {
             val isOuterRiver = !isAureliaCoord(river.pointXAt(0.5f), river.pointZAt(0.5f))
             if (!isOuterRiver && !includeAurelia) continue
             if (isOuterRiver && !includeOuter) continue
-            val isCentralSea = WorldGeography.isCentralSeaMode
+            val isHighDetailOuterRiver = WorldGeography.isCentralSeaMode || WorldGeography.isDonutContinentMode
             val alongSteps = when {
                 !isOuterRiver -> 240
-                isCentralSea -> 240
+                isHighDetailOuterRiver -> 240
                 else -> 160
             }
             val acrossSteps = if (isOuterRiver) 8 else 12

@@ -69,6 +69,29 @@ internal object CentralSeaSpec {
         val isCoastalPort: Boolean
     )
 
+    private const val INNER_DEEP_R2 = 14_200f * 14_200f
+    private const val OUTER_PLATEAU_R2 = 33_900f * 33_900f
+    private const val ALPINE_MIN_R2 = 34_400f * 34_400f
+    private val COS_36 = cos(0.36f)
+    private val SIN_36 = sin(0.36f)
+    private val COS_34 = cos(0.34f)
+    private val SIN_34 = sin(0.34f)
+    private const val CORNER_RX = 3_960f * S
+    private const val CORNER_RZ = 2_310f * S
+    private const val CORNER_INV_RX = 1f / CORNER_RX
+    private const val CORNER_INV_RZ = 1f / CORNER_RZ
+    private const val CORNER_MAX_R = CORNER_RX * 1.9f
+    private const val CORNER_CX = 15_200f * S
+    private const val CORNER_CZ = 9_450f * S
+
+    private fun fastExpNeg(x: Float): Float {
+        if (x <= 0f) return 1f
+        if (x > 9.5f) return 0f
+        val t = 1f + x * (0.25f + x * (0.03125f + x * 0.002604167f))
+        val t2 = t * t
+        return 1f / (t2 * t2)
+    }
+
     /**
      * Smooth, C1-continuous circular central sea signed land mask:
      * - Strictly < 0 inside the round central sea (r < SEA_RADIUS), smoothly deepening to -0.88 at center.
@@ -77,7 +100,10 @@ internal object CentralSeaSpec {
      *   unmistakably crisp round Japanese-flag silhouette from orbit while giving natural sandy coves up close.
      */
     fun evalLandMask(x: Float, z: Float): Float {
-        val r = sqrt(x * x + z * z)
+        val r2 = x * x + z * z
+        if (r2 >= OUTER_PLATEAU_R2) return 0.92f
+        if (r2 <= INNER_DEEP_R2) return -0.88f
+        val r = sqrt(r2)
         val ang = atan2(z, x)
         val coveWave = sin(ang * 5f + 0.45f) * 115f +
             cos(ang * 9f - 1.15f) * 76f +
@@ -99,78 +125,71 @@ internal object CentralSeaSpec {
      * framing the lush 10x coastal ring plains with clean passes for all 8 radial rivers.
      */
     fun outerAlpineBelt(x: Float, z: Float): Float {
-        val r = hypot(x, z)
-        if (r < 34_400f) return 0f
+        val r2 = x * x + z * z
+        if (r2 < ALPINE_MIN_R2) return 0f
         var belt = 0f
 
-        // 1. Northwest Crown Range (corner highlands around (-48360, -30070))
-        belt = max(belt, cornerRidge(x, z, -15_200f * S, -9_450f * S, 3_960f * S, 2_310f * S, 0.36f, 0.90f))
-        // 2. Northeast Sunlit Alps (corner highlands around (48360, -30070))
-        belt = max(belt, cornerRidge(x, z, 15_200f * S, -9_450f * S, 3_960f * S, 2_310f * S, -0.36f, 0.90f))
-        // 3. Southwest Amber Peaks (corner highlands around (-48360, 30070))
-        belt = max(belt, cornerRidge(x, z, -15_200f * S, 9_450f * S, 3_960f * S, 2_310f * S, -0.34f, 0.88f))
-        // 4. Southeast Emerald Ridge (corner highlands around (48360, 30070))
-        belt = max(belt, cornerRidge(x, z, 15_200f * S, 9_450f * S, 3_960f * S, 2_310f * S, 0.34f, 0.88f))
-        // 5. Far-West Granite Spine (around x = -53,930, with central pass near z = 0 for West River)
+        // 1-4. Four corner alpine massifs (evaluate only the active quadrant!)
+        if (z < 0f) {
+            belt = if (x < 0f) {
+                cornerRidgeFast(x, z, -CORNER_CX, -CORNER_CZ, COS_36, SIN_36, 0.90f)
+            } else {
+                cornerRidgeFast(x, z, CORNER_CX, -CORNER_CZ, COS_36, -SIN_36, 0.90f)
+            }
+        } else {
+            belt = if (x < 0f) {
+                cornerRidgeFast(x, z, -CORNER_CX, CORNER_CZ, COS_34, -SIN_34, 0.88f)
+            } else {
+                cornerRidgeFast(x, z, CORNER_CX, CORNER_CZ, COS_34, SIN_34, 0.88f)
+            }
+        }
+        // 5-6. Far-West & Far-East Spines (with central pass near z = 0 for West/East Rivers)
         val spineX = 16_950f * S
         val spineHalfW = 2_420f * S
         val spineHalfZ = 7_040f * S
-        val passZSigma = 1_600f * S
-        val ridgeXSigma = 1_010f * S
-        if (abs(x + spineX) < spineHalfW && abs(z) < spineHalfZ) {
-            val dx = x + spineX
-            val pass = 1f - 0.92f * exp(-(z * z) / (passZSigma * passZSigma))
-            val b = exp(-(dx * dx) / (ridgeXSigma * ridgeXSigma)) *
-                (1f - smoothstep(4_400f * S, spineHalfZ, abs(z))) * pass
-            belt = max(belt, b * 0.82f)
-        }
-        // 6. Far-East Jade Spine (around x = +53,930, with central pass near z = 0 for East River)
-        if (abs(x - spineX) < spineHalfW && abs(z) < spineHalfZ) {
-            val dx = x - spineX
-            val pass = 1f - 0.92f * exp(-(z * z) / (passZSigma * passZSigma))
-            val b = exp(-(dx * dx) / (ridgeXSigma * ridgeXSigma)) *
-                (1f - smoothstep(4_400f * S, spineHalfZ, abs(z))) * pass
-            belt = max(belt, b * 0.82f)
+        val invPassZ2 = 1f / ((1_600f * S) * (1_600f * S))
+        val invRidgeX2 = 1f / ((1_010f * S) * (1_010f * S))
+        val absZ = abs(z)
+        if (absZ < spineHalfZ) {
+            val dx = abs(x) - spineX
+            if (abs(dx) < spineHalfW) {
+                val pass = 1f - 0.92f * fastExpNeg(z * z * invPassZ2)
+                val b = fastExpNeg(dx * dx * invRidgeX2) *
+                    (1f - smoothstep(4_400f * S, spineHalfZ, absZ)) * pass
+                belt = max(belt, b * 0.82f)
+            }
         }
         // 7. Far-North & Far-South scenic rim foothills (gently rising behind the North & South plains)
         val rimStartZ = 10_900f * S
         val rimCenterZ = 12_200f * S
         val rimMaxX = 7_920f * S
-        val rimPassSigma = 1_760f * S
-        val rimZSigma = 860f * S
-        if (z < -rimStartZ && abs(x) < rimMaxX) {
-            val dz = z + rimCenterZ
-            val pass = 1f - 0.94f * exp(-(x * x) / (rimPassSigma * rimPassSigma))
-            val b = exp(-(dz * dz) / (rimZSigma * rimZSigma)) *
-                (1f - smoothstep(5_060f * S, rimMaxX, abs(x))) * pass
-            belt = max(belt, b * 0.68f)
-        }
-        if (z > rimStartZ && abs(x) < rimMaxX) {
-            val dz = z - rimCenterZ
-            val pass = 1f - 0.94f * exp(-(x * x) / (rimPassSigma * rimPassSigma))
-            val b = exp(-(dz * dz) / (rimZSigma * rimZSigma)) *
-                (1f - smoothstep(5_060f * S, rimMaxX, abs(x))) * pass
+        val invRimPass2 = 1f / ((1_760f * S) * (1_760f * S))
+        val invRimZ2 = 1f / ((860f * S) * (860f * S))
+        val absX = abs(x)
+        if (absZ > rimStartZ && absX < rimMaxX) {
+            val dz = absZ - rimCenterZ
+            val pass = 1f - 0.94f * fastExpNeg(x * x * invRimPass2)
+            val b = fastExpNeg(dz * dz * invRimZ2) *
+                (1f - smoothstep(5_060f * S, rimMaxX, absX)) * pass
             belt = max(belt, b * 0.68f)
         }
         return belt
     }
 
-    private fun cornerRidge(
+    private fun cornerRidgeFast(
         x: Float, z: Float,
         cx: Float, cz: Float,
-        rx: Float, rz: Float,
-        rot: Float,
+        c: Float, s: Float,
         peak: Float
     ): Float {
         val dx = x - cx
+        if (abs(dx) > CORNER_MAX_R) return 0f
         val dz = z - cz
-        val maxR = max(rx, rz) * 1.9f
-        if (abs(dx) > maxR || abs(dz) > maxR) return 0f
-        val c = cos(rot); val s = sin(rot)
-        val lx = (dx * c + dz * s) / rx
-        val lz = (-dx * s + dz * c) / rz
+        if (abs(dz) > CORNER_MAX_R) return 0f
+        val lx = (dx * c + dz * s) * CORNER_INV_RX
+        val lz = (-dx * s + dz * c) * CORNER_INV_RZ
         val d2 = lx * lx + lz * lz
-        return if (d2 < 3.2f) exp(-d2 * 1.25f) * peak else 0f
+        return if (d2 < 3.2f) fastExpNeg(d2 * 1.25f) * peak else 0f
     }
 
     private fun smoothstep(e0: Float, e1: Float, v: Float): Float {

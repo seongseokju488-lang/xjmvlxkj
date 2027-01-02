@@ -760,12 +760,12 @@ object WorldSettlementBuilder {
             if (approxLen < 1f) return
 
             val avgW = (widthStart + widthEnd) * 0.5f
-            val stepLen = if (WorldGeography.isCentralSeaMode) {
+            val stepLen = if (!WorldGeography.hasLockedCentralVillage) {
                 maxStepLen
             } else {
                 minOf(maxStepLen, max(2.2f, avgW * 0.65f))
             }
-            val maxStepsCap = if (WorldGeography.isCentralSeaMode) 480 else 220
+            val maxStepsCap = if (!WorldGeography.hasLockedCentralVillage) 480 else 220
             val totalSteps = (approxLen / stepLen).toInt().coerceIn(16, maxStepsCap)
             val subDivZ = 4
             val vz = subDivZ + 1
@@ -2148,7 +2148,7 @@ object WorldSettlementBuilder {
         // mathematically shared curve junctions (ZERO dead-ends, ZERO wall collisions!).
         // =========================================================================
         val ls = WorldGeography.OUTER_LANDMARK_SCALE
-        if (!WorldGeography.isCentralSeaMode) {
+        if (WorldGeography.hasLockedCentralVillage) {
 
         // --- A. WEST GATEWAY & WEST MILITARY / INDUSTRIAL SPINE (x = -124.5) ---
         val westHwy = RoadCurve(-57.94f, 11.0f, -84.0f, 11.0f, -118.0f, 16.0f, -148.5f, 16.0f)
@@ -2444,14 +2444,23 @@ object WorldSettlementBuilder {
         val jBrickSeHwy = seCitadelInnerA?.pointAtX(216.0f) ?: floatArrayOf(216.0f, 184.0f)
         val jEngSeHwy = seCitadelInnerA?.pointAtX(WorldGeography.ENGINEER_CAMP_X) ?: floatArrayOf(WorldGeography.ENGINEER_CAMP_X, 174.0f)
 
-        // 7. Glassworks South Gate -> exact junction on East Citadel Highway (closes NE Artisan Loop!)
+        // 7a. Glassworks South Gate -> Archaeologist Academy North Gate (0.00m flush academic promenade!)
         b.addCurvedDirtRoad(
             WorldGeography.GLASSWORKS_X, WorldGeography.GLASSWORKS_Z + 16.6f * ls,
-            208.0f, -52.0f,
-            204.0f, -14.0f,
-            jGlassEastHwy[0], jGlassEastHwy[1],
+            208.5f, -72.0f,
+            209.5f, -64.0f,
+            WorldGeography.ARCHAEOLOGY_ACADEMY_X, WorldGeography.ARCHAEOLOGY_ACADEMY_Z - 16.5f * ls,
             widthStart = 2.5f, widthEnd = 2.6f,
-            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 4.0f
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
+        )
+        // 7b. Archaeologist Academy South Gate -> exact junction on East Citadel Highway (closes NE Academic Loop!)
+        b.addCurvedDirtRoad(
+            WorldGeography.ARCHAEOLOGY_ACADEMY_X, WorldGeography.ARCHAEOLOGY_ACADEMY_Z + 16.5f * ls,
+            208.5f, -22.0f,
+            205.5f, -8.0f,
+            jGlassEastHwy[0], jGlassEastHwy[1],
+            widthStart = 2.6f, widthEnd = 2.6f,
+            fadeStart = false, fadeEnd = false, allowLockedCoreBridge = false, maxStepLen = 3.5f
         )
         addAnnoSettlement(
             158f, 8f, scale = 1.08f, houseCount = 9, style = RegionStyle.EUROPEAN,
@@ -3062,6 +3071,110 @@ object WorldSettlementBuilder {
             )
         }
 
+        if (WorldGeography.isDonutContinentMode) {
+            // =========================================================================
+            // ULTRA-LARGE DONUT CONTINENT: 24 PORTS & PROVINCIAL CITIES + 3 CONCENTRIC RING & RADIAL HIGHWAYS
+            // (100% Locked-Zone Anno 1800 Temperate Architecture — ZERO underwater (0,0) suburbs!)
+            // =========================================================================
+            val resolvedById = HashMap<String, FloatArray>(DonutContinentSpec.donutCities.size)
+            for ((idx, city) in DonutContinentSpec.donutCities.withIndex()) {
+                val spot = findSafeDrySpot(city.x, city.z) ?: continue
+                resolvedById[city.id] = spot
+                addAnnoSettlement(
+                    spot[0], spot[1],
+                    scale = city.scale,
+                    houseCount = city.houses,
+                    style = if (city.isCoastalPort) RegionStyle.COASTAL else RegionStyle.EUROPEAN,
+                    hasMarketHall = true,
+                    hasWarehouse = true,
+                    hasPasture = !city.isCoastalPort || idx % 2 == 0,
+                    hasWheat = true,
+                    hasTower = city.isCoastalPort || idx % 2 == 0
+                )
+            }
+            // 8 Radial Imperial Highways spanning inner-sea port -> mid-ring capital -> outer-ocean harbor
+            val sectors = arrayOf("s", "se", "e", "ne", "n", "nw", "w", "sw")
+            for (sec in sectors) {
+                connectResolvedTowns(resolvedById["city_dn_in_$sec"], resolvedById["city_dn_mid_$sec"], 13.5f, 13.0f, maxStep = 120f)
+                connectResolvedTowns(resolvedById["city_dn_mid_$sec"], resolvedById["city_dn_out_$sec"], 13.5f, 13.0f, maxStep = 120f)
+            }
+            // Helper to trace gentle circular arc highways along a concentric ring of 8 cities
+            fun connectCircularLoop(ids: Array<String>, width: Float, maxStep: Float) {
+                for (i in ids.indices) {
+                    val a = resolvedById[ids[i]] ?: continue
+                    val bPt = resolvedById[ids[(i + 1) % ids.size]] ?: continue
+                    val rA = max(1f, hypot(a[0], a[1]))
+                    val rB = max(1f, hypot(bPt[0], bPt[1]))
+                    val cross = a[0] * bPt[1] - a[1] * bPt[0]
+                    val sgn = if (cross >= 0f) 1f else -1f
+                    val tAx = -a[1] / rA * sgn
+                    val tAz = a[0] / rA * sgn
+                    val tBx = bPt[1] / rB * sgn
+                    val tBz = -bPt[0] / rB * sgn
+                    addHighway(
+                        a[0] + tAx * 24f, a[1] + tAz * 24f, tAx, tAz,
+                        bPt[0] + tBx * 24f, bPt[1] + tBz * 24f, tBx, tBz,
+                        width, width, maxStep = maxStep
+                    )
+                }
+            }
+            // Inner-Sea Promenade Ring, Mid-Ring Imperial Highway, and Outer-Ocean Coastal Loop
+            connectCircularLoop(Array(sectors.size) { "city_dn_in_${sectors[it]}" }, 12.5f, maxStep = 115f)
+            connectCircularLoop(Array(sectors.size) { "city_dn_mid_${sectors[it]}" }, 13.5f, maxStep = 135f)
+            connectCircularLoop(Array(sectors.size) { "city_dn_out_${sectors[it]}" }, 12.5f, maxStep = 145f)
+            return finishBuild()
+        }
+
+        if (WorldGeography.isFourContinentsMode) {
+            // =========================================================================
+            // FOUR CONTINENTS PORTS, INLAND MARKET TOWNS & INTRA-CONTINENTAL HIGHWAYS
+            // (100% Locked-Zone Anno 1800 Temperate Architecture — 4 cities per continent!)
+            // =========================================================================
+            val resolvedById = HashMap<String, FloatArray>(FourContinentsSpec.continentCities.size)
+            for ((idx, city) in FourContinentsSpec.continentCities.withIndex()) {
+                val spot = findSafeDrySpot(city.x, city.z) ?: continue
+                resolvedById[city.id] = spot
+                addAnnoSettlement(
+                    spot[0], spot[1],
+                    scale = city.scale,
+                    houseCount = city.houses,
+                    style = if (city.isCoastalPort) RegionStyle.COASTAL else RegionStyle.EUROPEAN,
+                    hasMarketHall = true,
+                    hasWarehouse = true,
+                    hasPasture = !city.isCoastalPort || idx % 2 == 0,
+                    hasWheat = true,
+                    hasTower = city.isCoastalPort || idx % 2 == 0
+                )
+            }
+            // Strictly intra-continental dry-land highways linking all 4 cities inside each continent
+            val continentalHighways = arrayOf(
+                // NW Continent
+                "city_fc_nw_capital" to "city_fc_nw_inland_e",
+                "city_fc_nw_inland_e" to "city_fc_nw_inland_w",
+                "city_fc_nw_inland_w" to "city_fc_nw_west_port",
+                "city_fc_nw_capital" to "city_fc_nw_inland_w",
+                // NE Continent
+                "city_fc_ne_capital" to "city_fc_ne_inland_w",
+                "city_fc_ne_inland_w" to "city_fc_ne_inland_e",
+                "city_fc_ne_inland_e" to "city_fc_ne_east_port",
+                "city_fc_ne_capital" to "city_fc_ne_inland_e",
+                // SW Continent
+                "city_fc_sw_capital" to "city_fc_sw_inland_e",
+                "city_fc_sw_inland_e" to "city_fc_sw_inland_w",
+                "city_fc_sw_inland_w" to "city_fc_sw_west_port",
+                "city_fc_sw_capital" to "city_fc_sw_inland_w",
+                // SE Continent
+                "city_fc_se_capital" to "city_fc_se_inland_w",
+                "city_fc_se_inland_w" to "city_fc_se_inland_e",
+                "city_fc_se_inland_e" to "city_fc_se_east_port",
+                "city_fc_se_capital" to "city_fc_se_inland_e"
+            )
+            for ((aId, bId) in continentalHighways) {
+                connectResolvedTowns(resolvedById[aId], resolvedById[bId], 13.0f, 13.0f, maxStep = 100f)
+            }
+            return finishBuild()
+        }
+
         if (WorldGeography.isCentralSeaMode) {
             // =========================================================================
             // CENTRAL SEA RING PORTS, PROVINCIAL MARKET TOWNS & CIRCULAR COASTAL ROADS
@@ -3420,14 +3533,11 @@ object WorldSettlementBuilder {
         el4?.let { addAnnoSettlement(it[0], it[1], scale = 5.4f, houseCount = 14, style = RegionStyle.EUROPEAN, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
 
         // =========================================================================
-        // 11. ISLANDS: PELAGIA CORAL HARBOR & IGNIS VOLCANIC FORTRESS
-        // (All 20 WorldGeography.uninhabitedIslands intentionally remain 100% wild & uninhabited!)
+        // 11. ISLANDS: PELAGIA CORAL HARBOR
+        // (Ignis Volcano Island & all 20 WorldGeography.uninhabitedIslands remain 100% wild & uninhabited!)
         // =========================================================================
         findSafeDrySpot(WorldGeography.PELAGIA_X + 200f, WorldGeography.PELAGIA_Z + 450f)?.let {
             addAnnoSettlement(it[0], it[1], scale = 4.4f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = false, hasTower = true)
-        }
-        findSafeDrySpot(WorldGeography.IGNIS_X + 450f, WorldGeography.IGNIS_Z + 150f)?.let {
-            addAnnoSettlement(it[0], it[1], scale = 4.2f, houseCount = 8, style = RegionStyle.VOLCANIC, hasMarketHall = false, hasWarehouse = true, hasPasture = false, hasWheat = false, hasTower = true)
         }
 
         return finishBuild()

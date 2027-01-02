@@ -404,12 +404,16 @@ private fun SavedMapListPane(
                     val isRealEarth = selectedMap.mapMode == com.example.anno3d.WorldMapMode.REAL_EARTH
                     val isSuper = selectedMap.mapMode == com.example.anno3d.WorldMapMode.SUPERCONTINENT
                     val isCentralSea = selectedMap.mapMode == com.example.anno3d.WorldMapMode.CENTRAL_SEA
+                    val isFourContinents = selectedMap.mapMode == com.example.anno3d.WorldMapMode.FOUR_CONTINENTS
+                    val isDonutContinent = selectedMap.mapMode == com.example.anno3d.WorldMapMode.DONUT_CONTINENT
                     Text(
                         text = stringResource(
                             when {
                                 isRealEarth -> R.string.map_select_earth_regions_header
                                 isSuper -> R.string.map_select_regions_header
                                 isCentralSea -> R.string.map_select_central_sea_regions_header
+                                isFourContinents -> R.string.map_select_four_continents_regions_header
+                                isDonutContinent -> R.string.map_select_donut_continent_regions_header
                                 else -> R.string.map_select_continents_header
                             }
                         ),
@@ -423,6 +427,8 @@ private fun SavedMapListPane(
                             isRealEarth -> "실제 지구 · 1/1,000"
                             isSuper -> "단일 초대륙 · ${selectedMap.continents.size}권역"
                             isCentralSea -> "중앙 원형 내해 · 3:2"
+                            isFourContinents -> "4개 대륙 · 사방 대양 · 3:2"
+                            isDonutContinent -> "초대형 도넛 · 안팎 바다 · 1:1"
                             else -> "${selectedMap.continents.size}대륙 고정"
                         },
                         fontFamily = RoyalSansFamily,
@@ -698,7 +704,9 @@ private fun SavedMapDetailPane(
                 val containerAspect = if (maxHeight.value > 0f) maxWidth.value / maxHeight.value else worldAspect
                 val preserveExactAspect =
                     selectedMap.mapMode == com.example.anno3d.WorldMapMode.REAL_EARTH ||
-                        selectedMap.mapMode == com.example.anno3d.WorldMapMode.CENTRAL_SEA
+                        selectedMap.mapMode == com.example.anno3d.WorldMapMode.CENTRAL_SEA ||
+                        selectedMap.mapMode == com.example.anno3d.WorldMapMode.FOUR_CONTINENTS ||
+                        selectedMap.mapMode == com.example.anno3d.WorldMapMode.DONUT_CONTINENT
                 val mapModifier = if (preserveExactAspect) {
                     if (containerAspect > worldAspect) {
                         Modifier.fillMaxHeight().width(maxHeight * worldAspect)

@@ -1,6 +1,7 @@
 package com.example.anno3d
 
 import android.content.Context
+import android.view.MotionEvent
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1278,7 +1279,10 @@ class OuterWorldLoadRobolectricTest {
                             val x = d[b]; val y = d[b + 1]; val z = d[b + 2]; val u = d[b + 3]; val v = d[b + 4]
                             assertTrue("$mode: Water vert must be finite", x.isFinite() && y.isFinite() && z.isFinite() && u.isFinite() && v.isFinite())
                             assertTrue("$mode: Water Y out of range: y=$y at ($x,$z)", y in -50f..450f)
-                            assertTrue("$mode: Inland water u must be <= 0.05 (negative depthNorm), was $u at ($x,$y,$z)", u <= 0.05f && u >= -1.2f)
+                            assertTrue(
+                                "$mode: Inland/building water u must be in [-3.05, 0.05], was $u at ($x,$y,$z)",
+                                u <= 0.05f && u >= -3.05f
+                            )
                             assertTrue("$mode: Inland water flow v must be in [-0.05, 1.05], was $v at ($x,$y,$z)", v in -0.05f..1.05f)
                             if (x < minX) minX = x; if (x > maxX) maxX = x
                             if (y < minY) minY = y; if (y > maxY) maxY = y
@@ -1554,8 +1558,624 @@ class OuterWorldLoadRobolectricTest {
             WorldGeography.setMapMode(prevMode)
         }
     }
+
+    @Test
+    fun centralSeaCloseZoomPanningAndTouchRecoveryNeverStall() {
+        val prevMode = WorldGeography.currentMapMode
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        try {
+            WorldGeography.setMapMode(WorldMapMode.CENTRAL_SEA)
+            val renderer = AnnoGlRenderer(ctx)
+
+            val testPoints = listOf(
+                "SouthHarbor" to floatArrayOf(CentralSeaSpec.SPAWN_X, CentralSeaSpec.SPAWN_Z),
+                "WestPlain" to floatArrayOf(-44000f, -4200f),
+                "OuterCorner" to floatArrayOf(55000f, 35000f)
+            )
+
+            for ((label, pt) in testPoints) {
+                renderer.flyTo(pt[0], pt[1], 360f)
+                // Arrive at target location first, then zoom all the way in
+                repeat(120) { renderer.stepCameraForFrame(1f / 60f) }
+                repeat(20) { renderer.zoomBy(0.72f) }
+                repeat(90) { renderer.stepCameraForFrame(1f / 60f) }
+
+                val closeDist = renderer.desiredDistance
+                assertTrue("$label should zoom in closely, dist=$closeDist", closeDist <= 35f)
+
+                val startX = renderer.desiredTargetXDouble
+                val startZ = renderer.desiredTargetZDouble
+                // 100 fine high-refresh pan increments (0.05px each) that previously froze at 0.0000 in Float32
+                repeat(100) {
+                    renderer.panBy(0.05f, 0.05f)
+                }
+                val expectedDelta = 100.0 * 0.05 * closeDist.toDouble() * 0.00155
+                val movedX = startX - renderer.desiredTargetXDouble
+                val movedZ = startZ - renderer.desiredTargetZDouble
+                assertEquals("$label fine pan X must not lose precision to Float32 ULP", expectedDelta, movedX, 1e-4)
+                assertEquals("$label fine pan Z must not lose precision to Float32 ULP", expectedDelta, movedZ, 1e-4)
+
+                // Verify 120Hz camera smoothing converges all the way without stalling on Float32 ULP
+                repeat(180) { renderer.stepCameraForFrame(1f / 120f) }
+                assertEquals(
+                    "$label smoothed targetX must converge to desiredTargetX at 120Hz",
+                    renderer.desiredTargetXDouble,
+                    renderer.currentTargetXDouble,
+                    1e-3
+                )
+                assertEquals(
+                    "$label smoothed targetZ must converge to desiredTargetZ at 120Hz",
+                    renderer.desiredTargetZDouble,
+                    renderer.currentTargetZDouble,
+                    1e-3
+                )
+            }
+
+            // Verify AnnoGlView pinch-zoom -> 1-finger pan recovery (even if ACTION_POINTER_UP is skipped)
+            val glView = AnnoGlView(ctx)
+            glView.renderer.flyTo(55000f, 35000f, 20f)
+            repeat(60) { glView.renderer.stepCameraForFrame(1f / 60f) }
+
+            val pProps = arrayOf(
+                MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER },
+                MotionEvent.PointerProperties().apply { id = 1; toolType = MotionEvent.TOOL_TYPE_FINGER }
+            )
+            val pCoordsDown = arrayOf(
+                MotionEvent.PointerCoords().apply { x = 300f; y = 500f; pressure = 1f; size = 1f },
+                MotionEvent.PointerCoords().apply { x = 500f; y = 500f; pressure = 1f; size = 1f }
+            )
+            val pCoordsZoom = arrayOf(
+                MotionEvent.PointerCoords().apply { x = 150f; y = 500f; pressure = 1f; size = 1f },
+                MotionEvent.PointerCoords().apply { x = 650f; y = 500f; pressure = 1f; size = 1f }
+            )
+            val t0 = 1000L
+            val down0 = MotionEvent.obtain(t0, t0, MotionEvent.ACTION_DOWN, 300f, 500f, 0)
+            val ptrDown = MotionEvent.obtain(t0, t0 + 16, MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 2, pProps, pCoordsDown, 0, 0, 1f, 1f, 0, 0, 0, 0)
+            val pinchMove = MotionEvent.obtain(t0, t0 + 32, MotionEvent.ACTION_MOVE, 2, pProps, pCoordsZoom, 0, 0, 1f, 1f, 0, 0, 0, 0)
+            // Intentionally skip ACTION_POINTER_UP and send single-finger ACTION_MOVE events to verify auto-recovery
+            val move1 = MotionEvent.obtain(t0, t0 + 48, MotionEvent.ACTION_MOVE, 200f, 500f, 0)
+            val move2 = MotionEvent.obtain(t0, t0 + 64, MotionEvent.ACTION_MOVE, 360f, 620f, 0)
+            val up0 = MotionEvent.obtain(t0, t0 + 80, MotionEvent.ACTION_UP, 360f, 620f, 0)
+            try {
+                glView.onTouchEvent(down0)
+                glView.onTouchEvent(ptrDown)
+                glView.onTouchEvent(pinchMove)
+                val beforePanX = glView.renderer.desiredTargetXDouble
+                val beforePanZ = glView.renderer.desiredTargetZDouble
+                glView.onTouchEvent(move1)
+                glView.onTouchEvent(move2)
+                glView.onTouchEvent(up0)
+                val moved = kotlin.math.hypot(
+                    glView.renderer.desiredTargetXDouble - beforePanX,
+                    glView.renderer.desiredTargetZDouble - beforePanZ
+                )
+                assertTrue("1-finger pan after pinch-zoom must recover and move camera, moved=$moved", moved > 1.0)
+            } finally {
+                down0.recycle()
+                ptrDown.recycle()
+                pinchMove.recycle()
+                move1.recycle()
+                move2.recycle()
+                up0.recycle()
+            }
+        } finally {
+            WorldGeography.setMapMode(prevMode)
+        }
+    }
+
+    @Test
+    fun allMapsWrapHorizontalPanSeamlesslyAcrossEastWestEdgesAndClampNorthSouth() {
+        val prevMode = WorldGeography.currentMapMode
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        try {
+            val renderer = AnnoGlRenderer(ctx)
+            for (mode in WorldMapMode.entries) {
+                WorldGeography.setMapMode(mode)
+                val halfW = WorldGeography.activeHalfW.toDouble()
+                val boundZ = (WorldGeography.activeHalfD - 1200f).toDouble()
+
+                // 1. Move near West edge (-halfW + 300) and pan further West -> must seamlessly wrap into East (> 0)!
+                renderer.flyTo((-halfW + 300.0).toFloat(), 0f, 600f)
+                repeat(120) { renderer.stepCameraForFrame(1f / 60f) }
+                repeat(10) { renderer.panBy(100f, 0f) }
+                assertTrue(
+                    "$mode panning left past West edge must seamlessly wrap into East side, got ${renderer.desiredTargetXDouble}",
+                    renderer.desiredTargetXDouble > halfW - 2000.0 && renderer.desiredTargetXDouble < halfW
+                )
+
+                // 2. Move near East edge (+halfW - 300) and pan further East -> must seamlessly wrap into West (< 0)!
+                renderer.flyTo((halfW - 300.0).toFloat(), 0f, 600f)
+                repeat(120) { renderer.stepCameraForFrame(1f / 60f) }
+                repeat(10) { renderer.panBy(-100f, 0f) }
+                assertTrue(
+                    "$mode panning right past East edge must seamlessly wrap into West side, got ${renderer.desiredTargetXDouble}",
+                    renderer.desiredTargetXDouble < -halfW + 2000.0 && renderer.desiredTargetXDouble >= -halfW
+                )
+
+                // 3. North/South Z poles remain strictly clamped to [-boundZ, +boundZ]
+                renderer.flyTo(0f, (boundZ - 100.0).toFloat(), 600f)
+                repeat(120) { renderer.stepCameraForFrame(1f / 60f) }
+                repeat(15) { renderer.panBy(0f, -100f) }
+                assertEquals(
+                    "$mode panning past South pole must clamp at +$boundZ",
+                    boundZ,
+                    renderer.desiredTargetZDouble,
+                    1e-2
+                )
+            }
+        } finally {
+            WorldGeography.setMapMode(prevMode)
+        }
+    }
+
+    @Test
+    fun fourContinentsMap_hasFourOceanSurroundedContinentsAtQuarterCentralSeaAreaAndLockedGraphics() {
+        val prevMode = WorldGeography.currentMapMode
+        try {
+            // 1. Measure actual land area of Central Sea map on a high-res grid
+            WorldGeography.setMapMode(WorldMapMode.CENTRAL_SEA)
+            val csW = WorldGeography.activeWorldWidth.toDouble()
+            val csD = WorldGeography.activeWorldDepth.toDouble()
+            val csCols = 180
+            val csRows = 120
+            var csLandCells = 0
+            for (iz in 0 until csRows) {
+                val wz = ((iz + 0.5) / csRows - 0.5) * csD
+                for (ix in 0 until csCols) {
+                    val wx = ((ix + 0.5) / csCols - 0.5) * csW
+                    if (WorldGeography.continentMask(wx.toFloat(), wz.toFloat()) > 0f) csLandCells++
+                }
+            }
+            val centralSeaLandArea = (csLandCells.toDouble() / (csCols * csRows)) * csW * csD
+            val targetQuarterArea = centralSeaLandArea * 0.25
+
+            // 2. Switch to FOUR_CONTINENTS and verify locked-zone graphics style & exact dimensions
+            WorldGeography.setMapMode(WorldMapMode.FOUR_CONTINENTS)
+            assertTrue("FOUR_CONTINENTS must use locked temperate unified graphics style", WorldGeography.isTemperateUnifiedStyle)
+            assertFalse("FOUR_CONTINENTS must not place locked village at (0,0) ocean crossroads", WorldGeography.hasLockedCentralVillage)
+            assertEquals(168_000f, WorldGeography.activeWorldWidth, 0.1f)
+            assertEquals(112_000f, WorldGeography.activeWorldDepth, 0.1f)
+            assertEquals(1.5f, WorldGeography.activeWorldWidth / WorldGeography.activeWorldDepth, 0.001f)
+
+            // 3. Verify all 4 outer ocean borders AND both central straits (x=0, z=0) are strictly open ocean
+            assertTrue("Center crossroads (0,0) must be deep ocean", WorldGeography.continentMask(0f, 0f) < -0.5f)
+            for (i in -20..20) {
+                val x = i * (FourContinentsSpec.HALF_W / 21f)
+                val z = i * (FourContinentsSpec.HALF_D / 21f)
+                assertTrue("Equatorial strait at ($x, 0) must be ocean", WorldGeography.continentMask(x, 0f) < -0.05f)
+                assertTrue("Meridian strait at (0, $z) must be ocean", WorldGeography.continentMask(0f, z) < -0.05f)
+                assertTrue("North outer border ($x, -55200) must be ocean", WorldGeography.continentMask(x, -55_200f) < -0.05f)
+                assertTrue("South outer border ($x, +55200) must be ocean", WorldGeography.continentMask(x, 55_200f) < -0.05f)
+                assertTrue("West outer border (-83200, $z) must be ocean", WorldGeography.continentMask(-83_200f, z) < -0.05f)
+                assertTrue("East outer border (+83200, $z) must be ocean", WorldGeography.continentMask(83_200f, z) < -0.05f)
+            }
+
+            // 4. Measure each of the 4 continents (NW, NE, SW, SE) and verify each is ~1/4 of Central Sea landmass
+            val fcW = WorldGeography.activeWorldWidth.toDouble()
+            val fcD = WorldGeography.activeWorldDepth.toDouble()
+            val fcCols = 240
+            val fcRows = 160
+            val cellArea = (fcW / fcCols) * (fcD / fcRows)
+            val quadLandCells = IntArray(4) // 0=NW, 1=NE, 2=SW, 3=SE
+            val forbiddenBiomes = setOf(
+                WorldBiome.DESERT_DUNES,
+                WorldBiome.DESERT_OASIS,
+                WorldBiome.CANYON_MESA,
+                WorldBiome.SAVANNA,
+                WorldBiome.TROPICAL_RAINFOREST,
+                WorldBiome.ARCTIC_TUNDRA,
+                WorldBiome.GLACIER_ICE,
+                WorldBiome.VOLCANO_CALDERA
+            )
+            for (iz in 0 until fcRows) {
+                val wz = ((iz + 0.5) / fcRows - 0.5) * fcD
+                for (ix in 0 until fcCols) {
+                    val wx = ((ix + 0.5) / fcCols - 0.5) * fcW
+                    val fx = wx.toFloat()
+                    val fz = wz.toFloat()
+                    if (WorldGeography.continentMask(fx, fz) > 0f) {
+                        val qi = (if (wz >= 0.0) 2 else 0) + (if (wx >= 0.0) 1 else 0)
+                        quadLandCells[qi]++
+                        // Spot-check locked-zone temperate biome purity across all 4 continents
+                        if ((ix % 6 == 0) && (iz % 6 == 0)) {
+                            val s = WorldGeography.sampleTerrain(fx, fz)
+                            assertFalse(
+                                "FOUR_CONTINENTS must preserve locked-zone temperate graphics; saw ${s.biome} at ($fx, $fz)",
+                                s.biome in forbiddenBiomes
+                            )
+                        }
+                    }
+                }
+            }
+            val names = arrayOf("NW", "NE", "SW", "SE")
+            val ratios = DoubleArray(4)
+            for (q in 0 until 4) {
+                val qArea = quadLandCells[q] * cellArea
+                ratios[q] = qArea / centralSeaLandArea
+                println("FOUR_CONTINENTS_AUDIT ${names[q]} area=${"%.1f".format(qArea / 1e6)}M ratioToCentralSea=${"%.4f".format(ratios[q])} targetQuarter=${"%.1f".format(targetQuarterArea / 1e6)}M")
+            }
+            for (q in 0 until 4) {
+                assertTrue(
+                    "${names[q]} continent area ratio to Central Sea should be ~0.25 (within 0.225..0.275), was ${ratios[q]}",
+                    ratios[q] in 0.225..0.275
+                )
+            }
+
+            // 4b. Verify all 4 continents have unmistakably distinct macro silhouettes (even after X/Z mirror flips)
+            val sCols = 60
+            val sRows = 40
+            val masks = Array(4) { q ->
+                val xMin = if (q == 0 || q == 2) -FourContinentsSpec.HALF_W else 0f
+                val zMin = if (q == 0 || q == 1) -FourContinentsSpec.HALF_D else 0f
+                BooleanArray(sCols * sRows) { idx ->
+                    val ix = idx % sCols
+                    val iz = idx / sCols
+                    val wx = xMin + (ix + 0.5f) / sCols * FourContinentsSpec.HALF_W
+                    val wz = zMin + (iz + 0.5f) / sRows * FourContinentsSpec.HALF_D
+                    FourContinentsSpec.evalLandMask(wx, wz) > 0f
+                }
+            }
+            for (a in 0 until 4) {
+                for (b in a + 1 until 4) {
+                    var maxIou = 0.0
+                    for (flipX in 0..1) {
+                        for (flipZ in 0..1) {
+                            var inter = 0
+                            var union = 0
+                            for (iz in 0 until sRows) {
+                                val bz = if (flipZ == 1) (sRows - 1 - iz) else iz
+                                for (ix in 0 until sCols) {
+                                    val bx = if (flipX == 1) (sCols - 1 - ix) else ix
+                                    val la = masks[a][iz * sCols + ix]
+                                    val lb = masks[b][bz * sCols + bx]
+                                    if (la && lb) inter++
+                                    if (la || lb) union++
+                                }
+                            }
+                            val iou = if (union > 0) inter.toDouble() / union else 0.0
+                            if (iou > maxIou) maxIou = iou
+                        }
+                    }
+                    println("FOUR_CONTINENTS_SHAPE ${names[a]}_vs_${names[b]} maxMirroredIoU=${"%.3f".format(maxIou)}")
+                    assertTrue(
+                        "${names[a]} and ${names[b]} must have clearly distinct shapes (maxMirroredIoU=$maxIou >= 0.78)",
+                        maxIou < 0.78
+                    )
+                }
+            }
+
+            // 4c. Verify every continent center, city, lake, flower meadow, mudflat, and river source sits cleanly on dry land
+            for (c in FourContinentsSpec.continents) {
+                assertTrue("${c.id} center must be dry land", FourContinentsSpec.evalLandMask(c.cx, c.cz) > 0.15f)
+            }
+            for (city in FourContinentsSpec.continentCities) {
+                val m = FourContinentsSpec.evalLandMask(city.x, city.z)
+                assertTrue("City ${city.id} (${city.x}, ${city.z}) must be on dry land (mask=$m)", m > 0.04f)
+            }
+            for (lake in FourContinentsSpec.buildLakes()) {
+                val m = FourContinentsSpec.evalLandMask(lake.x, lake.z)
+                assertTrue("Lake ${lake.id} (${lake.x}, ${lake.z}) must be on dry land (mask=$m)", m > 0.06f)
+            }
+            for (fl in FourContinentsSpec.outerFlowerPrefs) {
+                val p = fl.third
+                val m = FourContinentsSpec.evalLandMask(p[0], p[1])
+                assertTrue("Flower ${fl.first} (${p[0]}, ${p[1]}) must be on dry land (mask=$m)", m > 0.04f)
+            }
+            for (mf in FourContinentsSpec.outerMudflatPrefs) {
+                val p = mf.third.first
+                val m = FourContinentsSpec.evalLandMask(p[0], p[1])
+                assertTrue("Mudflat ${mf.first} (${p[0]}, ${p[1]}) must be on dry land (mask=$m)", m > 0.04f)
+            }
+            for (rv in FourContinentsSpec.buildRivers()) {
+                val m = FourContinentsSpec.evalLandMask(rv.ptsX[0], rv.ptsZ[0])
+                assertTrue("River ${rv.id} source (${rv.ptsX[0]}, ${rv.ptsZ[0]}) must be on dry land (mask=$m)", m > 0.06f)
+            }
+
+            // 5. Verify spawn point is dry land on NW continent & catalog exposes four_continents
+            val spawnMask = WorldGeography.continentMask(FourContinentsSpec.SPAWN_X, FourContinentsSpec.SPAWN_Z)
+            assertTrue("Spawn point must sit cleanly on dry NW harbor land (mask=$spawnMask)", spawnMask > 0.05f)
+            assertTrue(
+                "SavedMapCatalog must expose four_continents map",
+                SavedMapCatalog.savedMaps.any { it.id == SavedMapCatalog.FOUR_CONTINENTS_ID }
+            )
+            assertTrue("FOUR_CONTINENTS must have ocean hotspot zones", WorldGeography.oceanHotspotZones.size >= 8)
+            assertTrue("FOUR_CONTINENTS must have freshwater hotspot zones", WorldGeography.freshwaterHotspotZones.isNotEmpty())
+            assertTrue("FOUR_CONTINENTS must have wildlife hotspot zones", WorldGeography.wildlifeHotspotZones.isNotEmpty())
+
+            // 6. Verify 13-tier terrain geometry, ocean, settlements, and outer zones build cleanly
+            val core = WorldExpansionRenderer.buildCoreGeometryOnly()
+            try {
+                assertEquals("Expected 13 terrain tiers in FOUR_CONTINENTS", 13, core.indexedChunks.size)
+                assertEquals("Expected 360x240 3:2 atlas", 360, core.atlasBitmap.width)
+                assertEquals("Expected 360x240 3:2 atlas", 240, core.atlasBitmap.height)
+                assertTrue("Expected ocean chunks in FOUR_CONTINENTS", core.oceanChunks.isNotEmpty())
+            } finally {
+                if (!core.bathyBitmap.isRecycled) core.bathyBitmap.recycle()
+                if (!core.atlasBitmap.isRecycled) core.atlasBitmap.recycle()
+            }
+            val stage1 = WorldExpansionRenderer.buildPropsAndSettlementsBatch()
+            assertTrue("FOUR_CONTINENTS stage 1 must emit settlements & flora", stage1.settlementChunks.isNotEmpty())
+            val stage3 = WorldExpansionRenderer.buildOuterZonesBatch()
+            assertTrue("FOUR_CONTINENTS stage 3 must emit rivers/lakes/zones", stage3.settlementChunks.isNotEmpty())
+            assertTrue("FOUR_CONTINENTS stage 3 must emit freshwater river/lake surfaces", stage3.waterChunks.isNotEmpty())
+        } finally {
+            WorldGeography.setMapMode(prevMode)
+        }
+    }
+
+    @Test
+    fun fossilAndRuinsTerrainZonesBuildCleanlyAcrossAllMaps() {
+        val prevMode = WorldGeography.currentMapMode
+        try {
+            for (mode in WorldMapMode.entries) {
+                WorldGeography.setMapMode(mode)
+
+                val fossils = WorldGeography.fossilSites
+                val ruins = WorldGeography.ruinsSites
+                assertTrue("$mode must have >= 8 fossil sites (got ${fossils.size})", fossils.size >= 8)
+                assertTrue("$mode must have >= 8 ruins sites (got ${ruins.size})", ruins.size >= 8)
+
+                for (fs in fossils) {
+                    val mask = WorldGeography.continentMask(fs.x, fs.z)
+                    val s = WorldGeography.sampleTerrain(fs.x, fs.z)
+                    assertTrue("$mode fossil ${fs.id} (${fs.x}, ${fs.z}) must be on dry land (mask=$mask)", mask > 0.04f)
+                    assertTrue("$mode fossil ${fs.id} must have waterDepth <= 0 (got ${s.waterDepth})", s.waterDepth <= 0f)
+                }
+                for (rs in ruins) {
+                    val mask = WorldGeography.continentMask(rs.x, rs.z)
+                    val s = WorldGeography.sampleTerrain(rs.x, rs.z)
+                    assertTrue("$mode ruins ${rs.id} (${rs.x}, ${rs.z}) must be on dry land (mask=$mask)", mask > 0.04f)
+                    assertTrue("$mode ruins ${rs.id} must have waterDepth <= 0 (got ${s.waterDepth})", s.waterDepth <= 0f)
+                }
+
+                // Landmarks & close-up HUD descriptions must expose both hero Fossil & hero Ruins sites
+                val lmIds = WorldGeography.landmarks.map { it.id }.toSet()
+                assertTrue("$mode landmarks must include fossil_hero", "fossil_hero" in lmIds)
+                assertTrue("$mode landmarks must include ruins_hero", "ruins_hero" in lmIds)
+
+                val heroF = fossils.first()
+                val heroR = ruins.first()
+                val descF = WorldGeography.describeLocation(heroF.x, heroF.z, 180f)
+                val descR = WorldGeography.describeLocation(heroR.x, heroR.z, 180f)
+                assertEquals("$mode close-up title for fossil_hero", heroF.nameKo, descF.first)
+                assertEquals("$mode close-up title for ruins_hero", heroR.nameKo, descR.first)
+
+                // Verify 3D sculpted meshes, shadows & reflecting pool water build cleanly with valid geometry
+                val built = WorldFossilRuinsBuilder.buildFossilAndRuins(includeAurelia = true, includeOuter = true)
+                assertTrue("$mode must emit fossil/ruins matChunks", built.matChunks.isNotEmpty())
+                assertTrue("$mode shadowVerts must be non-empty and 30-float quad aligned", built.shadowVerts.isNotEmpty() && built.shadowVerts.size % 30 == 0)
+                assertTrue("$mode waterVerts must be non-empty and 30-float quad aligned", built.waterVerts.isNotEmpty() && built.waterVerts.size % 30 == 0)
+
+                var sawLeaves = false
+                for (ch in built.matChunks) {
+                    assertTrue("$mode chunk verts must be 11-float stride", ch.verts.size % 11 == 0)
+                    assertTrue("$mode chunk indices must be triangle aligned", ch.indices.isNotEmpty() && ch.indices.size % 3 == 0)
+                    assertTrue("$mode must never use SMELTER_MOLTEN for fossil/ruins", ch.customMat != CustomWorldMat.SMELTER_MOLTEN)
+                    if (ch.mat == MatId.TREE_LEAVES) sawLeaves = true
+                    val vCount = ch.verts.size / 11
+                    for (idx in ch.indices) {
+                        val u = idx.toInt() and 0xFFFF
+                        assertTrue("$mode index $u out of bounds [0, $vCount)", u in 0 until vCount)
+                    }
+                    for (v in ch.verts) {
+                        assertTrue("$mode vertex float must be finite", v.isFinite())
+                    }
+                }
+                assertTrue("$mode must emit living MatId.TREE_LEAVES foliage around ruins/fossils", sawLeaves)
+            }
+        } finally {
+            WorldGeography.setMapMode(prevMode)
+        }
+    }
+
+    @Test
+    fun archaeologyAcademyBuildsCleanlyWithValidScholarsAndPlacement() {
+        val prevMode = WorldGeography.currentMapMode
+        try {
+            WorldGeography.setMapMode(WorldMapMode.NINE_CONTINENTS)
+
+            // 1. Placement sits cleanly on dry Aurelia terrain inside the Citadel Wall without overlapping neighbors
+            val ax = WorldGeography.ARCHAEOLOGY_ACADEMY_X
+            val az = WorldGeography.ARCHAEOLOGY_ACADEMY_Z
+            val sample = WorldGeography.sampleTerrain(ax, az)
+            assertTrue("Academy center must be on dry land (waterDepth=${sample.waterDepth})", sample.waterDepth <= 0f)
+            assertFalse("Academy center must not overlap citadel wall", WorldGeography.isNearCitadelWall(ax, az, 4f))
+            assertFalse("Academy center must not overlap harbor/shipyard", WorldGeography.isNearHarborOrShipyard(ax, az, 4f))
+            assertFalse("Academy center must not overlap any river", WorldGeography.isNearAnyExpandedRiver(ax, az, 4f))
+
+            fun dist(x1: Float, z1: Float, x2: Float, z2: Float): Float =
+                kotlin.math.hypot((x1 - x2).toDouble(), (z1 - z2).toDouble()).toFloat()
+
+            assertTrue("Academy must clear Clinic", dist(ax, az, WorldGeography.CLINIC_X, WorldGeography.CLINIC_Z) >= 48f)
+            assertTrue("Academy must clear Glassworks", dist(ax, az, WorldGeography.GLASSWORKS_X, WorldGeography.GLASSWORKS_Z) >= 44f)
+            assertTrue("Academy must clear Carriage Workshop", dist(ax, az, WorldGeography.CARRIAGE_WORKSHOP_X, WorldGeography.CARRIAGE_WORKSHOP_Z) >= 56f)
+            assertTrue("Academy must clear East Botanical Garden (290, -65)", dist(ax, az, 290f, -65f) >= 65f)
+            assertTrue("Academy must clear locked hero village", dist(ax, az, 0f, 0f) >= 140f)
+
+            // 2. World Atlas landmark & HUD close-up label
+            assertTrue(
+                "WorldGeography.landmarks must include archaeology_academy",
+                WorldGeography.landmarks.any { it.id == "archaeology_academy" }
+            )
+            val hudDesc = WorldGeography.describeLocation(ax, az, 110f)
+            assertEquals("아노 고고학자 양성소", hudDesc.first)
+
+            // 3. 3D Academy geometry: valid 11-float chunks, finite verts, 16-bit indices, living foliage, washing-basin water, no SMELTER_MOLTEN
+            val built = WorldArchaeologyAcademyBuilder.buildArchaeologyAcademy()
+            assertTrue("Academy must emit matChunks", built.matChunks.isNotEmpty())
+            assertTrue("Academy shadowVerts must be non-empty and 30-float aligned", built.shadowVerts.isNotEmpty() && built.shadowVerts.size % 30 == 0)
+            assertTrue("Academy waterVerts (washing basin) must be non-empty and 30-float aligned", built.waterVerts.isNotEmpty() && built.waterVerts.size % 30 == 0)
+
+            var sawLeaves = false
+            for (ch in built.matChunks) {
+                assertTrue("Academy chunk verts must be 11-float stride", ch.verts.size % 11 == 0)
+                assertTrue("Academy chunk indices must be triangle aligned", ch.indices.isNotEmpty() && ch.indices.size % 3 == 0)
+                assertTrue("Academy must never use SMELTER_MOLTEN", ch.customMat != CustomWorldMat.SMELTER_MOLTEN)
+                if (ch.mat == MatId.TREE_LEAVES) sawLeaves = true
+                val vCount = ch.verts.size / 11
+                for (idx in ch.indices) {
+                    val u = idx.toInt() and 0xFFFF
+                    assertTrue("Academy index $u out of bounds [0, $vCount)", u in 0 until vCount)
+                }
+                for (v in ch.verts) {
+                    assertTrue("Academy vertex float must be finite", v.isFinite())
+                }
+            }
+            assertTrue("Academy courtyard must emit living MatId.TREE_LEAVES foliage", sawLeaves)
+
+            // 4. Articulated Archaeologist unit mesh & 10 actors satisfy anti-stretch skeletal bone invariants
+            val mesh = WorldArchaeologyAcademyBuilder.buildArchaeologistUnitMesh()
+            assertTrue("bodyVerts must be non-empty 11-float stride", mesh.bodyVerts.isNotEmpty() && mesh.bodyVerts.size % 11 == 0)
+            assertTrue("coatVerts must be non-empty 11-float stride", mesh.coatVerts.isNotEmpty() && mesh.coatVerts.size % 11 == 0)
+            assertTrue("propVerts must be non-empty 11-float stride", mesh.propVerts.isNotEmpty() && mesh.propVerts.size % 11 == 0)
+
+            val seenBodyBones = mutableSetOf<Int>()
+            for (i in 0 until mesh.bodyVerts.size step 11) {
+                val x = mesh.bodyVerts[i]
+                val y = mesh.bodyVerts[i + 1]
+                val bone = kotlin.math.floor(mesh.bodyVerts[i + 7] / 10f).toInt()
+                seenBodyBones.add(bone)
+                if (bone == 0) {
+                    assertTrue("Leg vertex y=$y must be <= 0.90f", y <= 0.90f)
+                    assertTrue("Leg vertex |x|=${kotlin.math.abs(x)} must be >= 0.01f", kotlin.math.abs(x) >= 0.01f)
+                }
+            }
+            assertEquals("Archaeologist body must contain bones 0, 1, 2, 3", setOf(0, 1, 2, 3), seenBodyBones)
+
+            for (buf in listOf(mesh.coatVerts, mesh.propVerts)) {
+                for (i in 0 until buf.size step 11) {
+                    val bone = kotlin.math.floor(buf[i + 7] / 10f).toInt()
+                    assertTrue("Coat/Prop bone=$bone must never be leg bone 0", bone in 1..4)
+                }
+            }
+
+            val actors = WorldArchaeologyAcademyBuilder.buildArchaeologyActors()
+            assertEquals("Academy must spawn 10 archaeologists & trainees", 10, actors.size)
+        } finally {
+            WorldGeography.setMapMode(prevMode)
+        }
+    }
+
+    @Test
+    fun activeVolcanicIslandsHaveHighResTerrain3DGeologyAndFxAnchors() {
+        val prevMode = WorldGeography.currentMapMode
+        try {
+            WorldGeography.setMapMode(WorldMapMode.NINE_CONTINENTS)
+            WorldGeography.warmUpCaches()
+
+            // 1. All 3 active volcanic islands in NINE_CONTINENTS have 200u-aligned high-res cutout patches
+            val patches = WorldGeography.activeVolcanoPatches
+            assertEquals("Expected 3 active high-res volcano patches in NINE_CONTINENTS", 3, patches.size)
+            val ids = patches.map { it.id }.toSet()
+            assertTrue("Missing ignis patch", "ignis" in ids)
+            assertTrue("Missing isle_crimson_caldera patch", "isle_crimson_caldera" in ids)
+            assertTrue("Missing isle_sunfire_cone patch", "isle_sunfire_cone" in ids)
+            for (p in patches) {
+                val width = p.maxX - p.minX
+                val depth = p.maxZ - p.minZ
+                assertEquals("${p.id} minX must align to 200u Tier 3 grid", 0f, kotlin.math.abs(p.minX % 200f), 0.01f)
+                assertEquals("${p.id} minZ must align to 200u Tier 3 grid", 0f, kotlin.math.abs(p.minZ % 200f), 0.01f)
+                assertEquals("${p.id} width must be multiple of 200u", 0f, kotlin.math.abs(width % 200f), 0.01f)
+                assertEquals("${p.id} depth must be multiple of 200u", 0f, kotlin.math.abs(depth % 200f), 0.01f)
+                assertTrue("${p.id} vertex count ${(p.cols + 1) * (p.rows + 1)} must fit 16-bit indices", (p.cols + 1) * (p.rows + 1) < 60000)
+                assertTrue("${p.id} outer spacing must be high-res (<= 20.01u), was ${width / p.cols}", width / p.cols <= 20.01f)
+                assertTrue("${p.id} must have nested Ultra-HD summit patch", p.hasInnerPatch)
+                assertTrue("${p.id} inner spacing must be Ultra-HD (<= 7.0u), was ${p.innerStep}", p.innerStep <= 7.0f)
+                val innerVerts = (p.innerCols + 1) * (p.innerRows + 1)
+                assertTrue("${p.id} inner vertex count $innerVerts must fit 16-bit indices", innerVerts < 60000)
+                assertTrue("${p.id} inner patch must sit strictly inside outer patch", p.innerMinX > p.minX && p.innerMaxX < p.maxX && p.innerMinZ > p.minZ && p.innerMaxZ < p.maxZ)
+            }
+
+            // 2. Core terrain keeps 13 standard tiers AND emits 6 Dual-LOD volcano terrain chunks (3 outer skirts + 3 nested 6.67u summit patches)
+            val core = WorldExpansionRenderer.buildCoreGeometryOnly()
+            try {
+                assertEquals("Core indexedChunks must stay 13 tiers", 13, core.indexedChunks.size)
+                assertEquals("Core must emit 6 Dual-LOD volcano terrain chunks", 6, core.volcanoTerrainChunks.size)
+                for ((idx, vc) in core.volcanoTerrainChunks.withIndex()) {
+                    assertTrue("Volcano chunk #$idx must have vertices", vc.verts.isNotEmpty())
+                    assertEquals("Volcano chunk #$idx must be 13-float terrain stride", 0, vc.verts.size % 13)
+                    assertTrue("Volcano chunk #$idx must have non-empty tiles", vc.tiles.isNotEmpty())
+                    for (v in vc.verts) {
+                        assertTrue("Volcano terrain vertex float must be finite", v.isFinite())
+                    }
+                }
+            } finally {
+                if (!core.bathyBitmap.isRecycled) core.bathyBitmap.recycle()
+                if (!core.atlasBitmap.isRecycled) core.atlasBitmap.recycle()
+            }
+
+            // 3. Stratovolcano geology: Ignis has glowing inner caldera, tall serrated summit rim (>260u), and flank lava channel
+            val ignisCenter = WorldGeography.sampleTerrain(WorldGeography.IGNIS_X, WorldGeography.IGNIS_Z)
+            assertEquals("Ignis caldera center must be VOLCANO_CALDERA", WorldBiome.VOLCANO_CALDERA, ignisCenter.biome)
+            assertTrue("Ignis caldera floor must glow with magma, lavaGlow=${ignisCenter.lavaGlow}", ignisCenter.lavaGlow > 0.5f)
+
+            var maxRimH = 0f
+            for (k in 0 until 24) {
+                val a = (k / 24.0 * Math.PI * 2.0).toFloat()
+                val sx = WorldGeography.IGNIS_X + kotlin.math.cos(a) * 205f
+                val sz = WorldGeography.IGNIS_Z + kotlin.math.sin(a) * 205f
+                val s = WorldGeography.sampleTerrain(sx, sz)
+                if (s.height > maxRimH) maxRimH = s.height
+            }
+            assertTrue("Ignis summit rim must rise above 260u, maxRimH=$maxRimH", maxRimH > 260f)
+
+            // Verify Ignis companion islets & surrounding flat coastal land are completely removed (open ocean)
+            val oldSouthCape = WorldGeography.sampleTerrain(WorldGeography.IGNIS_X + 650f, WorldGeography.IGNIS_Z + 1080f)
+            val oldNwAsh = WorldGeography.sampleTerrain(WorldGeography.IGNIS_X - 1050f, WorldGeography.IGNIS_Z - 950f)
+            assertTrue("Removed South Lava Cape must be open ocean, height=${oldSouthCape.height}", oldSouthCape.height < 0f)
+            assertTrue("Removed NW Ash Islet must be open ocean, height=${oldNwAsh.height}", oldNwAsh.height < 0f)
+            for (k in 0 until 24) {
+                val a = (k / 24.0 * Math.PI * 2.0).toFloat()
+                val sx = WorldGeography.IGNIS_X + kotlin.math.cos(a) * 860f
+                val sz = WorldGeography.IGNIS_Z + kotlin.math.sin(a) * 860f
+                val ring = WorldGeography.sampleTerrain(sx, sz)
+                assertTrue("Ignis outer ring r=860 must be ocean (no flat apron), ang=$a height=${ring.height}", ring.height < 0f)
+            }
+
+            // Verify high-res cached height lookup works cleanly on Ignis
+            val renderedH = WorldGeography.renderedTerrainY(WorldGeography.IGNIS_X, WorldGeography.IGNIS_Z)
+            assertTrue("renderedTerrainY on Ignis must be finite and above sea level ($renderedH)", renderedH.isFinite() && renderedH > 100f)
+
+            // 4. 3D Sculpted Volcanic Megastructures: live SMELTER_MOLTEN magma lakes/rivers + hexagonal basalt cliffs
+            val volcanoMeshes = WorldVolcanoBuilder.buildActiveVolcanoes()
+            assertTrue("Volcanoes must emit 3D matChunks", volcanoMeshes.matChunks.isNotEmpty())
+            assertTrue("Volcanoes must emit 30-float aligned shadowVerts", volcanoMeshes.shadowVerts.isNotEmpty() && volcanoMeshes.shadowVerts.size % 30 == 0)
+
+            var sawMolten = false
+            var sawDarkBasalt = false
+            for (ch in volcanoMeshes.matChunks) {
+                assertTrue("Volcano chunk verts must be non-empty 11-float stride", ch.verts.isNotEmpty() && ch.verts.size % 11 == 0)
+                assertTrue("Volcano chunk indices must be triangle aligned", ch.indices.isNotEmpty() && ch.indices.size % 3 == 0)
+                if (ch.customMat == CustomWorldMat.SMELTER_MOLTEN) sawMolten = true
+                if (ch.mat == MatId.STONE_LIGHT) sawDarkBasalt = true
+                val vCount = ch.verts.size / 11
+                for (idx in ch.indices) {
+                    val u = idx.toInt() and 0xFFFF
+                    assertTrue("Volcano index $u out of bounds [0, $vCount)", u in 0 until vCount)
+                }
+                for (v in ch.verts) {
+                    assertTrue("Volcano mesh vertex float must be finite", v.isFinite())
+                }
+            }
+            assertTrue("Volcano 3D meshes must include flowing SMELTER_MOLTEN magma lakes & rivers", sawMolten)
+            assertTrue("Volcano 3D meshes must include STONE_LIGHT hexagonal columnar basalt cliffs", sawDarkBasalt)
+
+            // 5. Real-time volcanic FX anchors (eruption plumes, fumarole vents, parasitic secondary vents, coastal lava-sea steam)
+            val anchors = WorldVolcanoBuilder.getActiveVolcanoFxAnchors()
+            assertEquals("Expected 3 volcano FX anchors in NINE_CONTINENTS", 3, anchors.size)
+            for (a in anchors) {
+                assertTrue("Volcano ${a.id} plumeHeight must be > 400u", a.plumeHeight > 400f)
+                assertTrue("Volcano ${a.id} must have fumarole vents", a.fumaroles.isNotEmpty())
+                assertTrue("Volcano ${a.id} coords must be finite", a.cx.isFinite() && a.cy.isFinite() && a.cz.isFinite())
+                if (a.id == "ignis") {
+                    assertTrue("Ignis must have parasitic cone secondaryVents", a.secondaryVents.isNotEmpty())
+                    assertTrue("Ignis must have coastal lava-sea steam vents", a.coastalSteams.isNotEmpty())
+                }
+            }
+        } finally {
+            WorldGeography.setMapMode(prevMode)
+        }
+    }
 }
-
-
 
 

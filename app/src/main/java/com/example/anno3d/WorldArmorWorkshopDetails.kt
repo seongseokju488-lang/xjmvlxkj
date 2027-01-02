@@ -143,9 +143,24 @@ internal object WorldArmorWorkshopDetails {
         // --- A. STONE-LINED MILLRACE CANAL (x = -17.6..-14.8, z = -12.8..+12.8) + WATERFLUME ---
         val canalCx = -16.2f
         val cy = m.gy(canalCx, 0f)
-        m.addBox(MatId.STONE_LIGHT, canalCx - 1.48f, cy - 0.18f, 0.0f, 0.48f, 0.88f, 26.2f, 0.86f, 0.80f, 0.70f, 0.46f, CustomWorldMat.VINEYARD_TUSCAN_STONE)
-        m.addBox(MatId.STONE_LIGHT, canalCx + 1.48f, cy - 0.18f, 0.0f, 0.48f, 0.88f, 26.2f, 0.86f, 0.80f, 0.70f, 0.46f, CustomWorldMat.VINEYARD_TUSCAN_STONE)
-        m.addWaterQuad(canalCx, cy + 0.46f, 0.0f, 1.26f, 12.9f)
+        var canalMaxGy = cy
+        for (iz in 0..8) {
+            val sz = -12.8f + iz * (25.6f / 8f)
+            val g = m.gy(canalCx, sz)
+            if (g > canalMaxGy) canalMaxGy = g
+        }
+        val canalFloorY = canalMaxGy + 0.08f
+        val canalWaterY = kotlin.math.max(cy + 0.46f, canalFloorY + 0.28f)
+        m.addBox(MatId.STONE_LIGHT, canalCx, canalFloorY - 0.26f, 0.0f, 2.72f, 0.26f, 26.0f, 0.24f, 0.34f, 0.38f, 0.44f, CustomWorldMat.FORTRESS_PLINTH)
+        m.addBox(MatId.STONE_LIGHT, canalCx - 1.48f, cy - 0.18f, 0.0f, 0.48f, (canalWaterY + 0.26f) - (cy - 0.18f), 26.2f, 0.86f, 0.80f, 0.70f, 0.46f, CustomWorldMat.VINEYARD_TUSCAN_STONE)
+        m.addBox(MatId.STONE_LIGHT, canalCx + 1.48f, cy - 0.18f, 0.0f, 0.48f, (canalWaterY + 0.26f) - (cy - 0.18f), 26.2f, 0.86f, 0.80f, 0.70f, 0.46f, CustomWorldMat.VINEYARD_TUSCAN_STONE)
+        // Subdivide the 25.8m canal into 8 segments so terrain never pokes through mid-span
+        val segs = 8
+        val segHalfD = 12.9f / segs
+        for (s in 0 until segs) {
+            val sz = -12.9f + (s + 0.5f) * (25.8f / segs)
+            m.addWaterQuad(canalCx, canalWaterY, sz, 1.26f, segHalfD + 0.02f)
+        }
         // Small arched timber footbridge crossing millrace near north end (-16.2, -3.2)
         m.addBox(MatId.TIMBER_BARN, canalCx, cy + 0.72f, -3.2f, 3.45f, 0.16f, 1.65f, 0.64f, 0.45f, 0.26f, 0.65f)
         for (rz in floatArrayOf(-3.95f, -2.45f)) {
@@ -179,7 +194,9 @@ internal object WorldArmorWorkshopDetails {
         }
         // Elevated Timber Water-Flume Trestle feeding the top of the overshot waterwheel from the North!
         val flumeY = wyCenter + wRad + 0.38f
-        m.addBox(MatId.TIMBER_DARK, wx, flumeY, wz - 3.65f, 0.92f, 0.46f, 7.2f, 0.44f, 0.30f, 0.18f, 0.6f)
+        m.addBox(MatId.TIMBER_DARK, wx, flumeY, wz - 3.65f, 0.92f, 0.14f, 7.2f, 0.44f, 0.30f, 0.18f, 0.6f)
+        m.addBox(MatId.TIMBER_DARK, wx - 0.40f, flumeY + 0.12f, wz - 3.65f, 0.12f, 0.36f, 7.2f, 0.44f, 0.30f, 0.18f, 0.6f)
+        m.addBox(MatId.TIMBER_DARK, wx + 0.40f, flumeY + 0.12f, wz - 3.65f, 0.12f, 0.36f, 7.2f, 0.44f, 0.30f, 0.18f, 0.6f)
         m.addWaterQuad(wx, flumeY + 0.34f, wz - 3.65f, 0.34f, 3.45f)
         for (fz in floatArrayOf(wz - 6.6f, wz - 4.2f, wz - 1.8f)) {
             m.addBeam(MatId.TIMBER_DARK, wx - 0.58f, cy, fz, wx - 0.42f, flumeY, fz, 0.11f, 0.09f, 5, 0.38f, 0.25f, 0.15f)
@@ -245,8 +262,12 @@ internal object WorldArmorWorkshopDetails {
         m.addHornedAnvilOnStump(-9.85f, deckY, 3.65f, glowingWorkpiece = true)
         m.addHornedAnvilOnStump(-9.85f, deckY, 9.65f, glowingWorkpiece = true)
         val qx = -9.95f; val qz = 7.45f
-        m.addBox(MatId.STONE_LIGHT, qx, deckY, qz, 1.05f, 0.70f, 2.25f, 0.88f, 0.82f, 0.72f, 0.5f, CustomWorldMat.VINEYARD_TUSCAN_STONE)
-        m.addWaterQuad(qx, deckY + 0.62f, qz, 0.36f, 0.92f)
+        m.addBox(MatId.STONE_LIGHT, qx, deckY, qz, 1.05f, 0.28f, 2.25f, 0.72f, 0.68f, 0.60f, 0.5f, CustomWorldMat.VINEYARD_TUSCAN_STONE)
+        m.addBox(MatId.STONE_LIGHT, qx - 0.44f, deckY + 0.26f, qz, 0.18f, 0.46f, 2.25f, 0.88f, 0.82f, 0.72f, 0.5f, CustomWorldMat.VINEYARD_TUSCAN_STONE)
+        m.addBox(MatId.STONE_LIGHT, qx + 0.44f, deckY + 0.26f, qz, 0.18f, 0.46f, 2.25f, 0.88f, 0.82f, 0.72f, 0.5f, CustomWorldMat.VINEYARD_TUSCAN_STONE)
+        m.addBox(MatId.STONE_LIGHT, qx, deckY + 0.26f, qz - 1.03f, 1.05f, 0.46f, 0.20f, 0.88f, 0.82f, 0.72f, 0.5f, CustomWorldMat.VINEYARD_TUSCAN_STONE)
+        m.addBox(MatId.STONE_LIGHT, qx, deckY + 0.26f, qz + 1.03f, 1.05f, 0.46f, 0.20f, 0.88f, 0.82f, 0.72f, 0.5f, CustomWorldMat.VINEYARD_TUSCAN_STONE)
+        m.addWaterQuad(qx, deckY + 0.60f, qz, 0.36f, 0.94f)
     }
 
     // =========================================================================
@@ -390,7 +411,11 @@ internal object WorldArmorWorkshopDetails {
         }
         // 3. Pedal-Driven Water-Trough Sandstone Polishing Grindstone (+11.8, +8.4)
         val gx = 11.8f; val gz = 8.4f
-        m.addBox(MatId.TIMBER_DARK, gx, py, gz, 0.96f, 0.64f, 0.56f, 0.38f, 0.25f, 0.15f, 0.7f)
+        m.addBox(MatId.TIMBER_DARK, gx, py, gz, 0.96f, 0.44f, 0.56f, 0.38f, 0.25f, 0.15f, 0.7f)
+        m.addBox(MatId.TIMBER_DARK, gx, py + 0.42f, gz - 0.23f, 0.96f, 0.26f, 0.10f, 0.38f, 0.25f, 0.15f, 0.7f)
+        m.addBox(MatId.TIMBER_DARK, gx, py + 0.42f, gz + 0.23f, 0.96f, 0.26f, 0.10f, 0.38f, 0.25f, 0.15f, 0.7f)
+        m.addBox(MatId.TIMBER_DARK, gx - 0.43f, py + 0.42f, gz, 0.10f, 0.26f, 0.56f, 0.38f, 0.25f, 0.15f, 0.7f)
+        m.addBox(MatId.TIMBER_DARK, gx + 0.43f, py + 0.42f, gz, 0.10f, 0.26f, 0.56f, 0.38f, 0.25f, 0.15f, 0.7f)
         m.addWaterQuad(gx, py + 0.60f, gz, 0.38f, 0.20f)
         m.addBeam(MatId.STONE_LIGHT, gx, py + 0.78f, gz - 0.15f, gx, py + 0.78f, gz + 0.15f, 0.48f, 0.48f, 14, 0.86f, 0.80f, 0.66f, CustomWorldMat.VINEYARD_TUSCAN_STONE, capEnds = true)
         m.addBeam(MatId.CANVAS_COLOR, gx, py + 0.78f, gz - 0.34f, gx, py + 0.78f, gz + 0.40f, 0.04f, 0.04f, 6, 0.24f, 0.26f, 0.30f, CustomWorldMat.SMELTER_IRON, capEnds = true)

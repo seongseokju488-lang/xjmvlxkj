@@ -48,6 +48,8 @@ object SavedMapCatalog {
     const val SUPERCONTINENT_ID = "supercontinent"
     const val REAL_EARTH_ID = "real_earth"
     const val CENTRAL_SEA_ID = "central_sea"
+    const val FOUR_CONTINENTS_ID = "four_continents"
+    const val DONUT_CONTINENT_ID = "donut_continent"
 
     private val cachedAtlasBitmaps = arrayOfNulls<Bitmap>(WorldMapMode.entries.size)
 
@@ -440,8 +442,209 @@ object SavedMapCatalog {
         )
     }
 
+    val fourContinentsMap: SavedWorldMap by lazy {
+        val nw = FourContinentsSpec.NW
+        val ne = FourContinentsSpec.NE
+        val sw = FourContinentsSpec.SW
+        val se = FourContinentsSpec.SE
+        val nePort = FourContinentsSpec.pointRelativeToCoast(ne, 2.38f, 1800f)
+        val swPort = FourContinentsSpec.pointRelativeToCoast(sw, -0.76f, 1800f)
+        val sePort = FourContinentsSpec.pointRelativeToCoast(se, -2.38f, 1800f)
+        SavedWorldMap(
+            id = FOUR_CONTINENTS_ID,
+            mapMode = WorldMapMode.FOUR_CONTINENTS,
+            nameKo = "사대 대륙",
+            subtitleEn = "FOUR CONTINENTS ARCHIPELAGO",
+            badgeKo = "4대륙 · 사방 대양 · 고정 구역 그래픽",
+            worldScaleKo = "각 대륙 = 중앙 내해 육지의 1/4 · 사방 대양",
+            summaryKo = "중앙 십자 대양과 사방 외해로 둘러싸인 4개의 독립 대륙(아우렐리아·발레리아·아발론·엘도리아)으로 구성된 3:2 해양 월드입니다. 각 대륙은 중앙 내해 대륙 육지 면적의 약 4분의 1 규모이며, 고정 구역의 화창한 아노 1800 온대 그래픽과 16개 항구·내륙 도시, 8대 강, 12개 호수를 그대로 구현했습니다.",
+            highlightsKo = listOf(
+                "4개의 독립 대륙 · 사방 대양 및 십자 해협",
+                "대륙당 중앙 내해 대륙의 1/4 정밀 면적",
+                "고정 구역 100% 아노 1800 온대 그래픽",
+                "16개 항구·내륙 도시 · 8대 강 · 12개 호수"
+            ),
+            continents = listOf(
+                ContinentMarker(
+                    id = "fc_nw_harbor",
+                    nameKo = "아우렐리아 대항구",
+                    climateKo = "수도 · 북서 대륙 해안",
+                    x = FourContinentsSpec.SPAWN_X,
+                    z = FourContinentsSpec.SPAWN_Z,
+                    accentHex = 0xFFE5C17B,
+                    isCapital = true
+                ),
+                ContinentMarker(
+                    id = "fc_center_sea",
+                    nameKo = "중앙 십자 대양",
+                    climateKo = "4대륙 교차 해역 · 고래",
+                    x = 0f,
+                    z = 0f,
+                    accentHex = 0xFF42A8C9
+                ),
+                ContinentMarker(
+                    id = "fc_nw",
+                    nameKo = "아우렐리아 북서",
+                    climateKo = "북서 대륙 · 왕립 평원",
+                    x = nw.cx,
+                    z = nw.cz,
+                    accentHex = 0xFF6BB56B
+                ),
+                ContinentMarker(
+                    id = "fc_ne",
+                    nameKo = "발레리아 북동",
+                    climateKo = "북동 대륙 · 비취 삼림",
+                    x = ne.cx,
+                    z = ne.cz,
+                    accentHex = 0xFF5FB075
+                ),
+                ContinentMarker(
+                    id = "fc_sw",
+                    nameKo = "아발론 남서",
+                    climateKo = "남서 대륙 · 황금 곡창",
+                    x = sw.cx,
+                    z = sw.cz,
+                    accentHex = 0xFFE3C05D
+                ),
+                ContinentMarker(
+                    id = "fc_se",
+                    nameKo = "엘도리아 남동",
+                    climateKo = "남동 대륙 · 라벤더 화원",
+                    x = se.cx,
+                    z = se.cz,
+                    accentHex = 0xFFC58FE0
+                ),
+                ContinentMarker(
+                    id = "fc_ne_harbor",
+                    nameKo = "발레리아 왕관항",
+                    climateKo = "북동 대륙 · 내해 항구",
+                    x = nePort[0],
+                    z = nePort[1],
+                    accentHex = 0xFF7AC97E
+                ),
+                ContinentMarker(
+                    id = "fc_sw_harbor",
+                    nameKo = "아발론 황금항",
+                    climateKo = "남서 대륙 · 내해 항구",
+                    x = swPort[0],
+                    z = swPort[1],
+                    accentHex = 0xFFD9B262
+                ),
+                ContinentMarker(
+                    id = "fc_se_harbor",
+                    nameKo = "엘도리아 백합항",
+                    climateKo = "남동 대륙 · 내해 항구",
+                    x = sePort[0],
+                    z = sePort[1],
+                    accentHex = 0xFFE8A4B4
+                )
+            ),
+            spawnX = FourContinentsSpec.SPAWN_X,
+            spawnZ = FourContinentsSpec.SPAWN_Z,
+            spawnDistance = FourContinentsSpec.SPAWN_DISTANCE,
+            defaultWeather = WeatherType.CLEAR
+        )
+    }
+
+    val donutContinentMap: SavedWorldMap by lazy {
+        SavedWorldMap(
+            id = DONUT_CONTINENT_ID,
+            mapMode = WorldMapMode.DONUT_CONTINENT,
+            nameKo = "도넛 초대륙",
+            subtitleEn = "ULTRA-LARGE DONUT RING CONTINENT",
+            badgeKo = "초대형 도넛 대륙 · 안팎 바다 · 고정 그래픽",
+            worldScaleKo = "초대형 환형 대륙 (180,000×180,000) · 내해 + 외해",
+            summaryKo = "안쪽의 광활한 원형 내해와 바깥쪽 사방 대양 사이에 초대형 도넛 모양 대륙이 펼쳐진 1:1 환형 초대륙 월드입니다. 기존 초대륙보다 약 1.9배 넓은 초대형 육지 면적 위에 고정 구역과 동일한 화창한 아노 1800 온대 그래픽, 24개 내해·내륙·외항 도시, 12대 내·외해 강, 16개 호수를 구현했습니다.",
+            highlightsKo = listOf(
+                "안쪽 원형 내해 + 바깥쪽 사방 대양의 완벽한 도넛 대륙",
+                "9대륙 합산 약 19배 · 초대형 육지 면적 (180,000×180,000)",
+                "고정 구역 100% 아노 1800 온대 그래픽 · 4계절 · 동서 순환",
+                "24개 항구·성읍 · 12대 강 · 16개 호수 · 산호초·고래 해역"
+            ),
+            continents = listOf(
+                ContinentMarker(
+                    id = "dn_south_harbor",
+                    nameKo = "남부 왕립 내해항",
+                    climateKo = "수도 · 남부 내해 해안",
+                    x = DonutContinentSpec.SPAWN_X,
+                    z = DonutContinentSpec.SPAWN_Z,
+                    accentHex = 0xFFE5C17B,
+                    isCapital = true
+                ),
+                ContinentMarker(
+                    id = "dn_inner_sea",
+                    nameKo = "중앙 원형 내해",
+                    climateKo = "안쪽 원형 바다 · 산호초 · 고래",
+                    x = 0f,
+                    z = 0f,
+                    accentHex = 0xFF42A8C9
+                ),
+                ContinentMarker(
+                    id = "dn_outer_ocean",
+                    nameKo = "바깥쪽 대양",
+                    climateKo = "사방 외해 · 심해 · 고래 떼",
+                    x = 83_500f,
+                    z = -62_000f,
+                    accentHex = 0xFF2B7DA8
+                ),
+                ContinentMarker(
+                    id = "dn_north",
+                    nameKo = "북부 왕관 대평원",
+                    climateKo = "북부 내·외해 · 왕관 산맥",
+                    x = 0f,
+                    z = -52_000f,
+                    accentHex = 0xFF6BB56B
+                ),
+                ContinentMarker(
+                    id = "dn_east",
+                    nameKo = "동부 비취 대평원",
+                    climateKo = "동부 대하천 · 비취 성읍",
+                    x = 52_000f,
+                    z = 0f,
+                    accentHex = 0xFF5FB075
+                ),
+                ContinentMarker(
+                    id = "dn_west",
+                    nameKo = "서부 화강 대평원",
+                    climateKo = "서부 대초원 · 외해 항구",
+                    x = -52_000f,
+                    z = 0f,
+                    accentHex = 0xFFE3C05D
+                ),
+                ContinentMarker(
+                    id = "dn_ne",
+                    nameKo = "북동 알프스 산맥",
+                    climateKo = "고산 능선 · 침엽 삼림 · 호반",
+                    x = 37_000f,
+                    z = -37_000f,
+                    accentHex = 0xFF8AB568
+                ),
+                ContinentMarker(
+                    id = "dn_sw",
+                    nameKo = "남서 호박 곡창",
+                    climateKo = "황금 밀밭 · 내·외해 강변",
+                    x = -37_000f,
+                    z = 37_000f,
+                    accentHex = 0xFFD9B262
+                ),
+                ContinentMarker(
+                    id = "dn_se",
+                    nameKo = "남동 라벤더 화원",
+                    climateKo = "꽃지대 · 진주 호수 · 외항",
+                    x = 37_000f,
+                    z = 37_000f,
+                    accentHex = 0xFFC58FE0
+                )
+            ),
+            spawnX = DonutContinentSpec.SPAWN_X,
+            spawnZ = DonutContinentSpec.SPAWN_Z,
+            spawnDistance = DonutContinentSpec.SPAWN_DISTANCE,
+            defaultWeather = WeatherType.CLEAR
+        )
+    }
+
     val savedMaps: List<SavedWorldMap> by lazy {
-        listOf(nineContinentsMap, supercontinentMap, realEarthMap, centralSeaMap)
+        listOf(nineContinentsMap, supercontinentMap, realEarthMap, centralSeaMap, fourContinentsMap, donutContinentMap)
     }
 
     fun findById(id: String): SavedWorldMap {

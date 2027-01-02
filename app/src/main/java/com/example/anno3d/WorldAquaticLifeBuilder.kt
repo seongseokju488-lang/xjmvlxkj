@@ -93,7 +93,9 @@ data class FishSchool(
     val waterY: Float,
     val radius: Float,
     val isOcean: Boolean,
-    val fish: List<FishActor>
+    val fish: List<FishActor>,
+    val hotspotType: OceanHotspotType? = null,
+    val freshwaterHotspotType: FreshwaterHotspotType? = null
 )
 
 data class AquaticUnitMeshes(
@@ -442,7 +444,9 @@ object WorldAquaticLifeBuilder {
             speciesPool: Array<FishSpecies>,
             count: Int,
             scaleBoost: Float = 1.0f,
-            shallowReef: Boolean = false
+            shallowReef: Boolean = false,
+            hotspotType: OceanHotspotType? = null,
+            freshwaterHotspotType: FreshwaterHotspotType? = null
         ) {
             val fishList = ArrayList<FishActor>(count)
             val sBase = seedAcc++ * 67
@@ -452,8 +456,8 @@ object WorldAquaticLifeBuilder {
                 val r = sqrt(hash01(sBase, 30 + i)) * radius * 0.58f
                 val ox = cos(a) * r
                 val oz = sin(a) * r
-                val orbitRx = (radius * 0.22f + hash01(sBase, 50 + i) * radius * 0.28f).coerceIn(3.0f, 42.0f)
-                val orbitRz = (radius * 0.20f + hash01(sBase, 70 + i) * radius * 0.26f).coerceIn(3.0f, 40.0f)
+                val orbitRx = (radius * 0.22f + hash01(sBase, 50 + i) * radius * 0.28f).coerceIn(3.0f, 52.0f)
+                val orbitRz = (radius * 0.20f + hash01(sBase, 70 + i) * radius * 0.26f).coerceIn(3.0f, 48.0f)
                 val sc = sp.baseScale * scaleBoost * (0.84f + hash01(sBase, 90 + i) * 0.36f)
                 val v = 0.88f + hash01(sBase, 110 + i) * 0.22f
                 val (tr, tg, tb) = if (sp == FishSpecies.KOI_CARP && i % 3 == 1) {
@@ -469,11 +473,33 @@ object WorldAquaticLifeBuilder {
                 }
                 val depth = when {
                     shallowReef -> 0.30f + hash01(sBase, 130 + i) * 0.72f
+                    hotspotType == OceanHotspotType.MANTA_RAY_LAGOON -> 0.42f + hash01(sBase, 130 + i) * 0.95f
+                    hotspotType == OceanHotspotType.GOLDEN_TUNA_FISHING_GROUND -> 0.38f + hash01(sBase, 130 + i) * 0.82f
+                    hotspotType == OceanHotspotType.BLUEFIN_TUNA_ZONE -> 0.36f + hash01(sBase, 130 + i) * 0.48f
+                    freshwaterHotspotType == FreshwaterHotspotType.KOI_SANCTUARY -> 0.18f + hash01(sBase, 130 + i) * 0.30f
+                    freshwaterHotspotType == FreshwaterHotspotType.SALMON_RUN -> 0.24f + hash01(sBase, 130 + i) * 0.44f
+                    freshwaterHotspotType == FreshwaterHotspotType.STURGEON_DEEP -> 0.48f + hash01(sBase, 130 + i) * 0.56f
+                    freshwaterHotspotType == FreshwaterHotspotType.TROUT_RAPIDS -> 0.22f + hash01(sBase, 130 + i) * 0.40f
+                    freshwaterHotspotType == FreshwaterHotspotType.MANDARIN_PERCH_HAVEN -> 0.28f + hash01(sBase, 130 + i) * 0.46f
                     isOcean -> 0.48f + hash01(sBase, 130 + i) * 1.15f
                     else -> 0.32f + hash01(sBase, 130 + i) * 0.64f
                 }
-                val cw = if (hash01(sBase, 150 + i) > 0.5f) 1f else -1f
-                val leapP = if (sp.canLeap) 6.5f + hash01(sBase, 170 + i) * 8.5f else 0f
+                val cw = when {
+                    hotspotType == OceanHotspotType.MANTA_RAY_LAGOON -> if (i % 5 == 0) -1f else 1f
+                    hotspotType == OceanHotspotType.BLUEFIN_TUNA_ZONE -> if (i % 6 == 0) -1f else 1f
+                    freshwaterHotspotType == FreshwaterHotspotType.SALMON_RUN -> if (i % 7 == 0) -1f else 1f
+                    hash01(sBase, 150 + i) > 0.5f -> 1f
+                    else -> -1f
+                }
+                val leapP = if (sp.canLeap) {
+                    when {
+                        hotspotType == OceanHotspotType.BLUEFIN_TUNA_ZONE -> 3.6f + hash01(sBase, 170 + i) * 3.2f
+                        hotspotType == OceanHotspotType.GOLDEN_TUNA_FISHING_GROUND -> 4.2f + hash01(sBase, 170 + i) * 5.2f
+                        freshwaterHotspotType == FreshwaterHotspotType.SALMON_RUN -> 3.4f + hash01(sBase, 170 + i) * 3.4f
+                        freshwaterHotspotType == FreshwaterHotspotType.TROUT_RAPIDS -> 4.0f + hash01(sBase, 170 + i) * 3.4f
+                        else -> 6.5f + hash01(sBase, 170 + i) * 8.5f
+                    }
+                } else 0f
                 fishList.add(
                     FishActor(
                         species = sp,
@@ -493,7 +519,7 @@ object WorldAquaticLifeBuilder {
             }
             // Sort once by GPU mesh shape so AnnoGlRenderer switches VBOs at most 3x per school!
             fishList.sortBy { it.species.shape.ordinal }
-            schools.add(FishSchool(id, habitat, cx, cz, waterY, radius, isOcean, fishList))
+            schools.add(FishSchool(id, habitat, cx, cz, waterY, radius, isOcean, fishList, hotspotType, freshwaterHotspotType))
         }
 
         // =====================================================================
@@ -515,57 +541,47 @@ object WorldAquaticLifeBuilder {
             FishSpecies.KOI_CARP, FishSpecies.RIVER_BASS, FishSpecies.MANDARIN_PERCH, FishSpecies.RIVER_STURGEON
         )
 
-        // 1. Inner Aurelia Emerald Lake (right beside the locked village — 4 teeming freshwater shoals = 136 fish!)
-        addSchool(
-            id = "fresh_emerald_lake_main",
-            habitat = WaterHabitat.FRESHWATER,
-            cx = WorldGeography.LAKE_X - 6f,
-            cz = WorldGeography.LAKE_Z + 4f,
-            waterY = WorldGeography.lakeWaterY,
-            radius = 40f,
-            isOcean = false,
-            speciesPool = freshLakeAll,
-            count = 50,
-            scaleBoost = 1.02f
-        )
-        addSchool(
-            id = "fresh_emerald_lake_pier",
-            habitat = WaterHabitat.FRESHWATER,
-            cx = WorldGeography.LAKE_X - 42f,
-            cz = WorldGeography.LAKE_Z + 22f,
-            waterY = WorldGeography.lakeWaterY,
-            radius = 20f,
-            isOcean = false,
-            speciesPool = freshKoiShoal,
-            count = 32,
-            scaleBoost = 0.96f
-        )
-        addSchool(
-            id = "fresh_emerald_lake_north",
-            habitat = WaterHabitat.FRESHWATER,
-            cx = WorldGeography.LAKE_X + 14f,
-            cz = WorldGeography.LAKE_Z - 26f,
-            waterY = WorldGeography.lakeWaterY,
-            radius = 24f,
-            isOcean = false,
-            speciesPool = arrayOf(FishSpecies.RAINBOW_TROUT, FishSpecies.RIVER_SALMON, FishSpecies.SILVER_DACE, FishSpecies.RIVER_STURGEON),
-            count = 28,
-            scaleBoost = 1.00f
-        )
-        addSchool(
-            id = "fresh_emerald_lake_east",
-            habitat = WaterHabitat.FRESHWATER,
-            cx = WorldGeography.LAKE_X + 32f,
-            cz = WorldGeography.LAKE_Z + 18f,
-            waterY = WorldGeography.lakeWaterY,
-            radius = 22f,
-            isOcean = false,
-            speciesPool = freshKoiShoal,
-            count = 26,
-            scaleBoost = 0.98f
-        )
+        // 1. Inner Aurelia Emerald Lake (ambient shoals alongside its dedicated Koi Sanctuary hotspot!)
+        if (WorldGeography.hasLockedCentralVillage) {
+            addSchool(
+                id = "fresh_emerald_lake_pier",
+                habitat = WaterHabitat.FRESHWATER,
+                cx = WorldGeography.LAKE_X - 42f,
+                cz = WorldGeography.LAKE_Z + 22f,
+                waterY = WorldGeography.lakeWaterY,
+                radius = 20f,
+                isOcean = false,
+                speciesPool = freshKoiShoal,
+                count = 16,
+                scaleBoost = 0.96f
+            )
+            addSchool(
+                id = "fresh_emerald_lake_north",
+                habitat = WaterHabitat.FRESHWATER,
+                cx = WorldGeography.LAKE_X + 14f,
+                cz = WorldGeography.LAKE_Z - 26f,
+                waterY = WorldGeography.lakeWaterY,
+                radius = 24f,
+                isOcean = false,
+                speciesPool = arrayOf(FishSpecies.RAINBOW_TROUT, FishSpecies.RIVER_SALMON, FishSpecies.SILVER_DACE),
+                count = 14,
+                scaleBoost = 1.00f
+            )
+            addSchool(
+                id = "fresh_emerald_lake_east",
+                habitat = WaterHabitat.FRESHWATER,
+                cx = WorldGeography.LAKE_X + 32f,
+                cz = WorldGeography.LAKE_Z + 18f,
+                waterY = WorldGeography.lakeWaterY,
+                radius = 22f,
+                isOcean = false,
+                speciesPool = freshLakeAll,
+                count = 14,
+                scaleBoost = 0.98f
+            )
+        }
 
-        // 2. ALL Expanded Lakes across Aurelia & ALL 8 Outer Continents (2 dense sub-schools = 56 fish per lake!)
+        // 2. ALL Expanded Lakes (moderate ambient fish so Freshwater Concentration Zones stand out sharply!)
         for (lake in WorldGeography.expandedLakes) {
             val isCold = lake.id.contains("nordheim")
             val isWarm = lake.id.contains("verdantia") || lake.id.contains("saharania")
@@ -585,8 +601,8 @@ object WorldAquaticLifeBuilder {
                 radius = baseR * 0.56f,
                 isOcean = false,
                 speciesPool = mainPool,
-                count = 34,
-                scaleBoost = 1.48f
+                count = 14,
+                scaleBoost = 1.42f
             )
             addSchool(
                 id = "fresh_${lake.id}_shoal",
@@ -597,16 +613,15 @@ object WorldAquaticLifeBuilder {
                 radius = baseR * 0.36f,
                 isOcean = false,
                 speciesPool = subPool,
-                count = 24,
-                scaleBoost = 1.38f
+                count = 10,
+                scaleBoost = 1.32f
             )
         }
 
-        // 3. ALL Expanded Rivers across ALL 9 Continents (dense multi-station shoals!)
+        // 3. ALL Expanded Rivers (moderate ambient shoals so river concentration zones pop dramatically!)
         for (river in WorldGeography.expandedRivers) {
             val isSouthHarborRiver = river.id == "river_south_sea"
             val sampleTs = if (isSouthHarborRiver) {
-                // Extra teeming freshwater fish all along the Village, Trading Post, Harbor & Shipyard river!
                 floatArrayOf(0.05f, 0.09f, 0.13f, 0.17f, 0.21f, 0.26f, 0.33f, 0.42f, 0.52f, 0.62f, 0.72f, 0.82f)
             } else {
                 floatArrayOf(0.14f, 0.28f, 0.42f, 0.56f, 0.70f, 0.84f)
@@ -631,8 +646,8 @@ object WorldAquaticLifeBuilder {
                     radius = (hw * 0.52f).coerceIn(14f, 46f),
                     isOcean = false,
                     speciesPool = riverPool,
-                    count = if (nearVillage) 30 else 24,
-                    scaleBoost = if (nearVillage) 1.12f else 1.44f
+                    count = if (nearVillage) 16 else 12,
+                    scaleBoost = if (nearVillage) 1.12f else 1.38f
                 )
             }
         }
@@ -804,31 +819,276 @@ object WorldAquaticLifeBuilder {
             Triple("salt_uninhabited_atoll_far_e", floatArrayOf(28400f, 6200f), reefTropicalPool),
             Triple("salt_uninhabited_lagoon_sw", floatArrayOf(-22200f, 18200f), reefOuterPool)
         )
-        for ((oid, pos, pool) in oceanRegions) {
-            var cx = pos[0]; var cz = pos[1]
-            if (WorldGeography.continentMask(cx, cz) > -0.05f) {
-                val moved = findOceanSpot(cx, cz, if (cx >= 0f) -0.7f else 0.7f, if (cz >= 0f) -0.7f else 0.7f)
-                if (moved != null) { cx = moved[0]; cz = moved[1] } else continue
+        if (WorldGeography.currentMapMode == WorldMapMode.NINE_CONTINENTS) {
+            for ((oid, pos, pool) in oceanRegions) {
+                var cx = pos[0]; var cz = pos[1]
+                if (WorldGeography.continentMask(cx, cz) > -0.05f) {
+                    val moved = findOceanSpot(cx, cz, if (cx >= 0f) -0.7f else 0.7f, if (cz >= 0f) -0.7f else 0.7f)
+                    if (moved != null) { cx = moved[0]; cz = moved[1] } else continue
+                }
+                addSchool(
+                    id = oid,
+                    habitat = WaterHabitat.SALTWATER,
+                    cx = cx, cz = cz, waterY = OCEAN_WATER_Y,
+                    radius = 68f, isOcean = true,
+                    speciesPool = pool,
+                    count = 28, scaleBoost = 1.44f
+                )
             }
-            addSchool(
-                id = oid,
-                habitat = WaterHabitat.SALTWATER,
-                cx = cx, cz = cz, waterY = OCEAN_WATER_Y,
-                radius = 68f, isOcean = true,
-                speciesPool = pool,
-                count = 40, scaleBoost = 1.48f
-            )
+        }
+
+        // 5. OCEAN CONCENTRATION ZONES ("바다 집중 구역") — ULTRA-DENSE SIGNATURE SCHOOLS!
+        val mantaOnlyPool = arrayOf(FishSpecies.MANTA_RAY)
+        val goldenTunaCorePool = arrayOf(
+            FishSpecies.BLUEFIN_TUNA, FishSpecies.BLUEFIN_TUNA, FishSpecies.MAHI_MAHI,
+            FishSpecies.SILVER_SARDINE, FishSpecies.SILVER_SARDINE, FishSpecies.RED_SNAPPER
+        )
+        val baitballPool = arrayOf(FishSpecies.SILVER_SARDINE, FishSpecies.SILVER_SARDINE, FishSpecies.RED_SNAPPER)
+        val orcaPreyPool = arrayOf(FishSpecies.BLUEFIN_TUNA, FishSpecies.SILVER_SARDINE, FishSpecies.MAHI_MAHI)
+
+        for (hz in WorldGeography.oceanHotspotZones) {
+            when (hz.type) {
+                OceanHotspotType.MANTA_RAY_LAGOON -> {
+                    // Inner hypnotic Manta Ray spiral + outer wide-wingspan gliding halo (44 rays total!)
+                    addSchool(
+                        id = "hotspot_manta_inner_${hz.id}",
+                        habitat = WaterHabitat.SALTWATER,
+                        cx = hz.x, cz = hz.z, waterY = OCEAN_WATER_Y,
+                        radius = hz.radius * 0.62f, isOcean = true,
+                        speciesPool = mantaOnlyPool,
+                        count = 24, scaleBoost = 1.24f,
+                        hotspotType = hz.type
+                    )
+                    addSchool(
+                        id = "hotspot_manta_outer_${hz.id}",
+                        habitat = WaterHabitat.SALTWATER,
+                        cx = hz.x, cz = hz.z, waterY = OCEAN_WATER_Y,
+                        radius = hz.radius * 1.05f, isOcean = true,
+                        speciesPool = mantaOnlyPool,
+                        count = 20, scaleBoost = 1.38f,
+                        hotspotType = hz.type
+                    )
+                }
+                OceanHotspotType.GOLDEN_TUNA_FISHING_GROUND -> {
+                    // Massive leaping Bluefin Tuna, Mahi-Mahi & Silver Sardine golden fishing ground (130 fish!)
+                    addSchool(
+                        id = "hotspot_tuna_core_${hz.id}",
+                        habitat = WaterHabitat.SALTWATER,
+                        cx = hz.x, cz = hz.z, waterY = OCEAN_WATER_Y,
+                        radius = hz.radius * 0.72f, isOcean = true,
+                        speciesPool = goldenTunaCorePool,
+                        count = 76, scaleBoost = 1.54f,
+                        hotspotType = hz.type
+                    )
+                    addSchool(
+                        id = "hotspot_tuna_ring_${hz.id}",
+                        habitat = WaterHabitat.SALTWATER,
+                        cx = hz.x + hz.radius * 0.20f, cz = hz.z - hz.radius * 0.16f, waterY = OCEAN_WATER_Y,
+                        radius = hz.radius * 1.04f, isOcean = true,
+                        speciesPool = arrayOf(FishSpecies.BLUEFIN_TUNA, FishSpecies.MAHI_MAHI, FishSpecies.SILVER_SARDINE),
+                        count = 54, scaleBoost = 1.48f,
+                        hotspotType = hz.type
+                    )
+                }
+                OceanHotspotType.TROPICAL_REEF_SWARM -> {
+                    // Kaleidoscope swarm of 122 tropical reef fish!
+                    addSchool(
+                        id = "hotspot_tropical_core_${hz.id}",
+                        habitat = WaterHabitat.SALTWATER,
+                        cx = hz.x, cz = hz.z, waterY = OCEAN_WATER_Y,
+                        radius = hz.radius * 0.68f, isOcean = true,
+                        speciesPool = reefTropicalPool,
+                        count = 74, scaleBoost = 1.52f,
+                        shallowReef = true,
+                        hotspotType = hz.type
+                    )
+                    addSchool(
+                        id = "hotspot_tropical_outer_${hz.id}",
+                        habitat = WaterHabitat.SALTWATER,
+                        cx = hz.x - hz.radius * 0.18f, cz = hz.z + hz.radius * 0.18f, waterY = OCEAN_WATER_Y,
+                        radius = hz.radius * 1.02f, isOcean = true,
+                        speciesPool = reefOuterPool,
+                        count = 48, scaleBoost = 1.46f,
+                        shallowReef = true,
+                        hotspotType = hz.type
+                    )
+                }
+                OceanHotspotType.SHARK_TERRITORY -> {
+                    // Dense swirling sardine/snapper baitball right inside the shark patrol circle!
+                    addSchool(
+                        id = "hotspot_shark_baitball_${hz.id}",
+                        habitat = WaterHabitat.SALTWATER,
+                        cx = hz.x, cz = hz.z, waterY = OCEAN_WATER_Y,
+                        radius = hz.radius * 0.42f, isOcean = true,
+                        speciesPool = baitballPool,
+                        count = 52, scaleBoost = 1.32f,
+                        hotspotType = hz.type
+                    )
+                }
+                OceanHotspotType.ORCA_HUNTING_GROUNDS -> {
+                    // Fast tuna & sardine prey school chased by the Orca hunting pack!
+                    addSchool(
+                        id = "hotspot_orca_prey_${hz.id}",
+                        habitat = WaterHabitat.SALTWATER,
+                        cx = hz.x, cz = hz.z, waterY = OCEAN_WATER_Y,
+                        radius = hz.radius * 0.46f, isOcean = true,
+                        speciesPool = orcaPreyPool,
+                        count = 46, scaleBoost = 1.36f,
+                        hotspotType = hz.type
+                    )
+                }
+                OceanHotspotType.BLUEFIN_TUNA_ZONE -> {
+                    // Pure dedicated Bluefin Tuna torpedo vortex + outer racing ring (104 pure Bluefin Tuna!)
+                    val bluefinOnlyPool = arrayOf(FishSpecies.BLUEFIN_TUNA)
+                    addSchool(
+                        id = "hotspot_bluefin_core_${hz.id}",
+                        habitat = WaterHabitat.SALTWATER,
+                        cx = hz.x, cz = hz.z, waterY = OCEAN_WATER_Y,
+                        radius = hz.radius * 0.68f, isOcean = true,
+                        speciesPool = bluefinOnlyPool,
+                        count = 60, scaleBoost = 1.62f,
+                        hotspotType = hz.type
+                    )
+                    addSchool(
+                        id = "hotspot_bluefin_ring_${hz.id}",
+                        habitat = WaterHabitat.SALTWATER,
+                        cx = hz.x + hz.radius * 0.14f, cz = hz.z - hz.radius * 0.14f, waterY = OCEAN_WATER_Y,
+                        radius = hz.radius * 1.04f, isOcean = true,
+                        speciesPool = bluefinOnlyPool,
+                        count = 44, scaleBoost = 1.54f,
+                        hotspotType = hz.type
+                    )
+                }
+                OceanHotspotType.WHALE_SANCTUARY -> {
+                    // Shimmering silver krill/sardine feeding cloud beneath the concentrated whale pod!
+                    addSchool(
+                        id = "hotspot_whale_krill_${hz.id}",
+                        habitat = WaterHabitat.SALTWATER,
+                        cx = hz.x, cz = hz.z, waterY = OCEAN_WATER_Y,
+                        radius = hz.radius * 0.45f, isOcean = true,
+                        speciesPool = arrayOf(FishSpecies.SILVER_SARDINE),
+                        count = 34, scaleBoost = 1.18f,
+                        hotspotType = hz.type
+                    )
+                }
+            }
+        }
+
+        // 6. FRESHWATER CONCENTRATION ZONES ("민물 집중 구역") — ULTRA-DENSE SIGNATURE FRESHWATER SCHOOLS!
+        val koiOnlyPool = arrayOf(FishSpecies.KOI_CARP)
+        val koiCrucianPool = arrayOf(FishSpecies.KOI_CARP, FishSpecies.KOI_CARP, FishSpecies.GOLDEN_CRUCIAN)
+        val salmonOnlyPool = arrayOf(FishSpecies.RIVER_SALMON)
+        val sturgeonOnlyPool = arrayOf(FishSpecies.RIVER_STURGEON)
+        val troutOnlyPool = arrayOf(FishSpecies.RAINBOW_TROUT)
+        val troutDacePool = arrayOf(FishSpecies.RAINBOW_TROUT, FishSpecies.RAINBOW_TROUT, FishSpecies.SILVER_DACE)
+        val perchOnlyPool = arrayOf(FishSpecies.MANDARIN_PERCH)
+        val perchBassPool = arrayOf(FishSpecies.MANDARIN_PERCH, FishSpecies.MANDARIN_PERCH, FishSpecies.RIVER_BASS)
+
+        for (fz in WorldGeography.freshwaterHotspotZones) {
+            when (fz.type) {
+                FreshwaterHotspotType.KOI_SANCTUARY -> {
+                    addSchool(
+                        id = "fresh_hotspot_koi_core_${fz.id}",
+                        habitat = WaterHabitat.FRESHWATER,
+                        cx = fz.x, cz = fz.z, waterY = fz.waterY,
+                        radius = fz.radius * 0.70f, isOcean = false,
+                        speciesPool = koiOnlyPool,
+                        count = 54, scaleBoost = 1.38f,
+                        freshwaterHotspotType = fz.type
+                    )
+                    addSchool(
+                        id = "fresh_hotspot_koi_ring_${fz.id}",
+                        habitat = WaterHabitat.FRESHWATER,
+                        cx = fz.x + fz.radius * 0.16f, cz = fz.z - fz.radius * 0.14f, waterY = fz.waterY,
+                        radius = fz.radius * 1.02f, isOcean = false,
+                        speciesPool = koiCrucianPool,
+                        count = 30, scaleBoost = 1.30f,
+                        freshwaterHotspotType = fz.type
+                    )
+                }
+                FreshwaterHotspotType.SALMON_RUN -> {
+                    addSchool(
+                        id = "fresh_hotspot_salmon_core_${fz.id}",
+                        habitat = WaterHabitat.FRESHWATER,
+                        cx = fz.x, cz = fz.z, waterY = fz.waterY,
+                        radius = fz.radius * 0.72f, isOcean = false,
+                        speciesPool = salmonOnlyPool,
+                        count = 52, scaleBoost = 1.48f,
+                        freshwaterHotspotType = fz.type
+                    )
+                    addSchool(
+                        id = "fresh_hotspot_salmon_run_${fz.id}",
+                        habitat = WaterHabitat.FRESHWATER,
+                        cx = fz.x - fz.radius * 0.15f, cz = fz.z + fz.radius * 0.15f, waterY = fz.waterY,
+                        radius = fz.radius * 1.04f, isOcean = false,
+                        speciesPool = salmonOnlyPool,
+                        count = 36, scaleBoost = 1.42f,
+                        freshwaterHotspotType = fz.type
+                    )
+                }
+                FreshwaterHotspotType.STURGEON_DEEP -> {
+                    addSchool(
+                        id = "fresh_hotspot_sturgeon_deep_${fz.id}",
+                        habitat = WaterHabitat.FRESHWATER,
+                        cx = fz.x, cz = fz.z, waterY = fz.waterY,
+                        radius = fz.radius * 0.88f, isOcean = false,
+                        speciesPool = sturgeonOnlyPool,
+                        count = 28, scaleBoost = 1.68f,
+                        freshwaterHotspotType = fz.type
+                    )
+                }
+                FreshwaterHotspotType.TROUT_RAPIDS -> {
+                    addSchool(
+                        id = "fresh_hotspot_trout_core_${fz.id}",
+                        habitat = WaterHabitat.FRESHWATER,
+                        cx = fz.x, cz = fz.z, waterY = fz.waterY,
+                        radius = fz.radius * 0.70f, isOcean = false,
+                        speciesPool = troutOnlyPool,
+                        count = 56, scaleBoost = 1.40f,
+                        freshwaterHotspotType = fz.type
+                    )
+                    addSchool(
+                        id = "fresh_hotspot_trout_shoal_${fz.id}",
+                        habitat = WaterHabitat.FRESHWATER,
+                        cx = fz.x + fz.radius * 0.14f, cz = fz.z + fz.radius * 0.14f, waterY = fz.waterY,
+                        radius = fz.radius * 1.00f, isOcean = false,
+                        speciesPool = troutDacePool,
+                        count = 28, scaleBoost = 1.34f,
+                        freshwaterHotspotType = fz.type
+                    )
+                }
+                FreshwaterHotspotType.MANDARIN_PERCH_HAVEN -> {
+                    addSchool(
+                        id = "fresh_hotspot_perch_core_${fz.id}",
+                        habitat = WaterHabitat.FRESHWATER,
+                        cx = fz.x, cz = fz.z, waterY = fz.waterY,
+                        radius = fz.radius * 0.72f, isOcean = false,
+                        speciesPool = perchOnlyPool,
+                        count = 50, scaleBoost = 1.38f,
+                        freshwaterHotspotType = fz.type
+                    )
+                    addSchool(
+                        id = "fresh_hotspot_perch_ring_${fz.id}",
+                        habitat = WaterHabitat.FRESHWATER,
+                        cx = fz.x - fz.radius * 0.16f, cz = fz.z - fz.radius * 0.14f, waterY = fz.waterY,
+                        radius = fz.radius * 1.00f, isOcean = false,
+                        speciesPool = perchBassPool,
+                        count = 28, scaleBoost = 1.32f,
+                        freshwaterHotspotType = fz.type
+                    )
+                }
+            }
         }
 
         return schools
     }
 
     // =========================================================================
-    // 3. OCEAN MEGAFAUNA: WHALE PODS ("고래 무리") & SHARK PATROLS ("상어 무리")
-    // Strictly Saltwater / Deep Ocean ONLY — visible even from medium ocean altitude!
+    // 3. OCEAN MEGAFAUNA: CONCENTRATED HOTSPOT PODS ("고래/상어/범고래 출몰 구역")
+    //    + SPARSE AMBIENT ROAMERS — Strictly Saltwater / Deep Ocean ONLY!
     // =========================================================================
     fun buildOceanMegafaunaSchools(): List<FishSchool> {
-        val pods = ArrayList<FishSchool>(28)
+        val pods = ArrayList<FishSchool>(48)
         var seedAcc = 9200
 
         fun findDeepOceanSpot(startX: Float, startZ: Float, dirX: Float, dirZ: Float): FloatArray? {
@@ -845,40 +1105,80 @@ object WorldAquaticLifeBuilder {
             cx: Float,
             cz: Float,
             radius: Float,
-            speciesList: Array<FishSpecies>
+            speciesList: Array<FishSpecies>,
+            hotspotType: OceanHotspotType? = null,
+            seedOverride: Int? = null
         ) {
-            val sBase = seedAcc++ * 79
+            val sBase = seedOverride ?: (seedAcc++ * 79)
             val list = ArrayList<FishActor>(speciesList.size)
+            val n = max(1, speciesList.size)
             for (i in speciesList.indices) {
                 val sp = speciesList[i]
                 val isWhale = sp.shape == FishBodyShape.WHALE
-                val a = (i.toFloat() / max(1, speciesList.size)) * TWO_PI + hash01(sBase, 10 + i) * 0.8f
-                val r = (0.25f + hash01(sBase, 30 + i) * 0.45f) * radius
-                val orbitRx = if (isWhale) {
-                    (radius * 0.55f + hash01(sBase, 50 + i) * radius * 0.35f).coerceIn(48f, 145f)
+                val isConcentrated = hotspotType != null
+                val a = (i.toFloat() / n) * TWO_PI + hash01(sBase, 10 + i) * (if (isConcentrated) 0.42f else 0.8f)
+                val tier = if (isConcentrated && n >= 12) {
+                    // Distribute concentrated pods across inner + mid + outer concentric bands so the whole zone teems with life!
+                    when (i % 3) {
+                        0 -> 0.16f + hash01(sBase, 30 + i) * 0.24f
+                        1 -> 0.38f + hash01(sBase, 30 + i) * 0.26f
+                        else -> 0.58f + hash01(sBase, 30 + i) * 0.24f
+                    }
                 } else {
-                    (radius * 0.36f + hash01(sBase, 50 + i) * radius * 0.32f).coerceIn(28f, 88f)
+                    0.25f + hash01(sBase, 30 + i) * 0.45f
+                }
+                val r = tier * radius
+                val orbitRx = if (isWhale) {
+                    if (isConcentrated) {
+                        (radius * 0.30f + hash01(sBase, 50 + i) * radius * 0.42f).coerceIn(38f, 155f)
+                    } else {
+                        (radius * 0.55f + hash01(sBase, 50 + i) * radius * 0.35f).coerceIn(48f, 145f)
+                    }
+                } else {
+                    if (isConcentrated) {
+                        (radius * 0.24f + hash01(sBase, 50 + i) * radius * 0.40f).coerceIn(24f, 96f)
+                    } else {
+                        (radius * 0.36f + hash01(sBase, 50 + i) * radius * 0.32f).coerceIn(28f, 88f)
+                    }
                 }
                 val orbitRz = orbitRx * (0.72f + hash01(sBase, 70 + i) * 0.45f)
-                val sc = sp.baseScale * (0.88f + hash01(sBase, 90 + i) * 0.28f)
-                // Whales cruise majestically right below/breaking the surface; sharks patrol with dorsal fin slicing waves!
-                val depth = if (isWhale) {
-                    1.25f + hash01(sBase, 110 + i) * 1.15f
-                } else {
-                    0.58f + hash01(sBase, 110 + i) * 0.48f
+                val sc = sp.baseScale * (0.86f + hash01(sBase, 90 + i) * 0.30f)
+                // Whales cruise majestically near/breaking the surface; sharks cruise with tall dorsal fin slicing waves!
+                val depth = when {
+                    isWhale && hotspotType == OceanHotspotType.WHALE_SANCTUARY -> 0.95f + hash01(sBase, 110 + i) * 1.05f
+                    isWhale && hotspotType == OceanHotspotType.ORCA_HUNTING_GROUNDS -> 0.85f + hash01(sBase, 110 + i) * 0.85f
+                    isWhale -> 1.25f + hash01(sBase, 110 + i) * 1.15f
+                    hotspotType == OceanHotspotType.SHARK_TERRITORY -> 0.38f + hash01(sBase, 110 + i) * 0.38f
+                    else -> 0.58f + hash01(sBase, 110 + i) * 0.48f
                 }
-                val cw = if (hash01(sBase, 130 + i) > 0.5f) 1f else -1f
-                val leapP = if (sp.canLeap) 14.5f + hash01(sBase, 150 + i) * 12.0f else 0f
+                val cw = when (hotspotType) {
+                    OceanHotspotType.SHARK_TERRITORY -> if (i % 4 == 0) -1f else 1f
+                    OceanHotspotType.ORCA_HUNTING_GROUNDS -> if (i % 2 == 0) 1f else -1f
+                    else -> if (hash01(sBase, 130 + i) > 0.5f) 1f else -1f
+                }
+                val leapP = if (sp.canLeap) {
+                    when (hotspotType) {
+                        OceanHotspotType.WHALE_SANCTUARY -> 10.5f + hash01(sBase, 150 + i) * 8.5f
+                        OceanHotspotType.ORCA_HUNTING_GROUNDS -> 9.0f + hash01(sBase, 150 + i) * 7.5f
+                        else -> 14.5f + hash01(sBase, 150 + i) * 12.0f
+                    }
+                } else 0f
                 val freq = sp.swimSpeed * (0.78f + hash01(sBase, 170 + i) * 0.38f) / max(1f, sqrt(orbitRx * 0.055f))
+                val phase = if (isConcentrated) {
+                    // Evenly stagger initial phases across [0, 2π] so breaches & surfacing are continuously active!
+                    (i.toFloat() / n) * TWO_PI + hash01(sBase, 190 + i) * 0.55f
+                } else {
+                    hash01(sBase, 190 + i) * TWO_PI
+                }
                 list.add(
                     FishActor(
                         species = sp,
-                        localCx = cos(a) * r * 0.38f,
-                        localCz = sin(a) * r * 0.38f,
+                        localCx = cos(a) * r * (if (isConcentrated) 0.52f else 0.38f),
+                        localCz = sin(a) * r * (if (isConcentrated) 0.52f else 0.38f),
                         orbitRx = orbitRx,
                         orbitRz = orbitRz,
                         orbitFreq = freq,
-                        phase = hash01(sBase, 190 + i) * TWO_PI,
+                        phase = phase,
                         depthBelowWater = depth,
                         scale = sc,
                         tintR = sp.tintR, tintG = sp.tintG, tintB = sp.tintB,
@@ -888,93 +1188,128 @@ object WorldAquaticLifeBuilder {
                 )
             }
             list.sortBy { it.species.shape.ordinal }
-            pods.add(FishSchool(id, WaterHabitat.SALTWATER, cx, cz, OCEAN_WATER_Y, radius, isOcean = true, fish = list))
+            pods.add(FishSchool(id, WaterHabitat.SALTWATER, cx, cz, OCEAN_WATER_Y, radius, isOcean = true, fish = list, hotspotType = hotspotType))
         }
 
-        // 1. HERO WHALE & SHARK SANCTUARY right off Aurelia's SE shore (landmark: "고래·상어 해역"!)
-        val ws = WorldGeography.whaleSeaSite
-        addMegafaunaPod(
-            id = "mega_hero_whale_shark_sea",
-            cx = ws[0], cz = ws[1], radius = 145f,
-            speciesList = arrayOf(
-                FishSpecies.HUMPBACK_WHALE, FishSpecies.HUMPBACK_WHALE, FishSpecies.BLUE_WHALE,
-                FishSpecies.ORCA_WHALE, FishSpecies.ORCA_WHALE,
-                FishSpecies.GREAT_WHITE_SHARK, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.GREAT_WHITE_SHARK,
-                FishSpecies.REEF_SHARK, FishSpecies.REEF_SHARK
-            )
-        )
-        // Patrolling Reef Sharks circling the outer perimeter of the Hero Coral Reef Sanctuary!
+        // 1. CONCENTRATED OCEAN HOTSPOT PODS ("바다 집중 구역") — SIGNATURE SPECIES CONCENTRATION!
+        for (hz in WorldGeography.oceanHotspotZones) {
+            val isHero = hz.id.endsWith("_hero")
+            when (hz.type) {
+                OceanHotspotType.WHALE_SANCTUARY -> {
+                    val total = if (isHero) 24 else 20
+                    val whalePod = Array(total) { idx ->
+                        when {
+                            idx % 3 == 0 -> FishSpecies.BLUE_WHALE
+                            else -> FishSpecies.HUMPBACK_WHALE
+                        }
+                    }
+                    addMegafaunaPod(
+                        id = "mega_hotspot_${hz.id}",
+                        cx = hz.x, cz = hz.z, radius = hz.radius,
+                        speciesList = whalePod,
+                        hotspotType = hz.type,
+                        seedOverride = hz.seed * 83
+                    )
+                }
+                OceanHotspotType.SHARK_TERRITORY -> {
+                    val total = if (isHero) 24 else 22
+                    val sharkPack = Array(total) { idx ->
+                        if (idx % 3 == 0) FishSpecies.REEF_SHARK else FishSpecies.GREAT_WHITE_SHARK
+                    }
+                    addMegafaunaPod(
+                        id = "mega_hotspot_${hz.id}",
+                        cx = hz.x, cz = hz.z, radius = hz.radius,
+                        speciesList = sharkPack,
+                        hotspotType = hz.type,
+                        seedOverride = hz.seed * 83
+                    )
+                }
+                OceanHotspotType.ORCA_HUNTING_GROUNDS -> {
+                    val total = 20
+                    val orcaPack = Array(total) { FishSpecies.ORCA_WHALE }
+                    addMegafaunaPod(
+                        id = "mega_hotspot_${hz.id}",
+                        cx = hz.x, cz = hz.z, radius = hz.radius,
+                        speciesList = orcaPack,
+                        hotspotType = hz.type,
+                        seedOverride = hz.seed * 83
+                    )
+                }
+                OceanHotspotType.TROPICAL_REEF_SWARM -> {
+                    addMegafaunaPod(
+                        id = "mega_hotspot_${hz.id}_perimeter",
+                        cx = hz.x, cz = hz.z, radius = hz.radius * 1.18f,
+                        speciesList = arrayOf(FishSpecies.REEF_SHARK, FishSpecies.REEF_SHARK, FishSpecies.REEF_SHARK),
+                        hotspotType = hz.type,
+                        seedOverride = hz.seed * 83
+                    )
+                }
+                OceanHotspotType.MANTA_RAY_LAGOON,
+                OceanHotspotType.GOLDEN_TUNA_FISHING_GROUND,
+                OceanHotspotType.BLUEFIN_TUNA_ZONE -> {
+                    // Pure Manta Ray / Golden Tuna / Bluefin Tuna showcase zones — no competing megafauna crowding them out!
+                }
+            }
+        }
+
+        // Patrolling Reef Sharks circling the outer perimeter of the Hero Coral Reef Sanctuary
         val heroReef = WorldGeography.coralReefSites[0]
         addMegafaunaPod(
             id = "mega_hero_coral_reef_sharks",
             cx = heroReef.x, cz = heroReef.z, radius = heroReef.radius * 1.15f,
-            speciesList = arrayOf(
-                FishSpecies.REEF_SHARK, FishSpecies.REEF_SHARK, FishSpecies.REEF_SHARK, FishSpecies.REEF_SHARK
-            )
+            speciesList = arrayOf(FishSpecies.REEF_SHARK, FishSpecies.REEF_SHARK, FishSpecies.REEF_SHARK)
         )
 
-        // 2. 8 Offshore Ocean Pods encircling the main coastline perimeter (360°!)
-        val megaSearchStart = if (WorldGeography.isSupercontinentMode) 30000f else 2800f
-        val megaSearchMax = if (WorldGeography.isSupercontinentMode) 84000f else 7600f
-        val megaSearchStep = if (WorldGeography.isSupercontinentMode) 280f else 64f
-        for (k in 0 until 8) {
-            val ang = (k.toFloat() / 8f) * TWO_PI + 0.36f
-            val dx = cos(ang); val dz = sin(ang)
-            var r = megaSearchStart
-            var hitX = 0f; var hitZ = 0f; var found = false
-            while (r < megaSearchMax) {
-                val px = dx * r; val pz = dz * r
-                if (WorldGeography.continentMask(px, pz) < -0.22f) {
-                    hitX = px + dx * 220f
-                    hitZ = pz + dz * 220f
-                    found = true
-                    break
+        // 2. Sparse Ambient Offshore Roamers (only 1-2 solitary roamers per sector so Concentration Zones stand out!)
+        if (WorldGeography.hasLockedCentralVillage) {
+            val megaSearchStart = if (WorldGeography.isSupercontinentMode) 30000f else 2800f
+            val megaSearchMax = if (WorldGeography.isSupercontinentMode) 84000f else 7600f
+            val megaSearchStep = if (WorldGeography.isSupercontinentMode) 280f else 64f
+            for (k in 0 until 6) {
+                val ang = (k.toFloat() / 6f) * TWO_PI + 0.58f
+                val dx = cos(ang); val dz = sin(ang)
+                var r = megaSearchStart
+                var hitX = 0f; var hitZ = 0f; var found = false
+                while (r < megaSearchMax) {
+                    val px = dx * r; val pz = dz * r
+                    if (WorldGeography.continentMask(px, pz) < -0.22f) {
+                        hitX = px + dx * 240f
+                        hitZ = pz + dz * 240f
+                        found = true
+                        break
+                    }
+                    r += megaSearchStep
                 }
-                r += megaSearchStep
-            }
-            if (found) {
-                val spPool = when (k % 3) {
-                    0 -> arrayOf(FishSpecies.HUMPBACK_WHALE, FishSpecies.HUMPBACK_WHALE, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.REEF_SHARK)
-                    1 -> arrayOf(FishSpecies.BLUE_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.REEF_SHARK)
-                    else -> arrayOf(FishSpecies.HUMPBACK_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.REEF_SHARK)
+                if (found && WorldGeography.findOceanHotspotAt(hitX, hitZ, extraRadius = 260f) == null) {
+                    val spPool = when (k % 3) {
+                        0 -> arrayOf(FishSpecies.HUMPBACK_WHALE, FishSpecies.REEF_SHARK)
+                        1 -> arrayOf(FishSpecies.ORCA_WHALE, FishSpecies.GREAT_WHITE_SHARK)
+                        else -> arrayOf(FishSpecies.GREAT_WHITE_SHARK, FishSpecies.REEF_SHARK)
+                    }
+                    addMegafaunaPod("mega_ambient_ring_$k", hitX, hitZ, 115f, spPool)
                 }
-                addMegafaunaPod("mega_aurelia_ring_$k", hitX, hitZ, 130f, spPool)
             }
         }
 
-        // 3. Pelagia Coral Reef & Inter-Continental Deep Ocean Straits + Outer Continent Bays/Fjords
-        val deepSeaZones = arrayOf(
-            // Pelagia Coral Reef Sharks & Migrating Humpbacks
-            Triple("mega_pelagia_reef", floatArrayOf(WorldGeography.PELAGIA_X - 1200f, WorldGeography.PELAGIA_Z + 200f), arrayOf(FishSpecies.HUMPBACK_WHALE, FishSpecies.REEF_SHARK, FishSpecies.REEF_SHARK, FishSpecies.REEF_SHARK, FishSpecies.GREAT_WHITE_SHARK)),
-            // Nordheim Glacial Fjord Sea — Orca Whale Pod & Blue Whale!
-            Triple("mega_nordheim_fjord", floatArrayOf(-12400f + WorldGeography.NORDHEIM_DX, -10800f + WorldGeography.NORDHEIM_DZ), arrayOf(FishSpecies.BLUE_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.GREAT_WHITE_SHARK)),
-            // Solaris Northern Ocean
-            Triple("mega_solaris_sea", floatArrayOf(12800f + WorldGeography.SOLARIS_DX, -7600f + WorldGeography.SOLARIS_DZ), arrayOf(FishSpecies.HUMPBACK_WHALE, FishSpecies.HUMPBACK_WHALE, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.GREAT_WHITE_SHARK)),
-            // Saharania Warm Southern Strait
-            Triple("mega_saharania_sea", floatArrayOf(-10200f + WorldGeography.SAHARANIA_DX, 13200f + WorldGeography.SAHARANIA_DZ), arrayOf(FishSpecies.BLUE_WHALE, FishSpecies.HUMPBACK_WHALE, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.REEF_SHARK, FishSpecies.REEF_SHARK)),
-            // Verdantia Turquoise Tropical Bays
-            Triple("mega_verdantia_sea", floatArrayOf(14800f + WorldGeography.VERDANTIA_DX, 7400f + WorldGeography.VERDANTIA_DZ), arrayOf(FishSpecies.HUMPBACK_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.REEF_SHARK, FishSpecies.REEF_SHARK, FishSpecies.GREAT_WHITE_SHARK)),
-            // All 4 Grand Inter-Continental Ocean Straits
-            Triple("mega_strait_nw", floatArrayOf(-7600f, -5600f), arrayOf(FishSpecies.BLUE_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.GREAT_WHITE_SHARK)),
-            Triple("mega_strait_ne", floatArrayOf(7600f, -5600f), arrayOf(FishSpecies.HUMPBACK_WHALE, FishSpecies.HUMPBACK_WHALE, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.GREAT_WHITE_SHARK)),
-            Triple("mega_strait_sw", floatArrayOf(-7600f, 5600f), arrayOf(FishSpecies.BLUE_WHALE, FishSpecies.HUMPBACK_WHALE, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.REEF_SHARK)),
-            Triple("mega_strait_se", floatArrayOf(7600f, 5600f), arrayOf(FishSpecies.HUMPBACK_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.REEF_SHARK, FishSpecies.REEF_SHARK)),
-            // Sister Continents' Dramatic Bays & Inland Lagoon (Valeria, Sylvania, Avalon, Eldoria)
-            Triple("mega_valeria_bay", floatArrayOf(0f + WorldGeography.VALERIA_DX, -9400f + WorldGeography.VALERIA_DZ), arrayOf(FishSpecies.BLUE_WHALE, FishSpecies.HUMPBACK_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.REEF_SHARK)),
-            Triple("mega_sylvania_gulf", floatArrayOf(0f + WorldGeography.SYLVANIA_DX, 8400f + WorldGeography.SYLVANIA_DZ), arrayOf(FishSpecies.HUMPBACK_WHALE, FishSpecies.HUMPBACK_WHALE, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.REEF_SHARK)),
-            Triple("mega_avalon_gulf", floatArrayOf(-16800f + WorldGeography.AVALON_DX, 3000f + WorldGeography.AVALON_DZ), arrayOf(FishSpecies.BLUE_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.GREAT_WHITE_SHARK)),
-            Triple("mega_eldoria_lagoon", floatArrayOf(22600f + WorldGeography.ELDORIA_DX, 200f + WorldGeography.ELDORIA_DZ), arrayOf(FishSpecies.HUMPBACK_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.REEF_SHARK, FishSpecies.REEF_SHARK, FishSpecies.GREAT_WHITE_SHARK)),
-            // Open-Ocean Uninhabited Atoll & Deep-Sea Migratory Corridors
-            Triple("mega_uninhabited_east_sea", floatArrayOf(27200f, 3400f), arrayOf(FishSpecies.BLUE_WHALE, FishSpecies.HUMPBACK_WHALE, FishSpecies.REEF_SHARK, FishSpecies.REEF_SHARK)),
-            Triple("mega_uninhabited_west_sea", floatArrayOf(-18200f, -2400f), arrayOf(FishSpecies.ORCA_WHALE, FishSpecies.ORCA_WHALE, FishSpecies.GREAT_WHITE_SHARK, FishSpecies.GREAT_WHITE_SHARK))
-        )
-        for ((pid, pos, pool) in deepSeaZones) {
-            var cx = pos[0]; var cz = pos[1]
-            if (WorldGeography.continentMask(cx, cz) > -0.15f) {
-                val moved = findDeepOceanSpot(cx, cz, if (cx >= 0f) -0.7f else 0.7f, if (cz >= 0f) -0.7f else 0.7f)
-                if (moved != null) { cx = moved[0]; cz = moved[1] } else continue
+        // 3. Sparse Inter-Continental Ambient Roamers (NINE_CONTINENTS straits only, avoiding hotspots)
+        if (WorldGeography.currentMapMode == WorldMapMode.NINE_CONTINENTS) {
+            val ambientStraits = arrayOf(
+                Triple("mega_strait_nw", floatArrayOf(-7600f, -5600f), arrayOf(FishSpecies.BLUE_WHALE, FishSpecies.ORCA_WHALE)),
+                Triple("mega_strait_ne", floatArrayOf(7600f, -5600f), arrayOf(FishSpecies.HUMPBACK_WHALE, FishSpecies.GREAT_WHITE_SHARK)),
+                Triple("mega_strait_sw", floatArrayOf(-7600f, 5600f), arrayOf(FishSpecies.HUMPBACK_WHALE, FishSpecies.REEF_SHARK)),
+                Triple("mega_strait_se", floatArrayOf(7600f, 5600f), arrayOf(FishSpecies.ORCA_WHALE, FishSpecies.GREAT_WHITE_SHARK)),
+                Triple("mega_uninhabited_east_sea", floatArrayOf(27200f, 3400f), arrayOf(FishSpecies.BLUE_WHALE, FishSpecies.REEF_SHARK)),
+                Triple("mega_uninhabited_west_sea", floatArrayOf(-18200f, -2400f), arrayOf(FishSpecies.ORCA_WHALE, FishSpecies.GREAT_WHITE_SHARK))
+            )
+            for ((pid, pos, pool) in ambientStraits) {
+                var cx = pos[0]; var cz = pos[1]
+                if (WorldGeography.continentMask(cx, cz) > -0.15f) {
+                    val moved = findDeepOceanSpot(cx, cz, if (cx >= 0f) -0.7f else 0.7f, if (cz >= 0f) -0.7f else 0.7f)
+                    if (moved != null) { cx = moved[0]; cz = moved[1] } else continue
+                }
+                if (WorldGeography.findOceanHotspotAt(cx, cz, extraRadius = 260f) != null) continue
+                addMegafaunaPod(pid, cx, cz, 125f, pool)
             }
-            addMegafaunaPod(pid, cx, cz, 145f, pool)
         }
 
         return pods

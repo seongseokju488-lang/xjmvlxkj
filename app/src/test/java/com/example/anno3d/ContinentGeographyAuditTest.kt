@@ -1,5 +1,7 @@
 package com.example.anno3d
 
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
@@ -943,4 +945,320 @@ class ContinentGeographyAuditTest {
             WorldGeography.setMapMode(prevMode)
         }
     }
+
+    @Test
+    fun oceanConcentrationZonesAreValidAndPopulatedAcrossAllMapModes() {
+        val prevMode = WorldGeography.currentMapMode
+        try {
+            for (mode in WorldMapMode.entries) {
+                WorldGeography.setMapMode(mode)
+                val zones = WorldGeography.oceanHotspotZones
+                assertTrue("Expected at least 8 ocean hotspot zones in $mode, got ${zones.size}", zones.size >= 8)
+
+                // Every single OceanHotspotType must be represented in every map mode
+                val presentTypes = zones.map { it.type }.toSet()
+                for (t in OceanHotspotType.entries) {
+                    assertTrue("Missing OceanHotspotType.$t in $mode", t in presentTypes)
+                }
+
+                val fishSchools = WorldAquaticLifeBuilder.buildFishSchools()
+                val megaPods = WorldAquaticLifeBuilder.buildOceanMegafaunaSchools()
+                val landmarks = WorldGeography.landmarks
+                val halfW = WorldGeography.activeWorldWidth * 0.5f
+                val halfD = WorldGeography.activeWorldDepth * 0.5f
+
+                // Ensure all Ocean Concentration Zones have well-separated centers (no accidental overlap/fallback collision)
+                for (i in zones.indices) {
+                    for (j in i + 1 until zones.size) {
+                        val a = zones[i]
+                        val b = zones[j]
+                        val sep = kotlin.math.hypot((a.x - b.x).toDouble(), (a.z - b.z).toDouble())
+                        assertTrue(
+                            "Ocean hotspots ${a.id} and ${b.id} in $mode overlap too closely (sep=${sep.toInt()}u)",
+                            sep >= 600.0
+                        )
+                    }
+                }
+
+                for (hz in zones) {
+                    // Strictly in bounds and strictly in ocean water
+                    assertTrue("Hotspot ${hz.id} in $mode out of X bounds: ${hz.x}", kotlin.math.abs(hz.x) < halfW)
+                    assertTrue("Hotspot ${hz.id} in $mode out of Z bounds: ${hz.z}", kotlin.math.abs(hz.z) < halfD)
+                    val mask = WorldGeography.continentMask(hz.x, hz.z)
+                    assertTrue(
+                        "Hotspot ${hz.id} (${hz.nameKo}) in $mode must sit in ocean water, got mask=$mask at (${hz.x}, ${hz.z})",
+                        mask < -0.05f
+                    )
+
+                    // Live HUD lookup & World Atlas landmark registration
+                    val (hudTitle, _) = WorldGeography.describeLocation(hz.x, hz.z, hz.viewDistance)
+                    assertEquals("HUD title mismatch for ${hz.id} in $mode", hz.nameKo, hudTitle)
+                    val expectedLmId = if (hz.id == "ocean_zone_whale_hero") "whale_sea" else hz.id
+                    assertTrue(
+                        "Missing ocean hotspot landmark $expectedLmId in $mode",
+                        landmarks.any { it.id == expectedLmId && it.isOceanHotspot }
+                    )
+
+                    // Concentrated species density check
+                    when (hz.type) {
+                        OceanHotspotType.WHALE_SANCTUARY -> {
+                            val pod = megaPods.firstOrNull { it.id == "mega_hotspot_${hz.id}" }
+                            assertNotNull("Missing whale pod for ${hz.id} in $mode", pod)
+                            val whaleCount = pod!!.fish.count { it.species.shape == FishBodyShape.WHALE }
+                            val sharkCount = pod.fish.count { it.species.shape == FishBodyShape.SHARK }
+                            assertTrue("Expected >= 20 concentrated whales in ${hz.id} ($mode), got $whaleCount", whaleCount >= 20)
+                            assertEquals("Whale sanctuary ${hz.id} should not be diluted with sharks", 0, sharkCount)
+                        }
+                        OceanHotspotType.SHARK_TERRITORY -> {
+                            val pod = megaPods.firstOrNull { it.id == "mega_hotspot_${hz.id}" }
+                            assertNotNull("Missing shark pod for ${hz.id} in $mode", pod)
+                            val sharkCount = pod!!.fish.count { it.species.shape == FishBodyShape.SHARK }
+                            val whaleCount = pod.fish.count { it.species.shape == FishBodyShape.WHALE }
+                            assertTrue("Expected >= 22 concentrated sharks in ${hz.id} ($mode), got $sharkCount", sharkCount >= 22)
+                            assertEquals("Shark territory ${hz.id} should not contain whales", 0, whaleCount)
+                        }
+                        OceanHotspotType.ORCA_HUNTING_GROUNDS -> {
+                            val pod = megaPods.firstOrNull { it.id == "mega_hotspot_${hz.id}" }
+                            assertNotNull("Missing orca pod for ${hz.id} in $mode", pod)
+                            val orcaCount = pod!!.fish.count { it.species == FishSpecies.ORCA_WHALE }
+                            assertTrue("Expected >= 20 concentrated orcas in ${hz.id} ($mode), got $orcaCount", orcaCount >= 20)
+                        }
+                        OceanHotspotType.MANTA_RAY_LAGOON -> {
+                            val rayCount = fishSchools
+                                .filter { it.id.contains(hz.id) }
+                                .sumOf { sc -> sc.fish.count { it.species == FishSpecies.MANTA_RAY } }
+                            assertTrue("Expected >= 40 concentrated manta rays in ${hz.id} ($mode), got $rayCount", rayCount >= 40)
+                        }
+                        OceanHotspotType.GOLDEN_TUNA_FISHING_GROUND -> {
+                            val pelagicCount = fishSchools
+                                .filter { it.id.contains(hz.id) }
+                                .sumOf { it.fish.size }
+                            assertTrue("Expected >= 120 concentrated pelagic fish in ${hz.id} ($mode), got $pelagicCount", pelagicCount >= 120)
+                        }
+                        OceanHotspotType.BLUEFIN_TUNA_ZONE -> {
+                            val bluefinCount = fishSchools
+                                .filter { it.id.contains(hz.id) }
+                                .sumOf { sc -> sc.fish.count { it.species == FishSpecies.BLUEFIN_TUNA } }
+                            val totalCount = fishSchools
+                                .filter { it.id.contains(hz.id) }
+                                .sumOf { it.fish.size }
+                            assertTrue("Expected >= 96 pure concentrated Bluefin Tuna in ${hz.id} ($mode), got $bluefinCount", bluefinCount >= 96)
+                            assertEquals("Bluefin Tuna zone ${hz.id} should contain pure Bluefin Tuna schools", totalCount, bluefinCount)
+                        }
+                        OceanHotspotType.TROPICAL_REEF_SWARM -> {
+                            val reefCount = fishSchools
+                                .filter { it.id.contains(hz.id) }
+                                .sumOf { it.fish.size }
+                            assertTrue("Expected >= 110 concentrated tropical reef fish in ${hz.id} ($mode), got $reefCount", reefCount >= 110)
+                        }
+                    }
+                }
+            }
+        } finally {
+            WorldGeography.setMapMode(prevMode)
+        }
+    }
+
+    @Test
+    fun freshwaterConcentrationZonesAreValidAndPopulatedAcrossAllMapModes() {
+        val prevMode = WorldGeography.currentMapMode
+        try {
+            for (mode in WorldMapMode.entries) {
+                WorldGeography.setMapMode(mode)
+                val zones = WorldGeography.freshwaterHotspotZones
+                assertTrue("Expected at least 8 freshwater hotspot zones in $mode, got ${zones.size}", zones.size >= 8)
+
+                // Every single FreshwaterHotspotType must be represented in every map mode
+                val presentTypes = zones.map { it.type }.toSet()
+                for (t in FreshwaterHotspotType.entries) {
+                    assertTrue("Missing FreshwaterHotspotType.$t in $mode", t in presentTypes)
+                }
+
+                val fishSchools = WorldAquaticLifeBuilder.buildFishSchools()
+                val landmarks = WorldGeography.landmarks
+                val halfW = WorldGeography.activeWorldWidth * 0.5f
+                val halfD = WorldGeography.activeWorldDepth * 0.5f
+
+                // Ensure all Freshwater Concentration Zones are separated cleanly
+                for (i in zones.indices) {
+                    for (j in i + 1 until zones.size) {
+                        val a = zones[i]
+                        val b = zones[j]
+                        val sep = kotlin.math.hypot((a.x - b.x).toDouble(), (a.z - b.z).toDouble())
+                        assertTrue(
+                            "Freshwater hotspots ${a.id} and ${b.id} in $mode overlap too closely (sep=${sep.toInt()}u)",
+                            sep >= 180.0
+                        )
+                    }
+                }
+
+                for (fz in zones) {
+                    assertTrue("Freshwater hotspot ${fz.id} in $mode out of X bounds: ${fz.x}", kotlin.math.abs(fz.x) < halfW)
+                    assertTrue("Freshwater hotspot ${fz.id} in $mode out of Z bounds: ${fz.z}", kotlin.math.abs(fz.z) < halfD)
+                    val mask = WorldGeography.continentMask(fz.x, fz.z)
+                    assertTrue(
+                        "Freshwater hotspot ${fz.id} (${fz.nameKo}) in $mode must sit inland on continent/freshwater, got mask=$mask at (${fz.x}, ${fz.z})",
+                        mask > 0.0f
+                    )
+
+                    val (hudTitle, _) = WorldGeography.describeLocation(fz.x, fz.z, fz.viewDistance)
+                    assertEquals("HUD title mismatch for ${fz.id} in $mode", fz.nameKo, hudTitle)
+                    assertTrue(
+                        "Missing freshwater hotspot landmark ${fz.id} in $mode",
+                        landmarks.any { it.id == fz.id && it.isFreshwaterHotspot && !it.isOceanHotspot }
+                    )
+
+                    val zoneSchools = fishSchools.filter { it.id.contains(fz.id) }
+                    assertTrue("Expected freshwater hotspot schools for ${fz.id} ($mode)", zoneSchools.isNotEmpty())
+                    assertTrue("All schools in ${fz.id} must be strictly FRESHWATER", zoneSchools.all { it.habitat == WaterHabitat.FRESHWATER && !it.isOcean })
+
+                    when (fz.type) {
+                        FreshwaterHotspotType.KOI_SANCTUARY -> {
+                            val koiCount = zoneSchools.sumOf { sc -> sc.fish.count { it.species == FishSpecies.KOI_CARP } }
+                            assertTrue("Expected >= 60 concentrated Koi Carp in ${fz.id} ($mode), got $koiCount", koiCount >= 60)
+                        }
+                        FreshwaterHotspotType.SALMON_RUN -> {
+                            val salmonCount = zoneSchools.sumOf { sc -> sc.fish.count { it.species == FishSpecies.RIVER_SALMON } }
+                            assertTrue("Expected >= 80 concentrated River Salmon in ${fz.id} ($mode), got $salmonCount", salmonCount >= 80)
+                        }
+                        FreshwaterHotspotType.STURGEON_DEEP -> {
+                            val sturgeonCount = zoneSchools.sumOf { sc -> sc.fish.count { it.species == FishSpecies.RIVER_STURGEON } }
+                            assertTrue("Expected >= 24 concentrated River Sturgeon in ${fz.id} ($mode), got $sturgeonCount", sturgeonCount >= 24)
+                        }
+                        FreshwaterHotspotType.TROUT_RAPIDS -> {
+                            val troutCount = zoneSchools.sumOf { sc -> sc.fish.count { it.species == FishSpecies.RAINBOW_TROUT } }
+                            assertTrue("Expected >= 60 concentrated Rainbow Trout in ${fz.id} ($mode), got $troutCount", troutCount >= 60)
+                        }
+                        FreshwaterHotspotType.MANDARIN_PERCH_HAVEN -> {
+                            val perchCount = zoneSchools.sumOf { sc -> sc.fish.count { it.species == FishSpecies.MANDARIN_PERCH } }
+                            assertTrue("Expected >= 55 concentrated Mandarin Perch in ${fz.id} ($mode), got $perchCount", perchCount >= 55)
+                        }
+                    }
+                }
+            }
+        } finally {
+            WorldGeography.setMapMode(prevMode)
+        }
+    }
+
+    @Test
+    fun wildlifeConcentrationZonesAreValidAndPopulatedAcrossAllMapModes() {
+        val meshes = WorldWildlifeBuilder.buildWildlifeUnitMeshes()
+        assertTrue("Bear mesh vertices must be non-empty", meshes.bearVerts.isNotEmpty())
+        assertEquals("Bear mesh must be 11-float aligned", 0, meshes.bearVerts.size % 11)
+        assertTrue("Rabbit mesh vertices must be non-empty", meshes.rabbitVerts.isNotEmpty())
+        assertEquals("Rabbit mesh must be 11-float aligned", 0, meshes.rabbitVerts.size % 11)
+
+        val prevMode = WorldGeography.currentMapMode
+        try {
+            for (mode in WorldMapMode.entries) {
+                WorldGeography.setMapMode(mode)
+                val zones = WorldGeography.wildlifeHotspotZones
+                assertTrue("Expected at least 8 wildlife hotspot zones in $mode, got ${zones.size}", zones.size >= 8)
+
+                val bearZones = zones.filter { it.type == WildlifeHotspotType.BEAR_TERRITORY }
+                val rabbitZones = zones.filter { it.type == WildlifeHotspotType.RABBIT_WARREN }
+                assertTrue("Expected at least 4 BEAR_TERRITORY zones in $mode, got ${bearZones.size}", bearZones.size >= 4)
+                assertTrue("Expected at least 4 RABBIT_WARREN zones in $mode, got ${rabbitZones.size}", rabbitZones.size >= 4)
+
+                val wildlifeGroups = WorldWildlifeBuilder.buildWildlifeGroups()
+                val landmarks = WorldGeography.landmarks
+                val halfW = WorldGeography.activeWorldWidth * 0.5f
+                val halfD = WorldGeography.activeWorldDepth * 0.5f
+
+                // Ensure all Wildlife Concentration Zones are cleanly separated
+                for (i in zones.indices) {
+                    for (j in i + 1 until zones.size) {
+                        val a = zones[i]
+                        val b = zones[j]
+                        val sep = kotlin.math.hypot((a.x - b.x).toDouble(), (a.z - b.z).toDouble())
+                        assertTrue(
+                            "Wildlife hotspots ${a.id} and ${b.id} in $mode overlap too closely (sep=${sep.toInt()}u)",
+                            sep >= 180.0
+                        )
+                    }
+                }
+
+                for (wz in zones) {
+                    assertTrue("Wildlife hotspot ${wz.id} in $mode out of X bounds: ${wz.x}", kotlin.math.abs(wz.x) < halfW)
+                    assertTrue("Wildlife hotspot ${wz.id} in $mode out of Z bounds: ${wz.z}", kotlin.math.abs(wz.z) < halfD)
+                    val mask = WorldGeography.continentMask(wz.x, wz.z)
+                    assertTrue(
+                        "Wildlife hotspot ${wz.id} (${wz.nameKo}) in $mode must sit on dry inland terrain, got mask=$mask at (${wz.x}, ${wz.z})",
+                        mask > 0.08f
+                    )
+                    val sample = WorldGeography.sampleTerrain(wz.x, wz.z)
+                    assertEquals(
+                        "Wildlife hotspot ${wz.id} (${wz.nameKo}) in $mode must have zero waterDepth",
+                        0f,
+                        sample.waterDepth,
+                        0.001f
+                    )
+
+                    val (hudTitle, _) = WorldGeography.describeLocation(wz.x, wz.z, wz.viewDistance)
+                    assertEquals("HUD title mismatch for ${wz.id} in $mode", wz.nameKo, hudTitle)
+                    assertTrue(
+                        "Missing wildlife hotspot landmark ${wz.id} in $mode",
+                        landmarks.any {
+                            it.id == wz.id && it.isWildlifeHotspot && !it.isOceanHotspot && !it.isFreshwaterHotspot
+                        }
+                    )
+
+                    val zoneGroups = wildlifeGroups.filter { it.id.contains(wz.id) }
+                    assertTrue("Expected wildlife herd for ${wz.id} ($mode)", zoneGroups.isNotEmpty())
+                    val actorCount = zoneGroups.sumOf { it.animals.size }
+                    when (wz.type) {
+                        WildlifeHotspotType.BEAR_TERRITORY -> {
+                            assertTrue("Expected >= 22 bears in ${wz.id} ($mode), got $actorCount", actorCount >= 22)
+                            assertTrue(
+                                "All animals in ${wz.id} ($mode) must have BEAR body shape",
+                                zoneGroups.all { g -> g.animals.all { it.species.shape == WildlifeBodyShape.BEAR } }
+                            )
+                        }
+                        WildlifeHotspotType.RABBIT_WARREN -> {
+                            assertTrue("Expected >= 54 rabbits in ${wz.id} ($mode), got $actorCount", actorCount >= 54)
+                            assertTrue(
+                                "All animals in ${wz.id} ($mode) must have RABBIT body shape",
+                                zoneGroups.all { g -> g.animals.all { it.species.shape == WildlifeBodyShape.RABBIT } }
+                            )
+                        }
+                    }
+                }
+            }
+        } finally {
+            WorldGeography.setMapMode(prevMode)
+        }
+    }
+
+    @Test
+    fun verifySolarisHasNoMountains() {
+        val prevMode = WorldGeography.currentMapMode
+        try {
+            WorldGeography.setMapMode(WorldMapMode.NINE_CONTINENTS)
+            var maxH = -999f
+            var landSamples = 0
+            var alpineHits = 0
+            var z = WorldGeography.TIER5_MIN_Z + 200f
+            while (z <= WorldGeography.TIER5_MAX_Z - 200f) {
+                var x = WorldGeography.TIER5_MIN_X + 200f
+                while (x <= WorldGeography.TIER5_MAX_X - 200f) {
+                    val s = WorldGeography.sampleTerrain(x, z)
+                    if (s.height > 0f) {
+                        landSamples++
+                        if (s.height > maxH) maxH = s.height
+                        if (s.biome == WorldBiome.ALPINE_MOUNTAIN) alpineHits++
+                    }
+                    x += 250f
+                }
+                z += 250f
+            }
+            assertTrue("Expected substantial dry land on Solaris, got $landSamples", landSamples > 400)
+            assertEquals("Solaris must have ZERO alpine mountain cells", 0, alpineHits)
+            assertTrue("Solaris max elevation must stay low/flat (< 65u), got $maxH", maxH < 65f)
+        } finally {
+            WorldGeography.setMapMode(prevMode)
+        }
+    }
 }
+
+

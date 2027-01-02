@@ -42,6 +42,82 @@ enum class WorldBiome(val labelKo: String) {
     GLACIER_ICE("빙하 · 극지 만년빙")
 }
 
+enum class OceanHotspotType(
+    val badgeKo: String,
+    val accentHex: Long,
+    val defaultViewDistance: Float
+) {
+    WHALE_SANCTUARY("고래 출몰", 0xFF2B8CE6, 215f),
+    SHARK_TERRITORY("상어 출몰", 0xFFE5534B, 185f),
+    ORCA_HUNTING_GROUNDS("범고래 출몰", 0xFF5D76F2, 195f),
+    MANTA_RAY_LAGOON("가오리 군무", 0xFF24D2CC, 155f),
+    GOLDEN_TUNA_FISHING_GROUND("황금 어장", 0xFFF2BC46, 165f),
+    BLUEFIN_TUNA_ZONE("참다랑어 출몰", 0xFF1E7BE8, 168f),
+    TROPICAL_REEF_SWARM("열대어 군집", 0xFFFF7090, 145f)
+}
+
+data class OceanHotspotZone(
+    val id: String,
+    val type: OceanHotspotType,
+    val nameKo: String,
+    val subtitleKo: String,
+    val x: Float,
+    val z: Float,
+    val radius: Float,
+    val accentHex: Long = type.accentHex,
+    val viewDistance: Float = type.defaultViewDistance,
+    val seed: Int = 900
+)
+
+enum class FreshwaterHotspotType(
+    val badgeKo: String,
+    val accentHex: Long,
+    val defaultViewDistance: Float
+) {
+    KOI_SANCTUARY("비단잉어 구역", 0xFFFF6B35, 132f),
+    SALMON_RUN("강 연어 회유", 0xFFFA7B6E, 148f),
+    STURGEON_DEEP("철갑상어 구역", 0xFF5D8AA8, 152f),
+    TROUT_RAPIDS("무지개 송어 구역", 0xFF3EC7D6, 144f),
+    MANDARIN_PERCH_HAVEN("황금 쏘가리 구역", 0xFFE8B838, 138f)
+}
+
+data class FreshwaterHotspotZone(
+    val id: String,
+    val type: FreshwaterHotspotType,
+    val nameKo: String,
+    val subtitleKo: String,
+    val x: Float,
+    val z: Float,
+    val waterY: Float,
+    val radius: Float,
+    val accentHex: Long = type.accentHex,
+    val viewDistance: Float = type.defaultViewDistance,
+    val seed: Int = 9500
+)
+
+enum class WildlifeHotspotType(
+    val badgeKo: String,
+    val accentHex: Long,
+    val defaultViewDistance: Float
+) {
+    BEAR_TERRITORY("곰 출몰", 0xFFC47A3C, 138f),
+    RABBIT_WARREN("토끼 구역", 0xFFF29EC4, 118f)
+}
+
+data class WildlifeHotspotZone(
+    val id: String,
+    val type: WildlifeHotspotType,
+    val nameKo: String,
+    val subtitleKo: String,
+    val x: Float,
+    val z: Float,
+    val radius: Float,
+    val isColdBiome: Boolean = false,
+    val accentHex: Long = type.accentHex,
+    val viewDistance: Float = type.defaultViewDistance,
+    val seed: Int = 9700
+)
+
 data class WorldLandmarkPoint(
     val id: String,
     val nameKo: String,
@@ -49,7 +125,10 @@ data class WorldLandmarkPoint(
     val x: Float,
     val z: Float,
     val viewDistance: Float,
-    val accentHex: Long
+    val accentHex: Long,
+    val isOceanHotspot: Boolean = false,
+    val isFreshwaterHotspot: Boolean = false,
+    val isWildlifeHotspot: Boolean = false
 )
 
 data class TerrainSample(
@@ -191,6 +270,92 @@ class ExpandedLakeSpec(
 
     val waterY: Float by lazy {
         WorldGeography.calibrateExpandedLakeWaterY(this)
+    }
+}
+
+/**
+ * Procedural Mountain Canyon & Towering Waterfall specification carved directly into alpine mountain ranges.
+ * Local coordinates along the canyon axis:
+ * - s in [-headLength, 0]: high-altitude alpine feeder gorge channeling meltwater to the waterfall crest
+ * - s = 0: vertical granite waterfall cliff lip (lipX, lipZ, lipElev)
+ * - s = poolOffset: deeply recessed circular turquoise plunge pool (poolX, poolZ, poolWaterY)
+ * - s in [poolOffset, gorgeLength]: steep-walled, winding stratified rocky canyon gorge exiting to foothills
+ */
+class MountainCanyonSpec(
+    val id: String,
+    val nameKo: String,
+    val subtitleKo: String,
+    val lipX: Float,
+    val lipZ: Float,
+    val dirX: Float,
+    val dirZ: Float,
+    val headLength: Float,
+    val gorgeLength: Float,
+    val canyonHalfW: Float,
+    val poolOffset: Float,
+    val poolRadius: Float,
+    val lipElev: Float,
+    val poolWaterY: Float,
+    val mouthWaterY: Float,
+    val isAurelia: Boolean,
+    val seed: Int
+) {
+    val perpX: Float = -dirZ
+    val perpZ: Float = dirX
+    val poolX: Float = lipX + dirX * poolOffset
+    val poolZ: Float = lipZ + dirZ * poolOffset
+    val mouthX: Float = lipX + dirX * gorgeLength
+    val mouthZ: Float = lipZ + dirZ * gorgeLength
+    val waterfallDropH: Float = max(18f, lipElev - poolWaterY)
+    val rimExtent: Float = max(canyonHalfW * 2.85f, poolRadius * 2.25f)
+
+    val minX: Float
+    val maxX: Float
+    val minZ: Float
+    val maxZ: Float
+
+    init {
+        val headX = lipX - dirX * (headLength + canyonHalfW)
+        val headZ = lipZ - dirZ * (headLength + canyonHalfW)
+        val endX = lipX + dirX * (gorgeLength + canyonHalfW)
+        val endZ = lipZ + dirZ * (gorgeLength + canyonHalfW)
+        val pad = rimExtent + canyonHalfW * 1.15f
+        minX = min(min(headX, lipX), endX) - pad
+        maxX = max(max(headX, lipX), endX) + pad
+        minZ = min(min(headZ, lipZ), endZ) - pad
+        maxZ = max(max(headZ, lipZ), endZ) + pad
+    }
+
+    /** Organic S-curve canyon floor meander downstream of the plunge pool. */
+    fun meanderAt(s: Float): Float {
+        if (s <= poolOffset * 0.65f) return 0f
+        val span = max(1f, gorgeLength - poolOffset * 0.65f)
+        val u = ((s - poolOffset * 0.65f) / span).coerceIn(0f, 1f)
+        val env = smoothStep01(u / 0.28f) * (1f - 0.35f * smoothStep01((u - 0.72f) / 0.28f))
+        val phase = (seed % 19) * 0.43f
+        return (sin(u * 4.1f + phase) * 0.58f + sin(u * 7.8f - phase * 0.7f) * 0.22f) * canyonHalfW * 0.88f * env
+    }
+
+    /** World coordinates of the canyon centerline at longitudinal station s. */
+    fun centerX(s: Float): Float = lipX + dirX * s + perpX * meanderAt(s)
+    fun centerZ(s: Float): Float = lipZ + dirZ * s + perpZ * meanderAt(s)
+
+    /** Water surface height along the upper feeder stream (s <= 0) or lower canyon gorge (s >= poolOffset). */
+    fun upperWaterYAt(s: Float): Float {
+        val u = ((-s) / max(1f, headLength)).coerceIn(0f, 1f)
+        return (lipElev - 2.6f) + u * (if (isAurelia) 16f else 24f)
+    }
+
+    fun lowerWaterYAt(s: Float): Float {
+        if (s <= poolOffset) return poolWaterY
+        val span = max(1f, gorgeLength - poolOffset)
+        val u = ((s - poolOffset) / span).coerceIn(0f, 1f)
+        return poolWaterY + (mouthWaterY - poolWaterY) * (u * 0.78f + u * u * 0.22f)
+    }
+
+    private fun smoothStep01(t: Float): Float {
+        val c = t.coerceIn(0f, 1f)
+        return c * c * (3f - 2f * c)
     }
 }
 
@@ -453,10 +618,23 @@ object WorldGeography {
     val isCentralSeaMode: Boolean
         get() = activeMapMode == WorldMapMode.CENTRAL_SEA
 
+    val isFourContinentsMode: Boolean
+        get() = activeMapMode == WorldMapMode.FOUR_CONTINENTS
+
+    val isDonutContinentMode: Boolean
+        get() = activeMapMode == WorldMapMode.DONUT_CONTINENT
+
+    val hasLockedCentralVillage: Boolean
+        get() = activeMapMode != WorldMapMode.CENTRAL_SEA &&
+            activeMapMode != WorldMapMode.FOUR_CONTINENTS &&
+            activeMapMode != WorldMapMode.DONUT_CONTINENT
+
     val isTemperateUnifiedStyle: Boolean
         get() = activeMapMode == WorldMapMode.SUPERCONTINENT ||
             activeMapMode == WorldMapMode.REAL_EARTH ||
-            activeMapMode == WorldMapMode.CENTRAL_SEA
+            activeMapMode == WorldMapMode.CENTRAL_SEA ||
+            activeMapMode == WorldMapMode.FOUR_CONTINENTS ||
+            activeMapMode == WorldMapMode.DONUT_CONTINENT
 
     private val mapModeLock = Any()
 
@@ -553,6 +731,8 @@ object WorldGeography {
         WorldMapMode.SUPERCONTINENT -> SUPER_WORLD_WIDTH
         WorldMapMode.REAL_EARTH -> RealEarthSpec.WORLD_WIDTH
         WorldMapMode.CENTRAL_SEA -> CentralSeaSpec.WORLD_WIDTH
+        WorldMapMode.FOUR_CONTINENTS -> FourContinentsSpec.WORLD_WIDTH
+        WorldMapMode.DONUT_CONTINENT -> DonutContinentSpec.WORLD_WIDTH
         WorldMapMode.NINE_CONTINENTS -> WORLD_WIDTH
     }
 
@@ -560,6 +740,8 @@ object WorldGeography {
         WorldMapMode.SUPERCONTINENT -> SUPER_WORLD_DEPTH
         WorldMapMode.REAL_EARTH -> RealEarthSpec.WORLD_DEPTH
         WorldMapMode.CENTRAL_SEA -> CentralSeaSpec.WORLD_DEPTH
+        WorldMapMode.FOUR_CONTINENTS -> FourContinentsSpec.WORLD_DEPTH
+        WorldMapMode.DONUT_CONTINENT -> DonutContinentSpec.WORLD_DEPTH
         WorldMapMode.NINE_CONTINENTS -> WORLD_DEPTH
     }
 
@@ -571,6 +753,101 @@ object WorldGeography {
         get() = activeWorldWidth * 0.5f
     val activeHalfD: Float
         get() = activeWorldDepth * 0.5f
+
+    /**
+     * Exact single-world cylindrical East-West wrap render partition around the current camera target.
+     * Ensures the rendered world ALWAYS spans strictly one full map width [targetX - halfW, targetX + halfW]:
+     *  - Near the right edge (+halfW), Pass 1 renders the LEFT side of the map seamlessly past +halfW (+W shift).
+     *  - Near the left edge (-halfW), Pass 1 renders the RIGHT side of the map seamlessly past -halfW (-W shift).
+     *  - Pass 0 and Pass 1 partition cleanly at the opposite antipode (antiX) so NO continent is ever duplicated!
+     */
+    data class WorldWrapPassPlan(
+        val hasWrapPass: Boolean,
+        val pass0MinX: Float,
+        val pass0MaxX: Float,
+        val wrapShiftX: Double,
+        val pass1MinX: Float,
+        val pass1MaxX: Float
+    )
+
+    /** Wraps an arbitrary horizontal world X coordinate seamlessly into [-worldWidth/2, +worldWidth/2). */
+    fun wrapWorldX(x: Double, worldWidth: Double = activeWorldWidth.toDouble()): Double {
+        if (!x.isFinite() || worldWidth <= 0.0) return 0.0
+        val hw = worldWidth * 0.5
+        var r = (x + hw) % worldWidth
+        if (r < 0.0) r += worldWidth
+        return r - hw
+    }
+
+    /** Float overload of [wrapWorldX] wrapping X into [-worldWidth/2, +worldWidth/2). */
+    fun wrapWorldX(x: Float, worldWidth: Float = activeWorldWidth): Float =
+        wrapWorldX(x.toDouble(), worldWidth.toDouble()).toFloat()
+
+    /** Shortest signed horizontal displacement from [fromX] to [toX] across the cylindrical East-West seam. */
+    fun shortestWrappedDeltaX(
+        fromX: Double,
+        toX: Double,
+        worldWidth: Double = activeWorldWidth.toDouble()
+    ): Double {
+        if (!fromX.isFinite() || !toX.isFinite() || worldWidth <= 0.0) return 0.0
+        val hw = worldWidth * 0.5
+        var d = (toX - fromX) % worldWidth
+        if (d > hw) d -= worldWidth
+        if (d < -hw) d += worldWidth
+        return d
+    }
+
+    /** Float overload of [shortestWrappedDeltaX]. */
+    fun shortestWrappedDeltaX(
+        fromX: Float,
+        toX: Float,
+        worldWidth: Float = activeWorldWidth
+    ): Float = shortestWrappedDeltaX(fromX.toDouble(), toX.toDouble(), worldWidth.toDouble()).toFloat()
+
+    /**
+     * Computes the exact non-overlapping two-pass cylindrical wrap partition centered on [targetX].
+     * Guarantees zero copy-paste duplication and zero seam gap/overlap across the East-West boundary.
+     */
+    fun computeWrapPassPlan(
+        targetX: Double,
+        worldWidth: Double = activeWorldWidth.toDouble()
+    ): WorldWrapPassPlan {
+        val wrappedX = wrapWorldX(targetX, worldWidth)
+        val hw = worldWidth * 0.5
+        if (abs(wrappedX) < 1e-3) {
+            return WorldWrapPassPlan(
+                hasWrapPass = false,
+                pass0MinX = -1e9f,
+                pass0MaxX = 1e9f,
+                wrapShiftX = 0.0,
+                pass1MinX = 0f,
+                pass1MaxX = 0f
+            )
+        }
+        return if (wrappedX > 0.0) {
+            // Camera is east of center: left side [-halfW .. antiX] appears seamlessly past the right edge (+W)
+            val antiX = (wrappedX - hw).toFloat()
+            WorldWrapPassPlan(
+                hasWrapPass = true,
+                pass0MinX = antiX,
+                pass0MaxX = 1e9f,
+                wrapShiftX = worldWidth,
+                pass1MinX = -1e9f,
+                pass1MaxX = antiX
+            )
+        } else {
+            // Camera is west of center: right side [antiX .. +halfW] appears seamlessly past the left edge (-W)
+            val antiX = (wrappedX + hw).toFloat()
+            WorldWrapPassPlan(
+                hasWrapPass = true,
+                pass0MinX = -1e9f,
+                pass0MaxX = antiX,
+                wrapShiftX = -worldWidth,
+                pass1MinX = antiX,
+                pass1MaxX = 1e9f
+            )
+        }
+    }
 
     // =========================================================================
     // TRUE RANDOM (X, Z) COORDINATE WORLD LAYOUT GENERATOR
@@ -1149,6 +1426,14 @@ object WorldGeography {
     const val TAVERN_HALF_W = 19.5f
     const val TAVERN_HALF_D = 15.5f
 
+    // Anno 1800 Royal Archaeologist Academy & Excavation Training Institute ("아노 고고학자 양성소")
+    // Anchoring the sunlit East Academic Terrace inside the Aurelia Citadel Wall
+    // (south of Glassworks, east of Medical Clinic, connecting directly to the NE Academic Loop).
+    const val ARCHAEOLOGY_ACADEMY_X = 210f
+    const val ARCHAEOLOGY_ACADEMY_Z = -44f
+    const val ARCHAEOLOGY_ACADEMY_HALF_W = 22.0f
+    const val ARCHAEOLOGY_ACADEMY_HALF_D = 18.0f
+
     // Anno 1800 Grand Maritime Trading Post ("아노 무역소"), Riverfront Harbor ("아노 항구") & Imperial Shipyard ("아노 조선소")
     // Anchored side-by-side along the west bank of the southbound river directly east of the locked village (river_south_sea).
     const val TRADING_POST_RIVER_T = 0.142f
@@ -1230,7 +1515,7 @@ object WorldGeography {
     val shipyardSite: RiverfrontSitePose get() = shipyardSiteCache.get()
 
     fun isNearHarborOrShipyard(x: Float, z: Float, extraPad: Float = 0f): Boolean {
-        if (isCentralSeaMode) return false
+        if (!hasLockedCentralVillage) return false
         if (x < 900f || x > 1480f || z < -60f || z > 620f) return false
         val r = 46f + extraPad
         val r2 = r * r
@@ -1267,7 +1552,45 @@ object WorldGeography {
         val dz = sin(angleRad)
         var bestX: Float
         var bestZ: Float
-        if (isCentralSeaMode) {
+        if (isFourContinentsMode) {
+            // Anchor coastal facilities along NW Capital Continent's sunlit beaches facing the Crossroads & Straits
+            val c = FourContinentsSpec.NW
+            val shorePt = FourContinentsSpec.pointRelativeToCoast(c, angleRad, offsetInland = 180f)
+            bestX = shorePt[0]
+            bestZ = shorePt[1]
+            var inlandDist = 180f
+            while (inlandDist < 5_800f) {
+                val pt = FourContinentsSpec.pointRelativeToCoast(c, angleRad, offsetInland = inlandDist)
+                val px = pt[0]
+                val pz = pt[1]
+                val m = continentMask(px, pz)
+                val s = sampleTerrain(px, pz)
+                if (m >= inlandMask && s.waterDepth <= 0f && s.height >= 1.4f && !isNearAnyExpandedRiver(px, pz, 110f)) {
+                    bestX = px
+                    bestZ = pz
+                    break
+                }
+                inlandDist += 44f
+            }
+        } else if (isDonutContinentMode) {
+            // Circular inner sea sits at center (r < INNER_SEA_RADIUS) and the ultra-large donut landmass rings it outward:
+            // march radially OUTWARD from the inner sea edge until we reach the sunlit coastal terrace!
+            var siteR = DonutContinentSpec.INNER_SEA_RADIUS - 320f
+            bestX = dx * (DonutContinentSpec.INNER_SEA_RADIUS + 680f)
+            bestZ = dz * (DonutContinentSpec.INNER_SEA_RADIUS + 680f)
+            while (siteR < DonutContinentSpec.INNER_SEA_RADIUS + 6800f) {
+                val px = dx * siteR
+                val pz = dz * siteR
+                val m = continentMask(px, pz)
+                val s = sampleTerrain(px, pz)
+                if (m >= inlandMask && s.waterDepth <= 0f && s.height >= 1.4f && !isNearAnyExpandedRiver(px, pz, 110f)) {
+                    bestX = px
+                    bestZ = pz
+                    break
+                }
+                siteR += 36f
+            }
+        } else if (isCentralSeaMode) {
             // Circular inland sea sits at center (r < SEA_RADIUS) and land surrounds it outward:
             // march radially OUTWARD from the inner sea edge until we reach the sunlit coastal terrace!
             var siteR = CentralSeaSpec.SEA_RADIUS - 320f
@@ -1290,25 +1613,25 @@ object WorldGeography {
             val maxR = when (activeMapMode) {
                 WorldMapMode.REAL_EARTH -> 110000f
                 WorldMapMode.SUPERCONTINENT -> 78000f
-                WorldMapMode.CENTRAL_SEA -> 9800f
+                WorldMapMode.CENTRAL_SEA, WorldMapMode.FOUR_CONTINENTS, WorldMapMode.DONUT_CONTINENT -> 9800f
                 WorldMapMode.NINE_CONTINENTS -> 7200f
             }
             val marchStep = when (activeMapMode) {
                 WorldMapMode.REAL_EARTH -> 160f
                 WorldMapMode.SUPERCONTINENT -> 96f
-                WorldMapMode.CENTRAL_SEA -> 24f
+                WorldMapMode.CENTRAL_SEA, WorldMapMode.FOUR_CONTINENTS, WorldMapMode.DONUT_CONTINENT -> 24f
                 WorldMapMode.NINE_CONTINENTS -> 16f
             }
             var shoreR = when (activeMapMode) {
                 WorldMapMode.REAL_EARTH -> 52000f
                 WorldMapMode.SUPERCONTINENT -> 45000f
-                WorldMapMode.CENTRAL_SEA -> CentralSeaSpec.SEA_RADIUS
+                WorldMapMode.CENTRAL_SEA, WorldMapMode.FOUR_CONTINENTS, WorldMapMode.DONUT_CONTINENT -> CentralSeaSpec.SEA_RADIUS
                 WorldMapMode.NINE_CONTINENTS -> 4200f
             }
             var r = when (activeMapMode) {
                 WorldMapMode.REAL_EARTH -> 10000f
                 WorldMapMode.SUPERCONTINENT -> 24000f
-                WorldMapMode.CENTRAL_SEA -> 6400f
+                WorldMapMode.CENTRAL_SEA, WorldMapMode.FOUR_CONTINENTS, WorldMapMode.DONUT_CONTINENT -> 6400f
                 WorldMapMode.NINE_CONTINENTS -> 2400f
             }
             while (r < maxR) {
@@ -1374,22 +1697,1258 @@ object WorldGeography {
 
     /** Sunlit deep coastal ocean sanctuary directly seaward of the SE shore for whales & sharks. */
     private val whaleSeaSiteCache = ModeCached {
-        if (isCentralSeaMode) {
+        if (!hasLockedCentralVillage) {
             return@ModeCached floatArrayOf(280f, -180f)
         }
         val sp = saltPanSite
-        var wx = sp.centerX + sp.toSeaX * 420f
-        var wz = sp.centerZ + sp.toSeaZ * 420f
-        for (step in 0..24) {
-            val px = sp.centerX + sp.toSeaX * (340f + step * 55f)
-            val pz = sp.centerZ + sp.toSeaZ * (340f + step * 55f)
+        val stepDist = when (activeMapMode) {
+            WorldMapMode.REAL_EARTH -> 240f
+            WorldMapMode.SUPERCONTINENT -> 180f
+            WorldMapMode.CENTRAL_SEA, WorldMapMode.FOUR_CONTINENTS, WorldMapMode.DONUT_CONTINENT -> 80f
+            WorldMapMode.NINE_CONTINENTS -> 55f
+        }
+        for (step in 0..48) {
+            val dist = 340f + step * stepDist
+            val px = sp.centerX + sp.toSeaX * dist
+            val pz = sp.centerZ + sp.toSeaZ * dist
             if (continentMask(px, pz) < -0.24f) {
-                wx = px; wz = pz; break
+                return@ModeCached floatArrayOf(px, pz)
             }
         }
-        floatArrayOf(wx, wz)
+        resolveSafeOceanHotspotSpot(sp.centerX, sp.centerZ, sp.toSeaX, sp.toSeaZ, maxMask = -0.20f, extraSeaward = 160f)
     }
     val whaleSeaSite: FloatArray get() = whaleSeaSiteCache.get()
+
+    // =========================================================================
+    // OCEAN CONCENTRATION ZONES ("바다 집중 구역") — SPECIES-FOCUSED MARINE HOTSPOTS
+    // Whale Sanctuaries, Shark Territories, Orca Hunting Grounds, Manta Ray Lagoons,
+    // Golden Tuna Baitball Fishing Grounds & Tropical Reef Swarms across ALL 4 maps!
+    // =========================================================================
+    private fun resolveSafeOceanHotspotSpot(
+        startX: Float,
+        startZ: Float,
+        dirX: Float,
+        dirZ: Float,
+        maxMask: Float = -0.18f,
+        extraSeaward: Float = 140f
+    ): FloatArray {
+        val halfW = activeWorldWidth * 0.485f
+        val halfD = activeWorldDepth * 0.485f
+        fun inBounds(px: Float, pz: Float): Boolean = abs(px) <= halfW && abs(pz) <= halfD
+
+        if (inBounds(startX, startZ) && continentMask(startX, startZ) <= maxMask) {
+            return floatArrayOf(startX, startZ)
+        }
+        val len = max(1e-4f, hypot(dirX, dirZ))
+        val dx = dirX / len
+        val dz = dirZ / len
+        val stepSize = when (activeMapMode) {
+            WorldMapMode.REAL_EARTH -> 240f
+            WorldMapMode.SUPERCONTINENT -> 180f
+            WorldMapMode.CENTRAL_SEA, WorldMapMode.FOUR_CONTINENTS, WorldMapMode.DONUT_CONTINENT -> 95f
+            WorldMapMode.NINE_CONTINENTS -> 65f
+        }
+        for (step in 1..64) {
+            val px = startX + dx * (step * stepSize)
+            val pz = startZ + dz * (step * stepSize)
+            if (!inBounds(px, pz)) break
+            if (continentMask(px, pz) <= maxMask) {
+                val ex = px + dx * extraSeaward
+                val ez = pz + dz * extraSeaward
+                return if (inBounds(ex, ez) && continentMask(ex, ez) <= maxMask) {
+                    floatArrayOf(ex, ez)
+                } else {
+                    floatArrayOf(px, pz)
+                }
+            }
+        }
+        // Fallback radial search in 8 compass directions
+        for (ring in 1..40) {
+            val r = ring * stepSize * 1.4f
+            for (k in 0 until 8) {
+                val a = k * (PI.toFloat() * 0.25f)
+                val px = startX + cos(a) * r
+                val pz = startZ + sin(a) * r
+                if (inBounds(px, pz) && continentMask(px, pz) <= maxMask) {
+                    return floatArrayOf(px, pz)
+                }
+            }
+        }
+        return whaleSeaSite.copyOf()
+    }
+
+    private fun marchOffshoreHotspot(
+        angleRad: Float,
+        startR: Float,
+        maxR: Float,
+        stepR: Float,
+        maxMask: Float,
+        extraSeaward: Float
+    ): FloatArray {
+        val dx = cos(angleRad)
+        val dz = sin(angleRad)
+        var r = startR
+        while (r < maxR) {
+            val px = dx * r
+            val pz = dz * r
+            if (continentMask(px, pz) <= maxMask) {
+                val ex = px + dx * extraSeaward
+                val ez = pz + dz * extraSeaward
+                return if (continentMask(ex, ez) <= maxMask) floatArrayOf(ex, ez) else floatArrayOf(px, pz)
+            }
+            r += stepR
+        }
+        return resolveSafeOceanHotspotSpot(dx * maxR, dz * maxR, dx, dz, maxMask, extraSeaward)
+    }
+
+    private val oceanHotspotZonesCache = ModeCached {
+        val zones = ArrayList<OceanHotspotZone>(14)
+        val ws = whaleSeaSite
+
+        when (activeMapMode) {
+            WorldMapMode.DONUT_CONTINENT -> {
+                // 10 marine concentration zones spanning BOTH the Inner Circular Sea (5) AND the Surrounding Outer Ocean (5)
+                val innerSouthWhale = resolveSafeOceanHotspotSpot(1150f, DonutContinentSpec.INNER_SEA_RADIUS - 2800f, -0.2f, -1f, -0.22f, 180f)
+                val innerNwOrca = resolveSafeOceanHotspotSpot(-11_800f, -11_200f, 1f, 1f, -0.28f, 0f)
+                val innerSeManta = resolveSafeOceanHotspotSpot(13_400f, 12_200f, -0.7f, -0.7f, -0.22f, 0f)
+                val innerEastTropical = resolveSafeOceanHotspotSpot(DonutContinentSpec.INNER_SEA_RADIUS - 2200f, -1400f, -1f, 0f, -0.14f, 80f)
+                val outerNorthShark = resolveSafeOceanHotspotSpot(0f, -83_800f, 0f, -1f, -0.26f, 0f)
+                val outerEastTuna = resolveSafeOceanHotspotSpot(83_800f, 0f, 1f, 0f, -0.26f, 0f)
+                val outerWestBluefin = resolveSafeOceanHotspotSpot(-83_800f, 0f, -1f, 0f, -0.26f, 0f)
+                val outerSwWhale = resolveSafeOceanHotspotSpot(-68_000f, 68_000f, -0.7f, 0.7f, -0.28f, 0f)
+                val outerNeBluefin = resolveSafeOceanHotspotSpot(68_000f, -68_000f, 0.7f, -0.7f, -0.28f, 0f)
+
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_whale_hero",
+                        type = OceanHotspotType.WHALE_SANCTUARY,
+                        nameKo = "도넛 내해 중앙 고래 출몰 구역",
+                        subtitleKo = "고래 집중 구역 · 안쪽 원형 바다 중앙 혹등고래·대왕고래 24마리 수면 도약 장관",
+                        x = ws[0], z = ws[1], radius = 215f, seed = 9201
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_whale_inner_south",
+                        type = OceanHotspotType.WHALE_SANCTUARY,
+                        nameKo = "남부 내해항 고래 출몰 구역",
+                        subtitleKo = "고래 집중 구역 · 도넛 남부 왕립 내해항 앞바다 · 혹등고래·대왕고래 20마리 회유",
+                        x = innerSouthWhale[0], z = innerSouthWhale[1], radius = 195f, seed = 9202
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_orca_inner_nw",
+                        type = OceanHotspotType.ORCA_HUNTING_GROUNDS,
+                        nameKo = "북서 내해 범고래 출몰 구역",
+                        subtitleKo = "범고래 집중 구역 · 안쪽 원형 바다 북서 해역 범고래 20마리 편대 사냥",
+                        x = innerNwOrca[0], z = innerNwOrca[1], radius = 185f, seed = 9203
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_manta_inner_se",
+                        type = OceanHotspotType.MANTA_RAY_LAGOON,
+                        nameKo = "남동 내해 가오리 군무 구역",
+                        subtitleKo = "가오리 집중 구역 · 안쪽 원형 바다 남동 옥빛 해역 바다 가오리 44마리 대군무",
+                        x = innerSeManta[0], z = innerSeManta[1], radius = 140f, seed = 9204
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_tropical_inner_east",
+                        type = OceanHotspotType.TROPICAL_REEF_SWARM,
+                        nameKo = "동부 내해 열대어 군집 구역",
+                        subtitleKo = "열대어 집중 구역 · 안쪽 원형 바다 동부 여울 흰동가리·블루탱·나비고기 120마리 군무",
+                        x = innerEastTropical[0], z = innerEastTropical[1], radius = 135f, seed = 9205
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_shark_outer_north",
+                        type = OceanHotspotType.SHARK_TERRITORY,
+                        nameKo = "북부 외해 상어 출몰 구역",
+                        subtitleKo = "상어 집중 구역 · 도넛 바깥 북부 대양 백상아리·청상아리 24마리 집중 순찰",
+                        x = outerNorthShark[0], z = outerNorthShark[1], radius = 180f, seed = 9206
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_tuna_outer_east",
+                        type = OceanHotspotType.GOLDEN_TUNA_FISHING_GROUND,
+                        nameKo = "동부 외해 황금 어장",
+                        subtitleKo = "황금 어장 · 도넛 바깥 동부 대양 황금 참치·만새기·정어리 초대형 어군",
+                        x = outerEastTuna[0], z = outerEastTuna[1], radius = 165f, seed = 9207
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_bluefin_outer_west",
+                        type = OceanHotspotType.BLUEFIN_TUNA_ZONE,
+                        nameKo = "서부 외해 참다랑어 구역",
+                        subtitleKo = "참다랑어 집중 구역 · 도넛 바깥 서부 대양 거대 참다랑어 떼 고속 유영 해역",
+                        x = outerWestBluefin[0], z = outerWestBluefin[1], radius = 170f, seed = 9208
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_whale_outer_sw",
+                        type = OceanHotspotType.WHALE_SANCTUARY,
+                        nameKo = "남서 외해 대왕고래 회유 구역",
+                        subtitleKo = "고래 집중 구역 · 도넛 바깥 남서 심해 대왕고래·혹등고래 22마리 대무리 회유",
+                        x = outerSwWhale[0], z = outerSwWhale[1], radius = 210f, seed = 9209
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_bluefin_outer_ne",
+                        type = OceanHotspotType.BLUEFIN_TUNA_ZONE,
+                        nameKo = "북동 외해 참다랑어 회유 구역",
+                        subtitleKo = "참다랑어 집중 구역 · 도넛 바깥 북동 대양 은빛 참다랑어 초대형 무리 회유",
+                        x = outerNeBluefin[0], z = outerNeBluefin[1], radius = 170f, seed = 9210
+                    )
+                )
+            }
+            WorldMapMode.FOUR_CONTINENTS -> {
+                // 10 rich marine concentration zones across the Central Crossroads Sea, inter-continental straits, and outer oceans
+                val nwApproachWhale = resolveSafeOceanHotspotSpot(FourContinentsSpec.SPAWN_X + 3400f, FourContinentsSpec.SPAWN_Z + 2800f, 0.7f, 0.7f, -0.24f, 180f)
+                val northStraitOrca = resolveSafeOceanHotspotSpot(0f, -26_500f, 0f, -1f, -0.28f, 0f)
+                val southStraitShark = resolveSafeOceanHotspotSpot(0f, 26_500f, 0f, 1f, -0.28f, 0f)
+                val westStraitManta = resolveSafeOceanHotspotSpot(-38_500f, 0f, -1f, 0f, -0.24f, 0f)
+                val eastStraitTuna = resolveSafeOceanHotspotSpot(38_500f, 0f, 1f, 0f, -0.26f, 0f)
+                val outerWestBluefin = resolveSafeOceanHotspotSpot(-78_200f, -14_000f, -1f, 0f, -0.28f, 0f)
+                val outerEastBluefin = resolveSafeOceanHotspotSpot(78_200f, 14_000f, 1f, 0f, -0.28f, 0f)
+                val outerNorthShark = resolveSafeOceanHotspotSpot(18_500f, -52_200f, 0f, -1f, -0.26f, 0f)
+                val outerSouthTropical = resolveSafeOceanHotspotSpot(-18_500f, 52_200f, 0f, 1f, -0.20f, 0f)
+
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_whale_hero",
+                        type = OceanHotspotType.WHALE_SANCTUARY,
+                        nameKo = "중앙 교차 해역 고래 출몰 구역",
+                        subtitleKo = "고래 집중 구역 · 사대 대륙 중앙 해역 혹등고래·대왕고래 24마리 수면 도약 장관",
+                        x = ws[0], z = ws[1], radius = 215f, seed = 9151
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_whale_nw_harbor",
+                        type = OceanHotspotType.WHALE_SANCTUARY,
+                        nameKo = "아우렐리아 만 고래 출몰 구역",
+                        subtitleKo = "고래 집중 구역 · 북서 대륙 왕립 대항구 앞바다 · 혹등고래·대왕고래 20마리 회유",
+                        x = nwApproachWhale[0], z = nwApproachWhale[1], radius = 195f, seed = 9152
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_orca_north_strait",
+                        type = OceanHotspotType.ORCA_HUNTING_GROUNDS,
+                        nameKo = "북부 해협 범고래 출몰 구역",
+                        subtitleKo = "범고래 집중 구역 · 북서·북동 대륙 사이 해협 범고래 20마리 편대 사냥",
+                        x = northStraitOrca[0], z = northStraitOrca[1], radius = 185f, seed = 9153
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_shark_south_strait",
+                        type = OceanHotspotType.SHARK_TERRITORY,
+                        nameKo = "남부 해협 상어 출몰 구역",
+                        subtitleKo = "상어 집중 구역 · 남서·남동 대륙 해협 백상아리·산호 상어 24마리 집중 순찰",
+                        x = southStraitShark[0], z = southStraitShark[1], radius = 175f, seed = 9154
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_manta_west_strait",
+                        type = OceanHotspotType.MANTA_RAY_LAGOON,
+                        nameKo = "서부 해협 가오리 군무 구역",
+                        subtitleKo = "가오리 집중 구역 · 서부 적도 해협 바다 가오리 44마리 나선형 대군무",
+                        x = westStraitManta[0], z = westStraitManta[1], radius = 140f, seed = 9155
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_tuna_east_strait",
+                        type = OceanHotspotType.GOLDEN_TUNA_FISHING_GROUND,
+                        nameKo = "동부 해협 황금 어장",
+                        subtitleKo = "황금 어장 · 동부 적도 해협 황금 참치·정어리 초대형 어군 집중 해역",
+                        x = eastStraitTuna[0], z = eastStraitTuna[1], radius = 165f, seed = 9156
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_bluefin_outer_west",
+                        type = OceanHotspotType.BLUEFIN_TUNA_ZONE,
+                        nameKo = "서부 외해 참다랑어 구역",
+                        subtitleKo = "참다랑어 집중 구역 · 서부 대양 외해 거대 참다랑어 떼 고속 유영 해역",
+                        x = outerWestBluefin[0], z = outerWestBluefin[1], radius = 170f, seed = 9157
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_bluefin_outer_east",
+                        type = OceanHotspotType.BLUEFIN_TUNA_ZONE,
+                        nameKo = "동부 외해 참다랑어 구역",
+                        subtitleKo = "참다랑어 집중 구역 · 동부 대양 외해 참다랑어 초대형 무리 회유 해역",
+                        x = outerEastBluefin[0], z = outerEastBluefin[1], radius = 170f, seed = 9158
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_shark_outer_north",
+                        type = OceanHotspotType.SHARK_TERRITORY,
+                        nameKo = "북부 외해 상어 출몰 구역",
+                        subtitleKo = "상어 집중 구역 · 북부 외해 심해 백상아리·청상아리 24마리 순찰 해역",
+                        x = outerNorthShark[0], z = outerNorthShark[1], radius = 175f, seed = 9159
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_tropical_outer_south",
+                        type = OceanHotspotType.TROPICAL_REEF_SWARM,
+                        nameKo = "남부 외해 열대어 군집 구역",
+                        subtitleKo = "열대어 집중 구역 · 남부 외해 옥빛 여울 열대 산호어·블루탱·흰동가리 대군무",
+                        x = outerSouthTropical[0], z = outerSouthTropical[1], radius = 145f, seed = 9160
+                    )
+                )
+            }
+            WorldMapMode.CENTRAL_SEA -> {
+                // 8 dedicated marine concentration zones distributed across the 50,400u circular central sea
+                val southSpawnWhale = resolveSafeOceanHotspotSpot(1150f, CentralSeaSpec.SEA_RADIUS - 2650f, -0.2f, -1f, -0.24f, 180f)
+                val westShark = resolveSafeOceanHotspotSpot(-11200f, 3800f, 1f, 0f, -0.28f, 0f)
+                val nwOrca = resolveSafeOceanHotspotSpot(-9600f, -10400f, 1f, 1f, -0.28f, 0f)
+                val seManta = resolveSafeOceanHotspotSpot(13200f, 11800f, -0.7f, -0.7f, -0.22f, 0f)
+                val neTuna = resolveSafeOceanHotspotSpot(10800f, -10200f, -0.7f, 0.7f, -0.28f, 0f)
+                val swWhale = resolveSafeOceanHotspotSpot(-12400f, 12600f, 0.7f, -0.7f, -0.26f, 0f)
+                val eastTropical = resolveSafeOceanHotspotSpot(CentralSeaSpec.SEA_RADIUS - 2100f, -1200f, -1f, 0f, -0.14f, 80f)
+                val northShark = resolveSafeOceanHotspotSpot(1400f, -14800f, 0f, 1f, -0.28f, 0f)
+                val seBluefin = resolveSafeOceanHotspotSpot(7600f, 15200f, -0.4f, -0.9f, -0.26f, 0f)
+                val westBluefin = resolveSafeOceanHotspotSpot(-14600f, -4600f, 0.9f, 0.3f, -0.26f, 0f)
+
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_whale_hero",
+                        type = OceanHotspotType.WHALE_SANCTUARY,
+                        nameKo = "중앙 내해 고래 출몰 구역",
+                        subtitleKo = "고래 집중 구역 · 혹등고래·대왕고래 24마리 집중 서식 · 수면 도약 장관",
+                        x = ws[0], z = ws[1], radius = 210f, seed = 9101
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_whale_south_harbor",
+                        type = OceanHotspotType.WHALE_SANCTUARY,
+                        nameKo = "남부 내해항 고래 출몰 구역",
+                        subtitleKo = "고래 집중 구역 · 남부 왕립 내해항 앞바다 · 혹등고래·대왕고래 20마리 회유",
+                        x = southSpawnWhale[0], z = southSpawnWhale[1], radius = 195f, seed = 9102
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_shark_west",
+                        type = OceanHotspotType.SHARK_TERRITORY,
+                        nameKo = "서부 심해 상어 출몰 구역",
+                        subtitleKo = "상어 집중 구역 · 백상아리·산호 상어 24마리 집중 순찰 · 정어리 먹이 무리",
+                        x = westShark[0], z = westShark[1], radius = 175f, seed = 9103
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_orca_nw",
+                        type = OceanHotspotType.ORCA_HUNTING_GROUNDS,
+                        nameKo = "북서 내해 범고래 출몰 구역",
+                        subtitleKo = "범고래 집중 구역 · 범고래 20마리 편대 사냥 · 참다랑어 추적 해역",
+                        x = nwOrca[0], z = nwOrca[1], radius = 185f, seed = 9104
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_manta_se",
+                        type = OceanHotspotType.MANTA_RAY_LAGOON,
+                        nameKo = "남동 옥빛 가오리 군무 구역",
+                        subtitleKo = "가오리 집중 구역 · 바다 가오리 44마리 나선형 대군무",
+                        x = seManta[0], z = seManta[1], radius = 135f, seed = 9105
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_tuna_ne",
+                        type = OceanHotspotType.GOLDEN_TUNA_FISHING_GROUND,
+                        nameKo = "북동 내해 황금 어장",
+                        subtitleKo = "황금 어장 · 도약하는 참다랑어·만새기·은빛 정어리 130마리 대어군",
+                        x = neTuna[0], z = neTuna[1], radius = 145f, seed = 9106
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_whale_sw",
+                        type = OceanHotspotType.WHALE_SANCTUARY,
+                        nameKo = "남서 내해 대왕고래 회유 구역",
+                        subtitleKo = "고래 집중 구역 · 대왕고래·혹등고래 20마리 대형 무리 회유",
+                        x = swWhale[0], z = swWhale[1], radius = 205f, seed = 9107
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_tropical_east",
+                        type = OceanHotspotType.TROPICAL_REEF_SWARM,
+                        nameKo = "동부 내해 열대어 대군집 구역",
+                        subtitleKo = "열대어 집중 구역 · 흰동가리·블루탱·황금 나비고기·천사어 120마리 군무",
+                        x = eastTropical[0], z = eastTropical[1], radius = 120f, seed = 9108
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_shark_north",
+                        type = OceanHotspotType.SHARK_TERRITORY,
+                        nameKo = "북부 내해 백상아리 회유 구역",
+                        subtitleKo = "상어 집중 구역 · 수면 위 등지느러미 백상아리 22마리 집중 무리",
+                        x = northShark[0], z = northShark[1], radius = 170f, seed = 9109
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_bluefin_hero",
+                        type = OceanHotspotType.BLUEFIN_TUNA_ZONE,
+                        nameKo = "남동 내해 참다랑어 출몰 구역",
+                        subtitleKo = "참다랑어 집중 구역 · 거대 참다랑어 104마리 고속 회유 · 수면 도약 대군집",
+                        x = seBluefin[0], z = seBluefin[1], radius = 155f, seed = 9110
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_bluefin_west",
+                        type = OceanHotspotType.BLUEFIN_TUNA_ZONE,
+                        nameKo = "서부 내해 참다랑어 회유 구역",
+                        subtitleKo = "참다랑어 집중 구역 · 은빛 참다랑어 104마리 대어군 고속 회유",
+                        x = westBluefin[0], z = westBluefin[1], radius = 155f, seed = 9111
+                    )
+                )
+            }
+
+            WorldMapMode.SUPERCONTINENT -> {
+                val sharkEast = marchOffshoreHotspot(0.32f, 24000f, 84000f, 160f, -0.24f, 340f)
+                val mantaSouth = marchOffshoreHotspot(1.78f, 24000f, 84000f, 160f, -0.14f, 220f)
+                val tunaSw = marchOffshoreHotspot(2.68f, 24000f, 84000f, 160f, -0.22f, 300f)
+                val orcaNw = marchOffshoreHotspot(3.92f, 24000f, 84000f, 160f, -0.25f, 380f)
+                val whaleNorth = marchOffshoreHotspot(4.85f, 24000f, 84000f, 160f, -0.26f, 420f)
+                val sharkNe = marchOffshoreHotspot(5.68f, 24000f, 84000f, 160f, -0.24f, 340f)
+                val tropicalSe = marchOffshoreHotspot(1.18f, 24000f, 84000f, 160f, -0.12f, 180f)
+                val bluefinSe = marchOffshoreHotspot(0.82f, 24000f, 84000f, 160f, -0.22f, 300f)
+                val bluefinWest = marchOffshoreHotspot(3.32f, 24000f, 84000f, 160f, -0.22f, 300f)
+
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_whale_hero",
+                        type = OceanHotspotType.WHALE_SANCTUARY,
+                        nameKo = "남동 외해 고래 출몰 구역",
+                        subtitleKo = "고래 집중 구역 · 혹등고래·대왕고래 24마리 집중 서식 · 수면 도약 장관",
+                        x = ws[0], z = ws[1], radius = 210f, seed = 9201
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_shark_hero",
+                        type = OceanHotspotType.SHARK_TERRITORY,
+                        nameKo = "동해안 백상아리 출몰 구역",
+                        subtitleKo = "상어 집중 구역 · 백상아리·산호 상어 24마리 집중 순찰 · 정어리 어군",
+                        x = sharkEast[0], z = sharkEast[1], radius = 175f, seed = 9202
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_manta_hero",
+                        type = OceanHotspotType.MANTA_RAY_LAGOON,
+                        nameKo = "남해 바다 가오리 군무 구역",
+                        subtitleKo = "가오리 집중 구역 · 바다 가오리 44마리 나선형 대군무",
+                        x = mantaSouth[0], z = mantaSouth[1], radius = 135f, seed = 9203
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_tuna_hero",
+                        type = OceanHotspotType.GOLDEN_TUNA_FISHING_GROUND,
+                        nameKo = "남서 해역 황금 어장",
+                        subtitleKo = "황금 어장 · 도약하는 참다랑어·만새기·정어리 130마리 대어군",
+                        x = tunaSw[0], z = tunaSw[1], radius = 145f, seed = 9204
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_orca_nw",
+                        type = OceanHotspotType.ORCA_HUNTING_GROUNDS,
+                        nameKo = "북서 한류 범고래 출몰 구역",
+                        subtitleKo = "범고래 집중 구역 · 범고래 20마리 편대 사냥 해역",
+                        x = orcaNw[0], z = orcaNw[1], radius = 185f, seed = 9205
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_whale_north",
+                        type = OceanHotspotType.WHALE_SANCTUARY,
+                        nameKo = "북해 대왕고래 회유 구역",
+                        subtitleKo = "고래 집중 구역 · 대왕고래·혹등고래 22마리 대군 회유",
+                        x = whaleNorth[0], z = whaleNorth[1], radius = 205f, seed = 9206
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_shark_ne",
+                        type = OceanHotspotType.SHARK_TERRITORY,
+                        nameKo = "북동 외해 상어 출몰 구역",
+                        subtitleKo = "상어 집중 구역 · 백상아리·산호 상어 22마리 순찰 해역",
+                        x = sharkNe[0], z = sharkNe[1], radius = 175f, seed = 9207
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_tropical_se",
+                        type = OceanHotspotType.TROPICAL_REEF_SWARM,
+                        nameKo = "남동 산호 열대어 대군집 구역",
+                        subtitleKo = "열대어 집중 구역 · 흰동가리·블루탱·나비고기 120마리 대군무",
+                        x = tropicalSe[0], z = tropicalSe[1], radius = 120f, seed = 9208
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_bluefin_hero",
+                        type = OceanHotspotType.BLUEFIN_TUNA_ZONE,
+                        nameKo = "남동 해류 참다랑어 출몰 구역",
+                        subtitleKo = "참다랑어 집중 구역 · 거대 참다랑어 104마리 고속 회유 · 수면 도약 장관",
+                        x = bluefinSe[0], z = bluefinSe[1], radius = 155f, seed = 9209
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_bluefin_west",
+                        type = OceanHotspotType.BLUEFIN_TUNA_ZONE,
+                        nameKo = "서해 참다랑어 대어군 구역",
+                        subtitleKo = "참다랑어 집중 구역 · 서부 외해 참다랑어 104마리 대규모 회유 무리",
+                        x = bluefinWest[0], z = bluefinWest[1], radius = 155f, seed = 9210
+                    )
+                )
+            }
+
+            WorldMapMode.REAL_EARTH -> {
+                val pKoreaWhale = resolveSafeOceanHotspotSpot(RealEarthSpec.lonToX(132.5f), RealEarthSpec.latToZ(37.2f), 1f, 0.2f, -0.20f, 180f)
+                val pNorthPacOrca = resolveSafeOceanHotspotSpot(RealEarthSpec.lonToX(-158f), RealEarthSpec.latToZ(52f), 0f, -1f, -0.24f, 180f)
+                val pAustraliaShark = resolveSafeOceanHotspotSpot(RealEarthSpec.lonToX(136f), RealEarthSpec.latToZ(-38f), 0f, 1f, -0.24f, 180f)
+                val pMaldivesManta = resolveSafeOceanHotspotSpot(RealEarthSpec.lonToX(73f), RealEarthSpec.latToZ(3.5f), 0f, 1f, -0.20f, 140f)
+                val pNorthAtlTuna = resolveSafeOceanHotspotSpot(RealEarthSpec.lonToX(-40f), RealEarthSpec.latToZ(42f), 0f, 0f, -0.24f, 140f)
+                val pAntarcticWhale = resolveSafeOceanHotspotSpot(RealEarthSpec.lonToX(10f), RealEarthSpec.latToZ(-62f), 0f, -1f, -0.24f, 180f)
+                val pCaribbeanTropical = resolveSafeOceanHotspotSpot(RealEarthSpec.lonToX(-76f), RealEarthSpec.latToZ(17.5f), 0.5f, 0.5f, -0.15f, 120f)
+                val pSouthAfricaShark = resolveSafeOceanHotspotSpot(RealEarthSpec.lonToX(18f), RealEarthSpec.latToZ(-37.5f), 0f, 1f, -0.24f, 180f)
+                val pCentralPacWhale = resolveSafeOceanHotspotSpot(RealEarthSpec.lonToX(-156f), RealEarthSpec.latToZ(19f), -0.5f, 0.5f, -0.24f, 180f)
+                val pJapanBluefin = resolveSafeOceanHotspotSpot(RealEarthSpec.lonToX(145f), RealEarthSpec.latToZ(32f), 0.7f, 0.4f, -0.22f, 140f)
+                val pAzoresBluefin = resolveSafeOceanHotspotSpot(RealEarthSpec.lonToX(-28f), RealEarthSpec.latToZ(35f), 0f, 0f, -0.22f, 140f)
+
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_whale_hero",
+                        type = OceanHotspotType.WHALE_SANCTUARY,
+                        nameKo = "아노 연안 고래 출몰 구역",
+                        subtitleKo = "고래 집중 구역 · 혹등고래·대왕고래 24마리 집중 서식 · 수면 도약 장관",
+                        x = ws[0], z = ws[1], radius = 210f, seed = 9301
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_whale_east_sea",
+                        type = OceanHotspotType.WHALE_SANCTUARY,
+                        nameKo = "동해·태평양 고래 출몰 구역",
+                        subtitleKo = "고래 집중 구역 · 한반도 동해 심해 · 혹등고래·대왕고래 22마리 회유",
+                        x = pKoreaWhale[0], z = pKoreaWhale[1], radius = 205f, seed = 9302
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_orca_north_pac",
+                        type = OceanHotspotType.ORCA_HUNTING_GROUNDS,
+                        nameKo = "북태평양 범고래 출몰 구역",
+                        subtitleKo = "범고래 집중 구역 · 알래스카·북태평양 범고래 20마리 편대 사냥",
+                        x = pNorthPacOrca[0], z = pNorthPacOrca[1], radius = 185f, seed = 9303
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_shark_australia",
+                        type = OceanHotspotType.SHARK_TERRITORY,
+                        nameKo = "호주 남해 백상아리 출몰 구역",
+                        subtitleKo = "상어 집중 구역 · 백상아리 24마리 집중 출몰 · 남대양 포식자 해역",
+                        x = pAustraliaShark[0], z = pAustraliaShark[1], radius = 175f, seed = 9304
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_manta_indian",
+                        type = OceanHotspotType.MANTA_RAY_LAGOON,
+                        nameKo = "인도양 몰디브 가오리 군무 구역",
+                        subtitleKo = "가오리 집중 구역 · 바다 가오리 46마리 우아한 대군무",
+                        x = pMaldivesManta[0], z = pMaldivesManta[1], radius = 140f, seed = 9305
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_tuna_atlantic",
+                        type = OceanHotspotType.GOLDEN_TUNA_FISHING_GROUND,
+                        nameKo = "북대서양 황금 어장",
+                        subtitleKo = "황금 어장 · 북대서양 참다랑어·만새기·은빛 정어리 135마리 대어군",
+                        x = pNorthAtlTuna[0], z = pNorthAtlTuna[1], radius = 150f, seed = 9306
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_whale_antarctic",
+                        type = OceanHotspotType.WHALE_SANCTUARY,
+                        nameKo = "남극해 대왕고래 출몰 구역",
+                        subtitleKo = "고래 집중 구역 · 대왕고래·혹등고래 24마리 극지 대집결",
+                        x = pAntarcticWhale[0], z = pAntarcticWhale[1], radius = 215f, seed = 9307
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_tropical_caribbean",
+                        type = OceanHotspotType.TROPICAL_REEF_SWARM,
+                        nameKo = "카리브해 열대어 대군집 구역",
+                        subtitleKo = "열대어 집중 구역 · 흰동가리·블루탱·황금 나비고기 125마리 군무",
+                        x = pCaribbeanTropical[0], z = pCaribbeanTropical[1], radius = 125f, seed = 9308
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_shark_cape",
+                        type = OceanHotspotType.SHARK_TERRITORY,
+                        nameKo = "희망봉 상어 출몰 구역",
+                        subtitleKo = "상어 집중 구역 · 대서양·인도양 교차점 백상아리·산호 상어 22마리",
+                        x = pSouthAfricaShark[0], z = pSouthAfricaShark[1], radius = 175f, seed = 9309
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_whale_hawaii",
+                        type = OceanHotspotType.WHALE_SANCTUARY,
+                        nameKo = "중앙 태평양 혹등고래 번식 구역",
+                        subtitleKo = "고래 집중 구역 · 태평양 한복판 혹등고래 22마리 수면 도약 군무",
+                        x = pCentralPacWhale[0], z = pCentralPacWhale[1], radius = 205f, seed = 9310
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_bluefin_hero",
+                        type = OceanHotspotType.BLUEFIN_TUNA_ZONE,
+                        nameKo = "태평양 쿠로시오 참다랑어 구역",
+                        subtitleKo = "참다랑어 집중 구역 · 쿠로시오 해류 거대 참다랑어 104마리 고속 회유",
+                        x = pJapanBluefin[0], z = pJapanBluefin[1], radius = 155f, seed = 9311
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_bluefin_atlantic",
+                        type = OceanHotspotType.BLUEFIN_TUNA_ZONE,
+                        nameKo = "대서양 아조레스 참다랑어 구역",
+                        subtitleKo = "참다랑어 집중 구역 · 대서양 참다랑어 104마리 수면 도약 대군집",
+                        x = pAzoresBluefin[0], z = pAzoresBluefin[1], radius = 155f, seed = 9312
+                    )
+                )
+            }
+
+            WorldMapMode.NINE_CONTINENTS -> {
+                // 4 easily accessible Aurelia offshore concentration zones + 8 grand outer ocean zones!
+                val sharkHero = marchOffshoreHotspot(-0.34f, 2600f, 11800f, 64f, -0.20f, 260f)
+                val mantaHero = marchOffshoreHotspot(2.26f, 2400f, 11800f, 60f, -0.11f, 150f)
+                val tunaHero = marchOffshoreHotspot(4.18f, 2500f, 11800f, 64f, -0.20f, 230f)
+                val bluefinHero = marchOffshoreHotspot(1.62f, 2500f, 11800f, 64f, -0.20f, 240f)
+
+                val orcaNordheim = resolveSafeOceanHotspotSpot(-12400f + NORDHEIM_DX, -10800f + NORDHEIM_DZ, 0.7f, 0.7f, -0.22f, 140f)
+                val whaleValeria = resolveSafeOceanHotspotSpot(0f + VALERIA_DX, -9400f + VALERIA_DZ, 0f, 1f, -0.22f, 150f)
+                val tropicalPelagia = resolveSafeOceanHotspotSpot(PELAGIA_X + 760f, PELAGIA_Z - 420f, 0.8f, -0.6f, -0.10f, 90f)
+                val sharkSaharania = resolveSafeOceanHotspotSpot(-10200f + SAHARANIA_DX, 13200f + SAHARANIA_DZ, 0.7f, -0.7f, -0.22f, 140f)
+                val mantaVerdantia = resolveSafeOceanHotspotSpot(14800f + VERDANTIA_DX, 7600f + VERDANTIA_DZ, -0.6f, -0.8f, -0.12f, 110f)
+                val whaleEldoria = resolveSafeOceanHotspotSpot(22600f + ELDORIA_DX, 200f + ELDORIA_DZ, 1f, 0f, -0.22f, 150f)
+                val tunaSylvania = resolveSafeOceanHotspotSpot(0f + SYLVANIA_DX, 8400f + SYLVANIA_DZ, 0f, -1f, -0.22f, 140f)
+                val orcaAvalon = resolveSafeOceanHotspotSpot(-16800f + AVALON_DX, 3000f + AVALON_DZ, 0.8f, 0.6f, -0.22f, 150f)
+                val bluefinSolaris = resolveSafeOceanHotspotSpot(12800f + SOLARIS_DX, -7600f + SOLARIS_DZ, -0.6f, 0.8f, -0.22f, 140f)
+
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_whale_hero",
+                        type = OceanHotspotType.WHALE_SANCTUARY,
+                        nameKo = "아우렐리아 고래 출몰 구역",
+                        subtitleKo = "고래 집중 구역 · 혹등고래·대왕고래 24마리 집중 서식 · 수면 도약 장관",
+                        x = ws[0], z = ws[1], radius = 210f, seed = 9401
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_shark_hero",
+                        type = OceanHotspotType.SHARK_TERRITORY,
+                        nameKo = "동부 해협 상어 출몰 구역",
+                        subtitleKo = "상어 집중 구역 · 백상아리·산호 상어 24마리 집중 순찰 · 정어리 어군",
+                        x = sharkHero[0], z = sharkHero[1], radius = 175f, seed = 9402
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_manta_hero",
+                        type = OceanHotspotType.MANTA_RAY_LAGOON,
+                        nameKo = "남서 만 바다 가오리 군무 구역",
+                        subtitleKo = "가오리 집중 구역 · 바다 가오리 44마리 나선형 대군무",
+                        x = mantaHero[0], z = mantaHero[1], radius = 135f, seed = 9403
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_tuna_hero",
+                        type = OceanHotspotType.GOLDEN_TUNA_FISHING_GROUND,
+                        nameKo = "북서 해역 황금 어장",
+                        subtitleKo = "황금 어장 · 도약하는 참다랑어·만새기·은빛 정어리 130마리 대어군",
+                        x = tunaHero[0], z = tunaHero[1], radius = 145f, seed = 9404
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_orca_nordheim",
+                        type = OceanHotspotType.ORCA_HUNTING_GROUNDS,
+                        nameKo = "노르드하임 범고래 출몰 구역",
+                        subtitleKo = "범고래 집중 구역 · 빙하 피오르드 해역 · 범고래 20마리 편대 사냥",
+                        x = orcaNordheim[0], z = orcaNordheim[1], radius = 185f, seed = 9405
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_whale_valeria",
+                        type = OceanHotspotType.WHALE_SANCTUARY,
+                        nameKo = "발레리아 북해 고래 회유 구역",
+                        subtitleKo = "고래 집중 구역 · 대왕고래·혹등고래 22마리 대군 회유",
+                        x = whaleValeria[0], z = whaleValeria[1], radius = 205f, seed = 9406
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_tropical_pelagia",
+                        type = OceanHotspotType.TROPICAL_REEF_SWARM,
+                        nameKo = "펠라기아 열대어 대군집 구역",
+                        subtitleKo = "열대어 집중 구역 · 산호 환초 흰동가리·블루탱·나비고기 125마리 군무",
+                        x = tropicalPelagia[0], z = tropicalPelagia[1], radius = 125f, seed = 9407
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_shark_saharania",
+                        type = OceanHotspotType.SHARK_TERRITORY,
+                        nameKo = "사하라니아 남해 상어 출몰 구역",
+                        subtitleKo = "상어 집중 구역 · 백상아리·산호 상어 22마리 집중 순찰",
+                        x = sharkSaharania[0], z = sharkSaharania[1], radius = 175f, seed = 9408
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_manta_verdantia",
+                        type = OceanHotspotType.MANTA_RAY_LAGOON,
+                        nameKo = "베르단티아 가오리 군무 구역",
+                        subtitleKo = "가오리 집중 구역 · 에메랄드 열대 만 바다 가오리 42마리 군무",
+                        x = mantaVerdantia[0], z = mantaVerdantia[1], radius = 135f, seed = 9409
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_whale_eldoria",
+                        type = OceanHotspotType.WHALE_SANCTUARY,
+                        nameKo = "엘도리아 외해 고래 출몰 구역",
+                        subtitleKo = "고래 집중 구역 · 혹등고래·대왕고래 20마리 수면 도약 무리",
+                        x = whaleEldoria[0], z = whaleEldoria[1], radius = 200f, seed = 9410
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_tuna_sylvania",
+                        type = OceanHotspotType.GOLDEN_TUNA_FISHING_GROUND,
+                        nameKo = "실바니아 남해 황금 어장",
+                        subtitleKo = "황금 어장 · 참다랑어·만새기·정어리 125마리 대군집",
+                        x = tunaSylvania[0], z = tunaSylvania[1], radius = 145f, seed = 9411
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_orca_avalon",
+                        type = OceanHotspotType.ORCA_HUNTING_GROUNDS,
+                        nameKo = "아발론 서해 범고래 출몰 구역",
+                        subtitleKo = "범고래 집중 구역 · 서부 해협 범고래 18마리 사냥 편대",
+                        x = orcaAvalon[0], z = orcaAvalon[1], radius = 185f, seed = 9412
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_bluefin_hero",
+                        type = OceanHotspotType.BLUEFIN_TUNA_ZONE,
+                        nameKo = "아우렐리아 남해 참다랑어 구역",
+                        subtitleKo = "참다랑어 집중 구역 · 거대 참다랑어 104마리 고속 회유 · 수면 도약 장관",
+                        x = bluefinHero[0], z = bluefinHero[1], radius = 155f, seed = 9413
+                    )
+                )
+                zones.add(
+                    OceanHotspotZone(
+                        id = "ocean_zone_bluefin_solaris",
+                        type = OceanHotspotType.BLUEFIN_TUNA_ZONE,
+                        nameKo = "솔라리스 남해 참다랑어 구역",
+                        subtitleKo = "참다랑어 집중 구역 · 솔라리스 해협 참다랑어 104마리 대규모 회유 무리",
+                        x = bluefinSolaris[0], z = bluefinSolaris[1], radius = 155f, seed = 9414
+                    )
+                )
+            }
+        }
+        zones
+    }
+    val oceanHotspotZones: List<OceanHotspotZone> get() = oceanHotspotZonesCache.get()
+
+    /** Finds the nearest Ocean Concentration Zone covering world point (x, z), if any. */
+    fun findOceanHotspotAt(x: Float, z: Float, extraRadius: Float = 150f): OceanHotspotZone? {
+        var best: OceanHotspotZone? = null
+        var bestD2 = Float.MAX_VALUE
+        for (hz in oceanHotspotZones) {
+            val dx = x - hz.x
+            val dz = z - hz.z
+            val maxR = hz.radius + extraRadius
+            val d2 = dx * dx + dz * dz
+            if (d2 <= maxR * maxR && d2 < bestD2) {
+                bestD2 = d2
+                best = hz
+            }
+        }
+        return best
+    }
+
+    // =========================================================================
+    // FRESHWATER CONCENTRATION ZONES ("민물 집중 구역") — 10 ZONES PER MAP MODE
+    // Anchored strictly to real Lakes & Inland Rivers across ALL 4 Map Modes:
+    //   • KOI_SANCTUARY       ("비단잉어 구역")
+    //   • SALMON_RUN          ("강 연어 회유")
+    //   • STURGEON_DEEP       ("철갑상어 구역")
+    //   • TROUT_RAPIDS        ("무지개 송어 구역")
+    //   • MANDARIN_PERCH_HAVEN("황금 쏘가리 구역")
+    // =========================================================================
+    private val freshwaterHotspotZonesCache = ModeCached {
+        val zones = ArrayList<FreshwaterHotspotZone>(10)
+        val lakes = expandedLakes
+        val rivers = expandedRivers
+        val sandbars = riverSandbarSites
+        val usedLakeIds = HashSet<String>()
+        val usedRiverIds = HashSet<String>()
+
+        fun isClearOfSandbarsAndZones(px: Float, pz: Float): Boolean {
+            for (sb in sandbars) {
+                if (abs(px - sb.x) <= sb.boundR + 20f && abs(pz - sb.z) <= sb.boundR + 20f && sb.organicNormDist(px, pz) < 1.25f) {
+                    return false
+                }
+            }
+            for (ez in zones) {
+                val dx = px - ez.x
+                val dz = pz - ez.z
+                if (dx * dx + dz * dz < 180f * 180f) return false
+            }
+            return true
+        }
+
+        fun pickLake(preferIdx: Int): ExpandedLakeSpec? {
+            if (lakes.isEmpty()) return null
+            for (offset in lakes.indices) {
+                val cand = lakes[(preferIdx + offset) % lakes.size]
+                if (cand.id !in usedLakeIds && continentMask(cand.x, cand.z) > 0.02f) {
+                    usedLakeIds.add(cand.id)
+                    return cand
+                }
+            }
+            return null
+        }
+
+        fun addLakeZone(id: String, type: FreshwaterHotspotType, preferIdx: Int, seed: Int, suffixKo: String, subtitleKo: String) {
+            val lake = pickLake(preferIdx) ?: return
+            val rad = (minOf(lake.rx, lake.rz) * 0.62f).coerceIn(52f, 132f)
+            zones.add(
+                FreshwaterHotspotZone(
+                    id = id,
+                    type = type,
+                    nameKo = "${lake.nameKo} $suffixKo",
+                    subtitleKo = subtitleKo,
+                    x = lake.x,
+                    z = lake.z,
+                    waterY = lake.waterY,
+                    radius = rad,
+                    seed = seed
+                )
+            )
+        }
+
+        fun addRiverZone(id: String, type: FreshwaterHotspotType, preferIdx: Int, seed: Int, suffixKo: String, subtitleKo: String) {
+            if (rivers.isEmpty()) return
+            val candidateTs = floatArrayOf(0.42f, 0.34f, 0.50f, 0.26f, 0.58f, 0.20f, 0.64f, 0.15f)
+            for (offset in rivers.indices) {
+                val river = rivers[(preferIdx + offset) % rivers.size]
+                if (river.id in usedRiverIds) continue
+                for (t in candidateTs) {
+                    val rx = river.pointXAt(t)
+                    val rz = river.pointZAt(t)
+                    if (continentMask(rx, rz) <= 0.05f) continue
+                    if (hasLockedCentralVillage && isNearHarborOrShipyard(rx, rz, 115f)) continue
+                    if (!isClearOfSandbarsAndZones(rx, rz)) continue
+                    val wy = river.waterYAtT(t)
+                    val rad = (river.effectiveHalfWidthAt(t) * 0.72f).coerceIn(28f, 64f)
+                    usedRiverIds.add(river.id)
+                    zones.add(
+                        FreshwaterHotspotZone(
+                            id = id,
+                            type = type,
+                            nameKo = "${river.nameKo} $suffixKo",
+                            subtitleKo = subtitleKo,
+                            x = rx,
+                            z = rz,
+                            waterY = wy,
+                            radius = rad,
+                            seed = seed
+                        )
+                    )
+                    return
+                }
+            }
+        }
+
+        // 1. KOI SANCTUARY #1 (Hero Emerald Lake right beside the village, or primary lake when no locked village)
+        if (hasLockedCentralVillage) {
+            zones.add(
+                FreshwaterHotspotZone(
+                    id = "fresh_zone_koi_hero",
+                    type = FreshwaterHotspotType.KOI_SANCTUARY,
+                    nameKo = "에메랄드 호수 비단잉어 구역",
+                    subtitleKo = "민물 집중 구역 · 홍백·황금 비단잉어·황금 붕어 84마리 화려한 군무",
+                    x = LAKE_X - 4f,
+                    z = LAKE_Z + 2f,
+                    waterY = lakeWaterY,
+                    radius = 44f,
+                    seed = 9501
+                )
+            )
+        } else {
+            addLakeZone(
+                id = "fresh_zone_koi_hero",
+                type = FreshwaterHotspotType.KOI_SANCTUARY,
+                preferIdx = 0,
+                seed = 9501,
+                suffixKo = "비단잉어 구역",
+                subtitleKo = "민물 집중 구역 · 홍백·황금 비단잉어·황금 붕어 84마리 화려한 군무"
+            )
+        }
+
+        // 2. Four additional curated lake concentration zones (covering Koi #2, Sturgeon #1, Trout #1, Mandarin Perch #1)
+        val lakeStride = max(1, lakes.size / 5)
+        addLakeZone(
+            id = "fresh_zone_sturgeon_lake",
+            type = FreshwaterHotspotType.STURGEON_DEEP,
+            preferIdx = 1,
+            seed = 9502,
+            suffixKo = "철갑상어 구역",
+            subtitleKo = "민물 집중 구역 · 거대 민물 철갑상어 28마리 심수층 유영 장관"
+        )
+        addLakeZone(
+            id = "fresh_zone_trout_lake",
+            type = FreshwaterHotspotType.TROUT_RAPIDS,
+            preferIdx = 2,
+            seed = 9503,
+            suffixKo = "무지개 송어 구역",
+            subtitleKo = "민물 집중 구역 · 은빛 무지개 송어·피라미 84마리 수면 도약 군집"
+        )
+        addLakeZone(
+            id = "fresh_zone_perch_lake",
+            type = FreshwaterHotspotType.MANDARIN_PERCH_HAVEN,
+            preferIdx = 3,
+            seed = 9504,
+            suffixKo = "황금 쏘가리 구역",
+            subtitleKo = "민물 집중 구역 · 황금 쏘가리·민물 농어 78마리 집중 서식지"
+        )
+        addLakeZone(
+            id = "fresh_zone_koi_outer",
+            type = FreshwaterHotspotType.KOI_SANCTUARY,
+            preferIdx = (lakeStride * 4).coerceAtLeast(4),
+            seed = 9505,
+            suffixKo = "비단잉어 구역",
+            subtitleKo = "민물 집중 구역 · 오색 비단잉어·황금 붕어 84마리 고요한 호반 군집"
+        )
+
+        // 3. Five curated river concentration zones (covering Salmon Run #1 & #2, Sturgeon #2, Trout #2, Mandarin Perch #2)
+        val riverStride = max(1, rivers.size / 5)
+        addRiverZone(
+            id = "fresh_zone_salmon_hero",
+            type = FreshwaterHotspotType.SALMON_RUN,
+            preferIdx = 0,
+            seed = 9506,
+            suffixKo = "강 연어 회유 구역",
+            subtitleKo = "민물 집중 구역 · 물살을 거슬러 도약하는 강 연어 88마리 대회유"
+        )
+        addRiverZone(
+            id = "fresh_zone_trout_river",
+            type = FreshwaterHotspotType.TROUT_RAPIDS,
+            preferIdx = 1,
+            seed = 9507,
+            suffixKo = "무지개 송어 여울 구역",
+            subtitleKo = "민물 집중 구역 · 청정 강 여울 무지개 송어·은빛 피라미 84마리 군무"
+        )
+        addRiverZone(
+            id = "fresh_zone_sturgeon_river",
+            type = FreshwaterHotspotType.STURGEON_DEEP,
+            preferIdx = 2,
+            seed = 9508,
+            suffixKo = "대하천 철갑상어 구역",
+            subtitleKo = "민물 집중 구역 · 깊은 강바닥 거대 민물 철갑상어 28마리 집결지"
+        )
+        addRiverZone(
+            id = "fresh_zone_perch_river",
+            type = FreshwaterHotspotType.MANDARIN_PERCH_HAVEN,
+            preferIdx = 3,
+            seed = 9509,
+            suffixKo = "황금 쏘가리 여울 구역",
+            subtitleKo = "민물 집중 구역 · 강물 바위틈 황금 쏘가리·민물 농어 78마리 집중 출몰"
+        )
+        addRiverZone(
+            id = "fresh_zone_salmon_outer",
+            type = FreshwaterHotspotType.SALMON_RUN,
+            preferIdx = (riverStride * 4).coerceAtLeast(4),
+            seed = 9510,
+            suffixKo = "강 연어 산란 회유 구역",
+            subtitleKo = "민물 집중 구역 · 붉은 강 연어 88마리 역류 도약 대행렬"
+        )
+
+        zones
+    }
+    val freshwaterHotspotZones: List<FreshwaterHotspotZone> get() = freshwaterHotspotZonesCache.get()
+
+    /** Finds the nearest Freshwater Concentration Zone covering world point (x, z), if any. */
+    fun findFreshwaterHotspotAt(x: Float, z: Float, extraRadius: Float = 85f): FreshwaterHotspotZone? {
+        var best: FreshwaterHotspotZone? = null
+        var bestD2 = Float.MAX_VALUE
+        for (fz in freshwaterHotspotZones) {
+            val dx = x - fz.x
+            val dz = z - fz.z
+            val maxR = fz.radius + extraRadius
+            val d2 = dx * dx + dz * dz
+            if (d2 <= maxR * maxR && d2 < bestD2) {
+                bestD2 = d2
+                best = fz
+            }
+        }
+        return best
+    }
+
+    // =========================================================================
+    // TERRESTRIAL WILDLIFE CONCENTRATION ZONES ("곰 구역 · 토끼 구역")
+    // 10 curated dry-land wildlife sanctuaries per map mode (5 Bear + 5 Rabbit)
+    // =========================================================================
+    private val wildlifeHotspotZonesCache = ModeCached {
+        val zones = ArrayList<WildlifeHotspotZone>(10)
+        val flowers = flowerMeadowSites
+        val mudflats = mudflatSites
+        val lakes = expandedLakes
+        val freshZones = freshwaterHotspotZones
+        val forestZones = allExpandedZones.filter { it.kind == ExpandedZoneKind.FOREST }
+        val hw = activeHalfW - 400f
+        val hd = activeHalfD - 400f
+
+        fun isClearDryWildlifeSpot(px: Float, pz: Float, allowNearAureliaForestMeadow: Boolean = false): Boolean {
+            if (abs(px) >= hw || abs(pz) >= hd) return false
+            if (continentMask(px, pz) < 0.12f) return false
+            val s = sampleTerrain(px, pz)
+            if (s.waterDepth > 0f || s.height < 1.8f || s.height > 170f) return false
+            if (hasLockedCentralVillage && !allowNearAureliaForestMeadow) {
+                if (abs(px) < 420f && abs(pz) < 420f) return false
+                if (isNearHarborOrShipyard(px, pz, 110f)) return false
+                if (isNearCitadelWall(px, pz, 40f)) return false
+            }
+            if (isNearAnyExpandedRiver(px, pz, extraMargin = 78f)) return false
+            for (l in lakes) {
+                if (hypot(px - l.x, pz - l.z) < max(l.rx, l.rz) + 75f) return false
+            }
+            if (hasLockedCentralVillage && emeraldLakeNormDist(px, pz) < 1.55f) return false
+            for (fm in flowers) {
+                if (hypot(px - fm.x, pz - fm.z) < fm.radius + 36f) return false
+            }
+            for (mf in mudflats) {
+                if (hypot(px - mf.x, pz - mf.z) < max(mf.rx, mf.rz) + 42f) return false
+            }
+            for (fs in fossilSites) {
+                if (hypot(px - fs.x, pz - fs.z) < max(fs.rx, fs.rz) + 46f) return false
+            }
+            for (rs in ruinsSites) {
+                if (hypot(px - rs.x, pz - rs.z) < max(rs.rx, rs.rz) + 46f) return false
+            }
+            for (fz in freshZones) {
+                if (hypot(px - fz.x, pz - fz.z) < fz.radius + 110f) return false
+            }
+            for (wz in zones) {
+                if (hypot(px - wz.x, pz - wz.z) < 240f) return false
+            }
+            return true
+        }
+
+        fun resolveWildlifeSpot(prefX: Float, prefZ: Float, startOffset: Float = 0f): FloatArray? {
+            if (startOffset <= 0f && isClearDryWildlifeSpot(prefX, prefZ)) {
+                return floatArrayOf(prefX, prefZ)
+            }
+            val rings = floatArrayOf(
+                max(startOffset, 125f),
+                max(startOffset + 85f, 210f),
+                max(startOffset + 170f, 320f),
+                max(startOffset + 280f, 460f),
+                max(startOffset + 420f, 640f),
+                max(startOffset + 620f, 880f)
+            )
+            for ((ri, rad) in rings.withIndex()) {
+                for (k in 0 until 12) {
+                    val a = k * (PI.toFloat() * 2f / 12f) + ri * 0.28f
+                    val cx = prefX + cos(a) * rad
+                    val cz = prefZ + sin(a) * rad
+                    if (isClearDryWildlifeSpot(cx, cz)) {
+                        return floatArrayOf(cx, cz)
+                    }
+                }
+            }
+            return null
+        }
+
+        // --- A. 5 BEAR TERRITORIES ("곰 출몰 구역") ---
+        val usedForestIds = HashSet<String>()
+        if (hasLockedCentralVillage) {
+            zones.add(
+                WildlifeHotspotZone(
+                    id = "wildlife_bear_hero",
+                    type = WildlifeHotspotType.BEAR_TERRITORY,
+                    nameKo = "깊은 숲 불곰 출몰 구역",
+                    subtitleKo = "곰 집중 구역 · 거대 갈색 불곰·반달가슴곰·아기 곰 24마리 원시림 배회",
+                    x = FOREST_X,
+                    z = FOREST_Z,
+                    radius = 56f,
+                    isColdBiome = false,
+                    seed = 9701
+                )
+            )
+        }
+
+        val targetBearCount = 5
+        val bearStride = max(1, forestZones.size / 5)
+        var bearSeq = if (hasLockedCentralVillage) 1 else 0
+        var fIdx = 0
+        while (bearSeq < targetBearCount && fIdx < forestZones.size) {
+            val pickIdx = (fIdx * bearStride + bearSeq * 2) % forestZones.size
+            val fz = forestZones[pickIdx]
+            fIdx++
+            if (fz.id in usedForestIds) continue
+            val pos = resolveWildlifeSpot(fz.x, fz.z, startOffset = 0f) ?: continue
+            usedForestIds.add(fz.id)
+            val terrainSample = sampleTerrain(pos[0], pos[1])
+            val isCold = terrainSample.biome == WorldBiome.BOREAL_TAIGA ||
+                terrainSample.biome == WorldBiome.ARCTIC_TUNDRA ||
+                terrainSample.biome == WorldBiome.GLACIER_ICE ||
+                terrainSample.biome == WorldBiome.ALPINE_MOUNTAIN ||
+                fz.id.contains("nordheim") || fz.nameKo.contains("빙하") || fz.nameKo.contains("설원")
+            val bearTitle = if (isCold) "${fz.nameKo} 백곰·불곰 구역" else "${fz.nameKo} 곰 출몰 구역"
+            val bearSub = if (isCold) {
+                "곰 집중 구역 · 설원 북극곰·거대 불곰 24마리 집중 서식지"
+            } else {
+                "곰 집중 구역 · 갈색 불곰·반달가슴곰·아기 곰 24마리 숲속 서식지"
+            }
+            zones.add(
+                WildlifeHotspotZone(
+                    id = if (bearSeq == 0) "wildlife_bear_hero" else "wildlife_bear_$bearSeq",
+                    type = WildlifeHotspotType.BEAR_TERRITORY,
+                    nameKo = bearTitle,
+                    subtitleKo = bearSub,
+                    x = pos[0],
+                    z = pos[1],
+                    radius = 74f,
+                    isColdBiome = isCold,
+                    accentHex = if (isCold) 0xFFD9C5A8 else WildlifeHotspotType.BEAR_TERRITORY.accentHex,
+                    seed = 9701 + bearSeq
+                )
+            )
+            bearSeq++
+        }
+
+        // --- B. 5 RABBIT WARRENS ("토끼 서식 구역") ---
+        if (hasLockedCentralVillage) {
+            zones.add(
+                WildlifeHotspotZone(
+                    id = "wildlife_rabbit_hero",
+                    type = WildlifeHotspotType.RABBIT_WARREN,
+                    nameKo = "야생화 초원 토끼 구역",
+                    subtitleKo = "토끼 집중 구역 · 야생 산토끼·눈토끼·아기 토끼 58마리 초원 깡충 군무",
+                    x = MEADOW_X,
+                    z = MEADOW_Z,
+                    radius = 48f,
+                    isColdBiome = false,
+                    seed = 9721
+                )
+            )
+        }
+
+        val usedFlowerIds = HashSet<String>()
+        val targetRabbitCount = 5
+        val flowerCandidates = flowers.filter { it.id != "flower_hero" && it.id != "flower_south_grand" }
+        val flowerStride = max(1, flowerCandidates.size / 5)
+        var rabbitSeq = if (hasLockedCentralVillage) 1 else 0
+        var mIdx = 0
+        while (rabbitSeq < targetRabbitCount && mIdx < flowerCandidates.size) {
+            val pickIdx = (mIdx * flowerStride + rabbitSeq * 3) % flowerCandidates.size
+            val fm = flowerCandidates[pickIdx]
+            mIdx++
+            if (fm.id in usedFlowerIds) continue
+            val pos = resolveWildlifeSpot(fm.x, fm.z, startOffset = fm.radius + 115f) ?: continue
+            usedFlowerIds.add(fm.id)
+            val terrainSample = sampleTerrain(pos[0], pos[1])
+            val isCold = terrainSample.biome == WorldBiome.BOREAL_TAIGA ||
+                terrainSample.biome == WorldBiome.ARCTIC_TUNDRA ||
+                terrainSample.biome == WorldBiome.GLACIER_ICE ||
+                terrainSample.biome == WorldBiome.ALPINE_MOUNTAIN ||
+                fm.style == FlowerMeadowStyle.ALPINE_BLOOM
+            val baseRegionLabel = fm.nameKo.replace(" 꽃지대", "").replace(" 대꽃지대", "").replace(" 야생화 지대", "").trim()
+            val rabbitTitle = if (isCold) "$baseRegionLabel 눈토끼 구역" else "$baseRegionLabel 토끼 구역"
+            val rabbitSub = if (isCold) {
+                "토끼 집중 구역 · 하얀 눈토끼·은빛 산토끼 58마리 고원 서식지"
+            } else {
+                "토끼 집중 구역 · 갈색 산토끼·크림 토끼·아기 토끼 58마리 초원 깡충 군집"
+            }
+            zones.add(
+                WildlifeHotspotZone(
+                    id = if (rabbitSeq == 0) "wildlife_rabbit_hero" else "wildlife_rabbit_$rabbitSeq",
+                    type = WildlifeHotspotType.RABBIT_WARREN,
+                    nameKo = rabbitTitle,
+                    subtitleKo = rabbitSub,
+                    x = pos[0],
+                    z = pos[1],
+                    radius = 58f,
+                    isColdBiome = isCold,
+                    seed = 9721 + rabbitSeq
+                )
+            )
+            rabbitSeq++
+        }
+
+        zones
+    }
+    val wildlifeHotspotZones: List<WildlifeHotspotZone> get() = wildlifeHotspotZonesCache.get()
+
+    /** Finds the nearest Bear or Rabbit Wildlife Concentration Zone covering world point (x, z), if any. */
+    fun findWildlifeHotspotAt(x: Float, z: Float, extraRadius: Float = 72f): WildlifeHotspotZone? {
+        var best: WildlifeHotspotZone? = null
+        var bestD2 = Float.MAX_VALUE
+        for (wz in wildlifeHotspotZones) {
+            val dx = x - wz.x
+            val dz = z - wz.z
+            val maxR = wz.radius + extraRadius
+            val d2 = dx * dx + dz * dz
+            if (d2 <= maxR * maxR && d2 < bestD2) {
+                bestD2 = d2
+                best = wz
+            }
+        }
+        return best
+    }
 
     // =========================================================================
     // OCEAN CORAL REEF ZONES ("바다 산호초 지대") — 14 VIBRANT UNDERWATER REEFS
@@ -1460,6 +3019,96 @@ object WorldGeography {
             )
         )
 
+        if (isDonutContinentMode) {
+            // 6 Inner-Sea Coastal Coral Reefs + 6 Outer-Ocean Coastal Coral Reefs = 12 vibrant reef gardens!
+            val innerReefs = arrayOf(
+                Triple("coral_dn_in_s", "남부 내해 왕립 산호초", Pair(1.40f, CoralReefStyle.EMERALD_ATOLL)),
+                Triple("coral_dn_in_sw", "남서 내해 산호초 지대", Pair(2.35f, CoralReefStyle.TROPICAL_RAINBOW)),
+                Triple("coral_dn_in_nw", "북서 내해 자수정 산호초", Pair(3.65f, CoralReefStyle.DEEP_AMETHYST)),
+                Triple("coral_dn_in_n", "북부 내해 왕관 산호초", Pair(4.65f, CoralReefStyle.SUNSET_STAGHORN)),
+                Triple("coral_dn_in_ne", "북동 내해 햇살 산호초", Pair(5.55f, CoralReefStyle.TROPICAL_RAINBOW)),
+                Triple("coral_dn_in_e", "동부 내해 비취 산호초", Pair(0.28f, CoralReefStyle.EMERALD_ATOLL))
+            )
+            for ((idx, item) in innerReefs.withIndex()) {
+                val ang = item.third.first
+                val dx = cos(ang); val dz = sin(ang)
+                var r = DonutContinentSpec.INNER_SEA_RADIUS + 260f
+                var hitX = dx * (DonutContinentSpec.INNER_SEA_RADIUS - 540f)
+                var hitZ = dz * (DonutContinentSpec.INNER_SEA_RADIUS - 540f)
+                val minSearchR = DonutContinentSpec.INNER_SEA_RADIUS - 4500f
+                while (r > minSearchR) {
+                    val px = dx * r; val pz = dz * r
+                    if (continentMask(px, pz) < -0.075f) {
+                        hitX = px - dx * 95f; hitZ = pz - dz * 95f; break
+                    }
+                    r -= 40f
+                }
+                list.add(
+                    CoralReefSpec(
+                        item.first, item.second,
+                        "도넛 안쪽 원형 바다 연안의 투명한 옥빛 산호 군락 · 사슴뿔·테이블·부채산호 · 열대 산호어·가오리 무리",
+                        hitX, hitZ, 76f, true, item.third.second, 880 + idx
+                    )
+                )
+            }
+            val outerReefs = arrayOf(
+                Triple("coral_dn_out_e", "동부 외해 대산호초", Pair(0.22f, CoralReefStyle.TROPICAL_RAINBOW)),
+                Triple("coral_dn_out_se", "남동 외해 진주 산호초", Pair(1.05f, CoralReefStyle.DEEP_AMETHYST)),
+                Triple("coral_dn_out_sw", "남서 외해 에메랄드 산호초", Pair(2.15f, CoralReefStyle.EMERALD_ATOLL)),
+                Triple("coral_dn_out_w", "서부 외해 석양 산호초", Pair(3.25f, CoralReefStyle.SUNSET_STAGHORN)),
+                Triple("coral_dn_out_nw", "북서 외해 보랏빛 산호초", Pair(4.25f, CoralReefStyle.DEEP_AMETHYST)),
+                Triple("coral_dn_out_ne", "북동 외해 왕관 산호초", Pair(5.30f, CoralReefStyle.TROPICAL_RAINBOW))
+            )
+            for ((idx, item) in outerReefs.withIndex()) {
+                val ang = item.third.first
+                val dx = cos(ang); val dz = sin(ang)
+                var r = DonutContinentSpec.OUTER_COAST_RADIUS - 1400f
+                var hitX = dx * (DonutContinentSpec.OUTER_COAST_RADIUS + 800f)
+                var hitZ = dz * (DonutContinentSpec.OUTER_COAST_RADIUS + 800f)
+                val maxSearchR = DonutContinentSpec.OUTER_COAST_RADIUS + 6000f
+                while (r < maxSearchR) {
+                    val px = dx * r; val pz = dz * r
+                    if (continentMask(px, pz) < -0.075f) {
+                        hitX = px + dx * 110f; hitZ = pz + dz * 110f; break
+                    }
+                    r += 48f
+                }
+                list.add(
+                    CoralReefSpec(
+                        item.first, item.second,
+                        "도넛 바깥쪽 대양 연안 대산호초 생태계 · 형형색색 산호 군락·대왕조개 · 열대 산호어·가오리",
+                        hitX, hitZ, 84f, false, item.third.second, 890 + idx
+                    )
+                )
+            }
+            return@ModeCached list
+        }
+
+        if (isFourContinentsMode) {
+            val fcReefs = arrayOf(
+                Triple("coral_fc_nw_east", "아우렐리아 동부 산호초", Triple(FourContinentsSpec.NW, 0.35f, CoralReefStyle.EMERALD_ATOLL)),
+                Triple("coral_fc_nw_west", "북서 외해 자수정 산호초", Triple(FourContinentsSpec.NW, -2.10f, CoralReefStyle.DEEP_AMETHYST)),
+                Triple("coral_fc_ne_west", "발레리아 햇살 산호초", Triple(FourContinentsSpec.NE, 2.75f, CoralReefStyle.SUNSET_STAGHORN)),
+                Triple("coral_fc_ne_east", "북동 비취 산호초 지대", Triple(FourContinentsSpec.NE, -0.35f, CoralReefStyle.TROPICAL_RAINBOW)),
+                Triple("coral_fc_sw_east", "아발론 황금 산호초", Triple(FourContinentsSpec.SW, -0.38f, CoralReefStyle.TROPICAL_RAINBOW)),
+                Triple("coral_fc_sw_south", "남서 만 에메랄드 산호초", Triple(FourContinentsSpec.SW, 1.95f, CoralReefStyle.EMERALD_ATOLL)),
+                Triple("coral_fc_se_west", "엘도리아 진주 산호초", Triple(FourContinentsSpec.SE, -2.75f, CoralReefStyle.DEEP_AMETHYST)),
+                Triple("coral_fc_se_east", "남동 해안 산호초 정원", Triple(FourContinentsSpec.SE, 0.38f, CoralReefStyle.SUNSET_STAGHORN))
+            )
+            for ((idx, item) in fcReefs.withIndex()) {
+                val cfg = item.third
+                val pt = FourContinentsSpec.pointRelativeToCoast(cfg.first, cfg.second, offsetInland = -680f)
+                list.add(
+                    CoralReefSpec(
+                        item.first, item.second,
+                        "사대 대륙 연안의 투명한 옥빛 산호 군락 · 사슴뿔·테이블·부채산호 · 열대 산호어·참돔·가오리 무리",
+                        pt[0], pt[1], 74f, true, cfg.third, 870 + idx
+                    )
+                )
+            }
+            return@ModeCached list
+        }
+
         if (isCentralSeaMode) {
             val ringReefs = arrayOf(
                 Triple("coral_cs_south", "남부 왕립 해안 산호초", Pair(1.42f, CoralReefStyle.EMERALD_ATOLL)),
@@ -1501,13 +3150,13 @@ object WorldGeography {
         val maxMarchR = when (activeMapMode) {
             WorldMapMode.REAL_EARTH -> 115000f
             WorldMapMode.SUPERCONTINENT -> 80000f
-            WorldMapMode.CENTRAL_SEA -> 10800f
+            WorldMapMode.CENTRAL_SEA, WorldMapMode.FOUR_CONTINENTS, WorldMapMode.DONUT_CONTINENT -> 10800f
             WorldMapMode.NINE_CONTINENTS -> 7200f
         }
         val marchStep = when (activeMapMode) {
             WorldMapMode.REAL_EARTH -> 180f
             WorldMapMode.SUPERCONTINENT -> 140f
-            WorldMapMode.CENTRAL_SEA -> 24f
+            WorldMapMode.CENTRAL_SEA, WorldMapMode.FOUR_CONTINENTS, WorldMapMode.DONUT_CONTINENT -> 24f
             WorldMapMode.NINE_CONTINENTS -> 42f
         }
         val auReefs = arrayOf(
@@ -1704,6 +3353,32 @@ object WorldGeography {
 
     private val flowerMeadowSitesCache = ModeCached {
         val list = ArrayList<FlowerMeadowSpec>(76)
+        if (isDonutContinentMode) {
+            for (i in DonutContinentSpec.outerFlowerPrefs.indices) {
+                val p = DonutContinentSpec.outerFlowerPrefs[i]
+                val pos = resolveSafeFlowerSpot(p.third[0], p.third[1])
+                val st = when (i % 3) {
+                    0 -> FlowerMeadowStyle.ROYAL_BOTANICAL
+                    1 -> FlowerMeadowStyle.TEMPERATE_GARDEN
+                    else -> FlowerMeadowStyle.COASTAL_WILDFLOWER
+                }
+                list.add(FlowerMeadowSpec(p.first, p.second, "도넛 초대륙 온대 초원 12종 오색 꽃밭 · 장미·튤립·해바라기·수국·라벤더 · 꿀벌과 나비 군무", pos[0], pos[1], p.third[2], false, st, 780 + i))
+            }
+            return@ModeCached list
+        }
+        if (isFourContinentsMode) {
+            for (i in FourContinentsSpec.outerFlowerPrefs.indices) {
+                val p = FourContinentsSpec.outerFlowerPrefs[i]
+                val pos = resolveSafeFlowerSpot(p.third[0], p.third[1])
+                val st = when (i % 3) {
+                    0 -> FlowerMeadowStyle.ROYAL_BOTANICAL
+                    1 -> FlowerMeadowStyle.TEMPERATE_GARDEN
+                    else -> FlowerMeadowStyle.COASTAL_WILDFLOWER
+                }
+                list.add(FlowerMeadowSpec(p.first, p.second, "사대 대륙 온대 초원 12종 오색 꽃밭 · 장미·튤립·해바라기·수국·라벤더 · 꿀벌과 나비 군무", pos[0], pos[1], p.third[2], false, st, 750 + i))
+            }
+            return@ModeCached list
+        }
         if (isCentralSeaMode) {
             for (i in CentralSeaSpec.outerFlowerPrefs.indices) {
                 val p = CentralSeaSpec.outerFlowerPrefs[i]
@@ -1967,6 +3642,56 @@ object WorldGeography {
 
     private val mudflatSitesCache = ModeCached {
         val list = ArrayList<MudflatSpec>(20)
+        if (isDonutContinentMode) {
+            val cm = coastalMudflatSite
+            val coastalRot = kotlin.math.atan2(cm.alongZ, cm.alongX)
+            list.add(
+                MudflatSpec(
+                    "mudflat_coastal", "도넛 내해 갯벌 진흙지대",
+                    "도넛 안쪽 원형 바다 연안 조간대 갯벌 · 반짝이는 갯골 물웅덩이 · 조개껍데기 · 목조 갯벌 잔교 · 염생 갈대숲",
+                    cm.centerX, cm.centerZ, 86f, 62f, coastalRot,
+                    true, MudflatStyle.COASTAL_TIDAL_FLAT, hasBoardwalk = true, seed = 906
+                )
+            )
+            for ((idx, item) in DonutContinentSpec.outerMudflatPrefs.withIndex()) {
+                val cfg = item.third.first
+                val pos = resolveSafeMudflatSpot(cfg[0], cfg[1])
+                list.add(
+                    MudflatSpec(
+                        item.first, item.second,
+                        "도넛 초대륙 저지대 광활한 진흙 습지 · 젖은 진흙 웅덩이 · 부들·갈대 군락과 버드나무",
+                        pos[0], pos[1], cfg[2], cfg[3], cfg[4],
+                        false, item.third.second, hasBoardwalk = item.third.third, seed = 998 + idx
+                    )
+                )
+            }
+            return@ModeCached list
+        }
+        if (isFourContinentsMode) {
+            val cm = coastalMudflatSite
+            val coastalRot = kotlin.math.atan2(cm.alongZ, cm.alongX)
+            list.add(
+                MudflatSpec(
+                    "mudflat_coastal", "사대 대륙 연안 갯벌 진흙지대",
+                    "북서 대륙 연안 조간대 갯벌 · 반짝이는 갯골 물웅덩이 · 조개껍데기 · 목조 갯벌 잔교 · 염생 갈대숲",
+                    cm.centerX, cm.centerZ, 84f, 60f, coastalRot,
+                    true, MudflatStyle.COASTAL_TIDAL_FLAT, hasBoardwalk = true, seed = 905
+                )
+            )
+            for ((idx, item) in FourContinentsSpec.outerMudflatPrefs.withIndex()) {
+                val cfg = item.third.first
+                val pos = resolveSafeMudflatSpot(cfg[0], cfg[1])
+                list.add(
+                    MudflatSpec(
+                        item.first, item.second,
+                        "사대 대륙 저지대 광활한 진흙 습지 · 젖은 진흙 웅덩이 · 부들·갈대 군락과 버드나무",
+                        pos[0], pos[1], cfg[2], cfg[3], cfg[4],
+                        false, item.third.second, hasBoardwalk = item.third.third, seed = 990 + idx
+                    )
+                )
+            }
+            return@ModeCached list
+        }
         if (isCentralSeaMode) {
             val cm = coastalMudflatSite
             val coastalRot = kotlin.math.atan2(cm.alongZ, cm.alongX)
@@ -2114,6 +3839,418 @@ object WorldGeography {
         list
     }
     val mudflatSites: List<MudflatSpec> get() = mudflatSitesCache.get()
+
+    // =========================================================================
+    // FOSSIL TERRAIN ("화석 지형") & ANCIENT RUINS TERRAIN ("유적 지형")
+    // Placed across ALL 5 map modes (9 Continents, Supercontinent, Real Earth,
+    // Central Sea, Four Continents) with hero excavation / ruin landmarks near
+    // spawn plus rich regional sites on every continent.
+    // =========================================================================
+    enum class FossilStyle {
+        DINOSAUR_BADLANDS,   // Ochre & terracotta sandstone dig with giant theropod/sauropod skeleton
+        LIMESTONE_QUARRY,    // Pale cream stratified limestone shelves with giant ribbed leviathan & ammonites
+        AMMONITE_SHALE,      // Slate-ochre marine fossil shale with giant spiral ammonites & trilobite slabs
+        LEVIATHAN_BASIN      // Sun-bleached chalk-sandstone basin with massive curved fossil ribcage & expedition camp
+    }
+
+    data class FossilSiteSpec(
+        val id: String,
+        val nameKo: String,
+        val subtitleKo: String,
+        val x: Float,
+        val z: Float,
+        val rx: Float,
+        val rz: Float,
+        val rot: Float,
+        val isAurelia: Boolean,
+        val style: FossilStyle,
+        val hasDigCamp: Boolean,
+        val seed: Int
+    )
+
+    enum class RuinsStyle {
+        CLASSICAL_TEMPLE,    // Fluted marble/limestone colonnade, broken pediment, fallen drums & sunken steps
+        SUNKEN_CITADEL,      // Weathered stone triumphal arch, ruined fortress walls, overgrown courtyard & rainwater pool
+        MEGALITH_SANCTUARY,  // Ancient stone circle, carved obelisk, altar dais & mossy flagstones
+        ANCIENT_AQUEDUCT     // Broken multi-arch stone aqueduct colonnade, mossy basin & crumbling watch-pillar
+    }
+
+    data class RuinsSiteSpec(
+        val id: String,
+        val nameKo: String,
+        val subtitleKo: String,
+        val x: Float,
+        val z: Float,
+        val rx: Float,
+        val rz: Float,
+        val rot: Float,
+        val isAurelia: Boolean,
+        val style: RuinsStyle,
+        val hasWaterPool: Boolean,
+        val seed: Int
+    )
+
+    private fun resolveSafeArcheologySpot(
+        prefX: Float,
+        prefZ: Float,
+        minMask: Float = 0.16f,
+        avoidPoints: List<FloatArray> = emptyList(),
+        allowCloseToAureliaOutskirts: Boolean = false
+    ): FloatArray {
+        val hw = activeHalfW - 420f
+        val hd = activeHalfD - 420f
+        fun isSpotValid(px: Float, pz: Float, maskReq: Float): Boolean {
+            if (abs(px) >= hw || abs(pz) >= hd) return false
+            if (continentMask(px, pz) < maskReq) return false
+            val s = sampleTerrain(px, pz)
+            if (s.waterDepth > 0f || s.height < 1.5f || s.height > 142f) return false
+            if (hasLockedCentralVillage) {
+                val minCore = if (allowCloseToAureliaOutskirts) 205f else 310f
+                if (abs(px) < minCore && abs(pz) < minCore) return false
+                if (isNearCitadelWall(px, pz, 54f)) return false
+                if (isNearHarborOrShipyard(px, pz, 98f)) return false
+                if (isNearCoastalEstate(px, pz, 85f)) return false
+                if (emeraldLakeNormDist(px, pz) < 1.48f) return false
+            }
+            if (isOnCentralAureliaMountain(px, pz, margin = 128f)) return false
+            if (isNearAnyExpandedRiver(px, pz, extraMargin = 128f)) return false
+            for (l in expandedLakes) {
+                if (hypot(px - l.x, pz - l.z) < max(l.rx, l.rz) + 115f) return false
+            }
+            for (fm in flowerMeadowSites) {
+                if (hypot(px - fm.x, pz - fm.z) < fm.radius + 92f) return false
+            }
+            for (mf in mudflatSites) {
+                if (hypot(px - mf.x, pz - mf.z) < max(mf.rx, mf.rz) + 92f) return false
+            }
+            for (pt in avoidPoints) {
+                if (hypot(px - pt[0], pz - pt[1]) < 215f) return false
+            }
+            return true
+        }
+        if (isSpotValid(prefX, prefZ, minMask)) return floatArrayOf(prefX, prefZ)
+        for (ring in 1..20) {
+            val rad = ring * 135f
+            val spokes = 12
+            for (k in 0 until spokes) {
+                val a = k * (PI.toFloat() * 2f / spokes) + ring * 0.37f
+                val cx = prefX + cos(a) * rad
+                val cz = prefZ + sin(a) * rad
+                if (isSpotValid(cx, cz, minMask)) return floatArrayOf(cx, cz)
+            }
+        }
+        for (ring in 1..24) {
+            val rad = ring * 260f
+            for (k in 0 until 12) {
+                val a = k * (PI.toFloat() * 2f / 12f) + ring * 0.53f
+                val cx = prefX + cos(a) * rad
+                val cz = prefZ + sin(a) * rad
+                if (isSpotValid(cx, cz, 0.08f)) return floatArrayOf(cx, cz)
+            }
+        }
+        return floatArrayOf(prefX, prefZ)
+    }
+
+    private data class ArcheologySeedCfg(
+        val id: String,
+        val nameKo: String,
+        val subtitleKo: String,
+        val prefX: Float,
+        val prefZ: Float,
+        val rx: Float,
+        val rz: Float,
+        val rot: Float,
+        val isAurelia: Boolean,
+        val styleIdx: Int,
+        val featureFlag: Boolean,
+        val seed: Int,
+        val closeOutskirts: Boolean = false
+    )
+
+    private val fossilSitesCache = ModeCached {
+        val placed = ArrayList<FloatArray>(16)
+        val out = ArrayList<FossilSiteSpec>(16)
+        val styles = FossilStyle.entries
+        fun addAll(cfgs: List<ArcheologySeedCfg>) {
+            for (cfg in cfgs) {
+                val pos = resolveSafeArcheologySpot(
+                    prefX = cfg.prefX,
+                    prefZ = cfg.prefZ,
+                    minMask = if (cfg.closeOutskirts) 0.14f else 0.18f,
+                    avoidPoints = placed,
+                    allowCloseToAureliaOutskirts = cfg.closeOutskirts
+                )
+                placed.add(pos)
+                out.add(
+                    FossilSiteSpec(
+                        id = cfg.id,
+                        nameKo = cfg.nameKo,
+                        subtitleKo = cfg.subtitleKo,
+                        x = pos[0],
+                        z = pos[1],
+                        rx = cfg.rx,
+                        rz = cfg.rz,
+                        rot = cfg.rot,
+                        isAurelia = cfg.isAurelia,
+                        style = styles[cfg.styleIdx % styles.size],
+                        hasDigCamp = cfg.featureFlag,
+                        seed = cfg.seed
+                    )
+                )
+            }
+        }
+
+        when {
+            isDonutContinentMode -> {
+                addAll(
+                    listOf(
+                        ArcheologySeedCfg("fossil_hero", "도넛 남부 공룡 화석 지대", "남부 내해 구릉 층상 사암 퇴적 분지 · 거대 공룡 전신 골격 화석 · 나선형 암모나이트 · 왕립 발굴 캠프", DonutContinentSpec.SPAWN_X + 2_750f, DonutContinentSpec.SPAWN_Z + 1_450f, 76f, 60f, 0.24f, true, 0, true, 7601),
+                        ArcheologySeedCfg("fossil_dn_sw", "도넛 남서 석회암 화석 지대", "층상 석회암 퇴적 구덩이 · 거대 고대 해룡 늑골·척추 화석 · 발굴 도르래와 통로", -34_000f, 34_000f, 74f, 58f, -0.45f, false, 1, true, 7602),
+                        ArcheologySeedCfg("fossil_dn_west", "도넛 서부 암모나이트 화석지", "고대 해저 셰일층 · 거대 암모나이트·삼엽충 화석 석판 · 탐사 천막", -58_500f, -6_800f, 72f, 56f, 0.36f, false, 2, true, 7603),
+                        ArcheologySeedCfg("fossil_dn_nw", "도넛 북서 리바이어던 화석 분지", "황백색 퇴적암 분지 · 거대 고생물 골격 화석 · 측량 격자와 표본 상자", -42_000f, -42_000f, 74f, 58f, -0.28f, false, 3, true, 7604),
+                        ArcheologySeedCfg("fossil_dn_north", "도넛 북부 왕관 공룡 화석 지대", "북부 외환 붉은 사암층 · 거대 공룡 두개골과 갈비뼈 아치 · 발굴 캠프", 5_400f, -59_200f, 74f, 58f, 0.52f, false, 0, true, 7605),
+                        ArcheologySeedCfg("fossil_dn_ne", "도넛 북동 알프스 석회암 화석지", "계단식 석회암 지층 · 거대 공룡 척추 화석과 암모나이트 암반", 42_600f, -41_400f, 72f, 56f, -0.18f, false, 1, false, 7606),
+                        ArcheologySeedCfg("fossil_dn_east", "도넛 동부 비취 셰일 화석 지대", "고대 내해 셰일 퇴적지 · 거대 나선형 암모나이트 화석 · 탐사 기중기", 58_400f, 6_600f, 72f, 56f, 0.64f, false, 2, true, 7607),
+                        ArcheologySeedCfg("fossil_dn_se", "도넛 남동 진주 화석 분지", "황토 사암 화석 발굴지 · 반쯤 드러난 거대 흉곽 화석 · 발굴 캠프", 35_200f, 34_600f, 72f, 58f, -0.50f, false, 3, true, 7608)
+                    )
+                )
+            }
+            isFourContinentsMode -> {
+                val nwHero = FourContinentsSpec.pointRelativeToCoast(FourContinentsSpec.NW, 0.88f, 2_800f)
+                val nwWest = FourContinentsSpec.pointRelativeToCoast(FourContinentsSpec.NW, 2.75f, 4_200f)
+                val neSouth = FourContinentsSpec.pointRelativeToCoast(FourContinentsSpec.NE, 2.10f, 3_600f)
+                val neNorth = FourContinentsSpec.pointRelativeToCoast(FourContinentsSpec.NE, -0.85f, 3_800f)
+                val swNorth = FourContinentsSpec.pointRelativeToCoast(FourContinentsSpec.SW, -0.65f, 3_600f)
+                val swSouth = FourContinentsSpec.pointRelativeToCoast(FourContinentsSpec.SW, 1.35f, 3_400f)
+                val seWest = FourContinentsSpec.pointRelativeToCoast(FourContinentsSpec.SE, -2.55f, 3_800f)
+                val seEast = FourContinentsSpec.pointRelativeToCoast(FourContinentsSpec.SE, 0.35f, 3_600f)
+                addAll(
+                    listOf(
+                        ArcheologySeedCfg("fossil_hero", "아우렐리아 공룡 화석 지대", "층상 석회암·사암 퇴적 분지 · 거대 공룡 전신 골격 화석 · 나선형 암모나이트 석판 · 고생물 발굴 천막과 도르래 기중기", nwHero[0], nwHero[1], 72f, 56f, 0.28f, true, 0, true, 7101),
+                        ArcheologySeedCfg("fossil_fc_nw_shale", "북서 대륙 암모나이트 화석 지대", "고대 해저 셰일 퇴적층 · 초대형 암모나이트·삼엽충 화석 암반 · 고생물 탐사대 발굴지", nwWest[0], nwWest[1], 68f, 54f, -0.42f, false, 2, true, 7102),
+                        ArcheologySeedCfg("fossil_fc_ne_ridge", "발레리아 석회암 화석 협곡", "하얀 석회암 계단식 퇴적층 · 거대 고대 해룡 늑골 화석 · 발굴 측량 말뚝과 나무 통로", neSouth[0], neSouth[1], 70f, 56f, 0.55f, false, 1, true, 7103),
+                        ArcheologySeedCfg("fossil_fc_ne_north", "발레리아 북부 고생물 화석 분지", "황토 사암 화석 구릉 · 거대 용각류 척추·갈비뼈 화석 · 암모나이트 표본 상자", neNorth[0], neNorth[1], 66f, 52f, -0.20f, false, 3, false, 7104),
+                        ArcheologySeedCfg("fossil_fc_sw_amber", "아발론 붉은 사암 화석 지대", "붉은 황토 퇴적 지반 · 거대 육식 공룡 두개골과 척추 화석 · 발굴 천막과 크레인", swNorth[0], swNorth[1], 72f, 56f, 0.18f, false, 0, true, 7105),
+                        ArcheologySeedCfg("fossil_fc_sw_horn", "아발론 남부 리바이어던 화석지", "고대 퇴적암 분지 · 반쯤 드러난 거대 흉곽 화석 · 암모나이트 화석군", swSouth[0], swSouth[1], 66f, 52f, -0.62f, false, 3, false, 7106),
+                        ArcheologySeedCfg("fossil_fc_se_jade", "엘도리아 석회암 화석 지대", "층상 석회암 발굴 구덩이 · 거대 공룡 골격과 암모나이트 석판 · 학술 탐사 캠프", seWest[0], seWest[1], 70f, 54f, 0.44f, false, 1, true, 7107),
+                        ArcheologySeedCfg("fossil_fc_se_claw", "엘도리아 동부 셰일 화석 구릉", "고대 해저 셰일 지층 · 거대 나선형 암모나이트와 화석 골격 · 표본 채집지", seEast[0], seEast[1], 66f, 52f, -0.35f, false, 2, false, 7108)
+                    )
+                )
+            }
+            isCentralSeaMode -> {
+                addAll(
+                    listOf(
+                        ArcheologySeedCfg("fossil_hero", "중앙 내해 공룡 화석 지대", "남부 내해 구릉 층상 사암 퇴적 분지 · 거대 공룡 전신 골격 화석 · 나선형 암모나이트 · 왕립 발굴 캠프", CentralSeaSpec.SPAWN_X + 2_650f, CentralSeaSpec.SPAWN_Z + 1_350f, 74f, 58f, 0.24f, true, 0, true, 7201),
+                        ArcheologySeedCfg("fossil_cs_sw", "남서 내해 석회암 화석 지대", "층상 석회암 퇴적 구덩이 · 거대 고대 해룡 늑골·척추 화석 · 발굴 도르래와 통로", -29_500f, 22_800f, 72f, 56f, -0.45f, false, 1, true, 7202),
+                        ArcheologySeedCfg("fossil_cs_west", "서부 대평원 암모나이트 화석지", "고대 해저 셰일층 · 거대 암모나이트·삼엽충 화석 석판 · 탐사 천막", -43_200f, -6_400f, 70f, 54f, 0.36f, false, 2, true, 7203),
+                        ArcheologySeedCfg("fossil_cs_nw", "북서 고원 리바이어던 화석 분지", "황백색 퇴적암 분지 · 거대 고생물 골격 화석 · 측량 격자와 표본 상자", -33_800f, -25_400f, 72f, 56f, -0.28f, false, 3, true, 7204),
+                        ArcheologySeedCfg("fossil_cs_north", "북부 왕관 공룡 화석 지대", "북부 내해안 붉은 사암층 · 거대 공룡 두개골과 갈비뼈 아치 · 발굴 캠프", 4_800f, -29_200f, 72f, 56f, 0.52f, false, 0, true, 7205),
+                        ArcheologySeedCfg("fossil_cs_ne", "북동 햇살 석회암 화석 지대", "계단식 석회암 지층 · 거대 공룡 척추 화석과 암모나이트 암반", 34_600f, -24_800f, 70f, 54f, -0.18f, false, 1, false, 7206),
+                        ArcheologySeedCfg("fossil_cs_east", "동부 비취 셰일 화석 지대", "고대 내해 셰일 퇴적지 · 거대 나선형 암모나이트 화석 · 탐사 기중기", 42_800f, 6_200f, 70f, 54f, 0.64f, false, 2, true, 7207),
+                        ArcheologySeedCfg("fossil_cs_se", "남동 진주 화석 분지", "황토 사암 화석 발굴지 · 반쯤 드러난 거대 흉곽 화석 · 발굴 캠프", 31_400f, 23_200f, 70f, 56f, -0.50f, false, 3, true, 7208)
+                    )
+                )
+            }
+            else -> {
+                // Hero + Aurelia Fossil Sites (shared across 9 Continents, Supercontinent, Real Earth)
+                addAll(
+                    listOf(
+                        ArcheologySeedCfg("fossil_hero", "아노 공룡 화석 지대", "층상 사암·석회암 퇴적 분지 · 거대 공룡 전신 골격 화석 · 나선형 암모나이트 석판 · 왕립 고생물 발굴 천막과 도르래 기중기", 345f, -275f, 66f, 52f, 0.26f, true, 0, true, 7001, closeOutskirts = true),
+                        ArcheologySeedCfg("fossil_au_north", "아우렐리아 북부 석회암 화석지", "하얀 층상 석회암 퇴적 구덩이 · 거대 고대 해룡 늑골·척추 화석 · 발굴 측량선과 나무 통로", -1_480f, -1_720f, 74f, 58f, -0.38f, true, 1, true, 7002),
+                        ArcheologySeedCfg("fossil_au_west", "아우렐리아 서부 암모나이트 화석지", "고대 해저 셰일 지층 · 초대형 나선형 암모나이트와 삼엽충 석판 · 고생물 탐사 캠프", -2_580f, -680f, 72f, 56f, 0.48f, true, 2, true, 7003),
+                        ArcheologySeedCfg("fossil_au_south", "아우렐리아 남부 리바이어던 분지", "황토 사암 화석 분지 · 거대 고생물 흉곽과 두개골 화석 · 표본 채집지", 2_120f, 1_960f, 74f, 58f, -0.22f, true, 3, false, 7004)
+                    )
+                )
+                if (isRealEarthMode) {
+                    addAll(
+                        listOf(
+                            ArcheologySeedCfg("fossil_earth_gobi", "고비 사막 공룡 화석 지대", "중앙아시아 붉은 사암층 · 거대 육식·초식 공룡 전신 화석 · 고생물 발굴 캠프", RealEarthSpec.lonToX(103.5f), RealEarthSpec.latToZ(43.8f), 84f, 66f, 0.22f, false, 0, true, 7301),
+                            ArcheologySeedCfg("fossil_earth_hellcreek", "북미 헬크릭 공룡 화석 지대", "로키 동부 백악기 지층 · 거대 공룡 두개골과 갈비뼈 아치 · 발굴 크레인", RealEarthSpec.lonToX(-106.5f), RealEarthSpec.latToZ(47.2f), 84f, 66f, -0.34f, false, 0, true, 7302),
+                            ArcheologySeedCfg("fossil_earth_haenam", "한반도 해남 공룡 화석 지대", "한반도 남부 퇴적 분지 · 거대 공룡 골격과 층상 화석 암반 · 학술 탐사 캠프", RealEarthSpec.lonToX(126.7f), RealEarthSpec.latToZ(34.7f), 74f, 58f, 0.40f, false, 1, true, 7303),
+                            ArcheologySeedCfg("fossil_earth_patagonia", "파타고니아 거대 공룡 화석지", "남미 안데스 산록 사암층 · 초대형 용각류 척추·흉곽 화석 · 탐사 캠프", RealEarthSpec.lonToX(-69.2f), RealEarthSpec.latToZ(-40.5f), 84f, 66f, -0.48f, false, 3, true, 7304),
+                            ArcheologySeedCfg("fossil_earth_jurassic", "유럽 쥐라기 해안 암모나이트 화석지", "영국·유럽 석회암 셰일층 · 거대 나선형 암모나이트와 해룡 화석 · 발굴지", RealEarthSpec.lonToX(-2.6f), RealEarthSpec.latToZ(50.8f), 76f, 60f, 0.16f, false, 2, true, 7305),
+                            ArcheologySeedCfg("fossil_earth_solnhofen", "중부 유럽 석회암 화석 지대", "졸른호펜 층상 석회암 채석지 · 정밀 고생물 골격·암모나이트 화석", RealEarthSpec.lonToX(11.1f), RealEarthSpec.latToZ(48.9f), 76f, 60f, -0.25f, false, 1, false, 7306),
+                            ArcheologySeedCfg("fossil_earth_kemkem", "사하라 켐켐 거대 화석 지대", "북아프리카 붉은 사암 퇴적지 · 거대 공룡 골격 화석 · 사막 발굴 캠프", RealEarthSpec.lonToX(-4.5f), RealEarthSpec.latToZ(30.8f), 84f, 66f, 0.55f, false, 0, true, 7307),
+                            ArcheologySeedCfg("fossil_earth_outback", "호주 아웃백 고생물 화석 분지", "호주 내륙 적갈색 퇴적층 · 거대 고대 척추·늑골 화석 · 탐사대 캠프", RealEarthSpec.lonToX(142.8f), RealEarthSpec.latToZ(-23.0f), 82f, 64f, -0.30f, false, 3, true, 7308)
+                        )
+                    )
+                } else if (isSupercontinentMode) {
+                    val s = SupercontinentSpec.FEATURE_SCALE
+                    addAll(
+                        listOf(
+                            ArcheologySeedCfg("fossil_sc_nw", "초대륙 북서 공룡 화석 협곡", "붉은 사암 퇴적 분지 · 거대 공룡 골격 화석 · 발굴 캠프", -6_800f * s, -7_400f * s, 82f, 64f, 0.25f, false, 0, true, 7401),
+                            ArcheologySeedCfg("fossil_sc_north", "초대륙 북부 석회암 화석지", "하얀 석회암 계단층 · 거대 해룡 늑골 화석 · 발굴 기중기", 2_400f * s, -9_800f * s, 82f, 64f, -0.38f, false, 1, true, 7402),
+                            ArcheologySeedCfg("fossil_sc_ne", "초대륙 북동 암모나이트 분지", "고대 해저 셰일층 · 거대 나선형 암모나이트와 삼엽충 화석", 9_400f * s, -6_200f * s, 80f, 62f, 0.44f, false, 2, true, 7403),
+                            ArcheologySeedCfg("fossil_sc_east", "초대륙 동부 리바이어던 화석지", "황토 퇴적 분지 · 초대형 고생물 척추·흉곽 화석 · 발굴 천막", 11_600f * s, 1_800f * s, 82f, 64f, -0.22f, false, 3, true, 7404),
+                            ArcheologySeedCfg("fossil_sc_se", "초대륙 남동 사암 화석 지대", "적갈색 사암 화석지 · 거대 공룡 두개골과 갈비뼈 화석", 7_200f * s, 8_600f * s, 80f, 62f, 0.56f, false, 0, false, 7405),
+                            ArcheologySeedCfg("fossil_sc_south", "초대륙 남부 석회암 화석 분지", "층상 석회암 발굴 구덩이 · 거대 골격과 암모나이트 석판", -1_800f * s, 10_200f * s, 80f, 64f, -0.45f, false, 1, true, 7406),
+                            ArcheologySeedCfg("fossil_sc_sw", "초대륙 남서 셰일 화석 지대", "고대 셰일 퇴적층 · 초대형 암모나이트 화석군 · 탐사 캠프", -9_600f * s, 6_800f * s, 80f, 62f, 0.30f, false, 2, true, 7407),
+                            ArcheologySeedCfg("fossil_sc_west", "초대륙 서부 공룡 화석 분지", "황백색 사암 분지 · 거대 공룡 전신 화석 · 표본 채집소", -11_200f * s, -1_400f * s, 82f, 64f, -0.18f, false, 3, false, 7408)
+                        )
+                    )
+                } else {
+                    // 8 Outer Continents — 1 Signature Fossil Excavation Zone per Continent!
+                    addAll(
+                        listOf(
+                            ArcheologySeedCfg("fossil_valeria", "발레리아 석회암 화석 지대", "발레리아 구릉 층상 석회암 · 거대 고대 용각류 골격 화석 · 왕립 발굴 캠프", -1_200f + VALERIA_DX, -12_400f + VALERIA_DZ, 82f, 64f, 0.32f, false, 1, true, 7501),
+                            ArcheologySeedCfg("fossil_sylvania", "실바니아 고대 숲 화석 분지", "실바니아 퇴적 분지 · 이끼 낀 거대 공룡 척추·갈비뼈 화석 · 암모나이트 석판", -2_400f + SYLVANIA_DX, 11_400f + SYLVANIA_DZ, 80f, 62f, -0.28f, false, 2, true, 7502),
+                            ArcheologySeedCfg("fossil_avalon", "아발론 황금 사암 화석 지대", "아발론 고원 사암층 · 거대 육식 공룡 두개골과 흉곽 화석 · 발굴 기중기", -15_800f + AVALON_DX, -1_600f + AVALON_DZ, 82f, 64f, 0.44f, false, 0, true, 7503),
+                            ArcheologySeedCfg("fossil_eldoria", "엘도리아 해저 셰일 화석 지대", "엘도리아 고대 내해 셰일층 · 초대형 암모나이트와 해룡 화석 · 발굴 캠프", 14_800f + ELDORIA_DX, -2_200f + ELDORIA_DZ, 82f, 64f, -0.36f, false, 2, true, 7504),
+                            ArcheologySeedCfg("fossil_verdantia", "베르단티아 밀림 화석 분지", "열대 퇴적암 분지 · 반쯤 드러난 거대 리바이어던 골격 화석 · 탐사 캠프", 11_400f + VERDANTIA_DX, 12_200f + VERDANTIA_DZ, 84f, 66f, 0.20f, false, 3, true, 7505),
+                            ArcheologySeedCfg("fossil_saharania", "사하라니아 사막 공룡 화석 지대", "황금 사막 붉은 사암층 · 거대 공룡 전신 골격 화석 · 사막 발굴 천막", -14_200f + SAHARANIA_DX, 12_400f + SAHARANIA_DZ, 84f, 66f, -0.48f, false, 0, true, 7506),
+                            ArcheologySeedCfg("fossil_solaris", "솔라리스 적색 협곡 화석 지대", "솔라리스 붉은 협곡 퇴적층 · 거대 공룡 갈비뼈 아치와 두개골 · 도르래 기중기", 13_400f + SOLARIS_DX, -12_800f + SOLARIS_DZ, 84f, 66f, 0.36f, false, 0, true, 7507),
+                            ArcheologySeedCfg("fossil_nordheim", "노르드하임 빙하 석회암 화석지", "북방 고원 석회암 퇴적층 · 거대 고대 해룡·매머드급 골격 화석 · 탐사 캠프", -15_400f + NORDHEIM_DX, -10_600f + NORDHEIM_DZ, 82f, 64f, -0.22f, false, 1, true, 7508)
+                        )
+                    )
+                }
+            }
+        }
+        out
+    }
+    val fossilSites: List<FossilSiteSpec> get() = fossilSitesCache.get()
+
+    private val ruinsSitesCache = ModeCached {
+        val placed = ArrayList<FloatArray>(32)
+        for (fs in fossilSites) placed.add(floatArrayOf(fs.x, fs.z))
+        val out = ArrayList<RuinsSiteSpec>(16)
+        val styles = RuinsStyle.entries
+        fun addAll(cfgs: List<ArcheologySeedCfg>) {
+            for (cfg in cfgs) {
+                val pos = resolveSafeArcheologySpot(
+                    prefX = cfg.prefX,
+                    prefZ = cfg.prefZ,
+                    minMask = if (cfg.closeOutskirts) 0.14f else 0.18f,
+                    avoidPoints = placed,
+                    allowCloseToAureliaOutskirts = cfg.closeOutskirts
+                )
+                placed.add(pos)
+                out.add(
+                    RuinsSiteSpec(
+                        id = cfg.id,
+                        nameKo = cfg.nameKo,
+                        subtitleKo = cfg.subtitleKo,
+                        x = pos[0],
+                        z = pos[1],
+                        rx = cfg.rx,
+                        rz = cfg.rz,
+                        rot = cfg.rot,
+                        isAurelia = cfg.isAurelia,
+                        style = styles[cfg.styleIdx % styles.size],
+                        hasWaterPool = cfg.featureFlag,
+                        seed = cfg.seed
+                    )
+                )
+            }
+        }
+
+        when {
+            isDonutContinentMode -> {
+                addAll(
+                    listOf(
+                        ArcheologySeedCfg("ruins_hero", "도넛 남부 고대 신전 유적", "남부 내해 전망 대리석 열주 신전 · 반파된 박공과 쓰러진 기둥 · 석조 개선문 · 고인 빗물 연못과 고목", DonutContinentSpec.SPAWN_X - 2_850f, DonutContinentSpec.SPAWN_Z + 1_350f, 78f, 62f, -0.22f, true, 0, true, 8601),
+                        ArcheologySeedCfg("ruins_dn_se", "도넛 남동 외해 성채 유적", "무너진 석조 아치 관문 · 허물어진 망루와 이끼 낀 중정 연못", 43_200f, 43_200f, 76f, 60f, 0.38f, false, 1, true, 8602),
+                        ArcheologySeedCfg("ruins_dn_east", "도넛 동부 비취 거석 성소 유적", "고대 원형 삼석탑 거석열 · 조각 오벨리스크와 이끼 낀 석판 광장", 60_200f, -6_200f, 74f, 58f, -0.44f, false, 2, false, 8603),
+                        ArcheologySeedCfg("ruins_dn_ne", "도넛 북동 고원 수로교 유적", "끊어진 고대 석조 아치 수로교 · 이끼 낀 석조 수조와 쓰러진 기둥", 34_200f, -34_200f, 76f, 60f, 0.28f, false, 3, true, 8604),
+                        ArcheologySeedCfg("ruins_dn_north", "도넛 북부 왕관 신전 유적", "북부 내해안 고전 열주 신전 · 반파된 박공 지붕과 대리석 계단", -5_800f, -38_400f, 76f, 60f, -0.32f, false, 0, true, 8605),
+                        ArcheologySeedCfg("ruins_dn_nw", "도넛 북서 침엽 성채 유적", "침엽수림 속 무너진 고대 석조 요새 아치 · 빗물 웅덩이와 석재 폐허", -44_600f, -40_800f, 74f, 58f, 0.50f, false, 1, true, 8606),
+                        ArcheologySeedCfg("ruins_dn_west", "도넛 서부 대평원 거석 유적", "광활한 평원 위 고대 환상열석과 조각 방첨탑 · 제단 기단", -60_200f, 6_400f, 74f, 58f, -0.18f, false, 2, false, 8607),
+                        ArcheologySeedCfg("ruins_dn_sw", "도넛 남서 외환 수로교 유적", "고대 제국 석조 아치 수로교 폐허 · 이끼 덮인 수로 기단과 고목", -43_600f, 42_800f, 74f, 58f, 0.42f, false, 3, true, 8608)
+                    )
+                )
+            }
+            isFourContinentsMode -> {
+                val nwHero = FourContinentsSpec.pointRelativeToCoast(FourContinentsSpec.NW, 0.08f, 3_100f)
+                val nwNorth = FourContinentsSpec.pointRelativeToCoast(FourContinentsSpec.NW, -1.65f, 3_800f)
+                val neEast = FourContinentsSpec.pointRelativeToCoast(FourContinentsSpec.NE, 0.45f, 3_600f)
+                val neWest = FourContinentsSpec.pointRelativeToCoast(FourContinentsSpec.NE, 2.75f, 3_400f)
+                val swWest = FourContinentsSpec.pointRelativeToCoast(FourContinentsSpec.SW, 2.65f, 3_800f)
+                val swEast = FourContinentsSpec.pointRelativeToCoast(FourContinentsSpec.SW, 0.35f, 3_400f)
+                val seNorth = FourContinentsSpec.pointRelativeToCoast(FourContinentsSpec.SE, -1.15f, 3_600f)
+                val seSouth = FourContinentsSpec.pointRelativeToCoast(FourContinentsSpec.SE, 1.45f, 3_600f)
+                addAll(
+                    listOf(
+                        ArcheologySeedCfg("ruins_hero", "아우렐리아 고대 신전 유적", "이끼 낀 대리석 계단 기단 · 부러진 홈파기 열주와 박공 지붕 · 무너진 석조 개선문 · 빗물 반사 연못과 고목", nwHero[0], nwHero[1], 74f, 58f, -0.24f, true, 0, true, 8101),
+                        ArcheologySeedCfg("ruins_fc_nw_megalith", "북서 대륙 거석 제단 유적", "고대 원형 거석열과 조각 오벨리스크 · 이끼 낀 제단 기단 · 고대 참나무 숲", nwNorth[0], nwNorth[1], 68f, 54f, 0.42f, false, 2, false, 8102),
+                        ArcheologySeedCfg("ruins_fc_ne_citadel", "발레리아 침몰 성채 유적", "무너진 고대 석조 아치 성문 · 허물어진 성벽과 탑 기단 · 고인 빗물 연못", neEast[0], neEast[1], 72f, 56f, -0.36f, false, 1, true, 8103),
+                        ArcheologySeedCfg("ruins_fc_ne_aqueduct", "발레리아 고대 수로교 유적", "끊어진 3연 석조 아치 수로교 · 무너진 석주 조각과 이끼 낀 석조 수조", neWest[0], neWest[1], 70f, 54f, 0.55f, false, 3, true, 8104),
+                        ArcheologySeedCfg("ruins_fc_sw_temple", "아발론 태양 신전 유적", "고대 석조 열주 회랑 · 반파된 삼각 박공과 쓰러진 기둥 드럼 · 오벨리스크", swWest[0], swWest[1], 72f, 56f, 0.18f, false, 0, true, 8105),
+                        ArcheologySeedCfg("ruins_fc_sw_megalith", "아발론 드루이드 거석 유적", "고대 석조 삼석탑 환상열석 · 조각된 방첨탑과 이끼 덮인 석재 바닥", swEast[0], swEast[1], 68f, 54f, -0.52f, false, 2, false, 8106),
+                        ArcheologySeedCfg("ruins_fc_se_citadel", "엘도리아 비취 궁전 유적", "화려한 고대 개선문과 열주 중정 · 잔잔한 빗물 연못 · 덩굴과 고대 사이프러스", seNorth[0], seNorth[1], 72f, 56f, 0.34f, false, 1, true, 8107),
+                        ArcheologySeedCfg("ruins_fc_se_aqueduct", "엘도리아 고대 석조 수로 유적", "무너진 석조 아치 수로교 · 이끼 낀 수로 기단과 쓰러진 석재", seSouth[0], seSouth[1], 68f, 54f, -0.40f, false, 3, true, 8108)
+                    )
+                )
+            }
+            isCentralSeaMode -> {
+                addAll(
+                    listOf(
+                        ArcheologySeedCfg("ruins_hero", "중앙 내해 고대 신전 유적", "남부 내해 전망 대리석 열주 신전 · 반파된 박공과 쓰러진 기둥 · 석조 개선문 · 고인 빗물 연못과 고목", CentralSeaSpec.SPAWN_X - 2_750f, CentralSeaSpec.SPAWN_Z + 1_250f, 76f, 60f, -0.22f, true, 0, true, 8201),
+                        ArcheologySeedCfg("ruins_cs_se", "남동 해안 고대 성채 유적", "무너진 석조 아치 관문 · 허물어진 망루와 이끼 낀 중정 연못", 27_600f, 24_800f, 74f, 58f, 0.38f, false, 1, true, 8202),
+                        ArcheologySeedCfg("ruins_cs_east", "동부 비취 거석 성소 유적", "고대 원형 삼석탑 거석열 · 조각 오벨리스크와 이끼 낀 석판 광장", 44_600f, -5_600f, 72f, 56f, -0.44f, false, 2, false, 8203),
+                        ArcheologySeedCfg("ruins_cs_ne", "북동 고원 수로교 유적", "끊어진 고대 석조 아치 수로교 · 이끼 낀 석조 수조와 쓰러진 기둥", 32_800f, -26_400f, 74f, 58f, 0.28f, false, 3, true, 8204),
+                        ArcheologySeedCfg("ruins_cs_north", "북부 왕관 신전 유적", "북부 내해안 고전 열주 신전 · 반파된 박공 지붕과 대리석 계단", -5_600f, -29_800f, 74f, 58f, -0.32f, false, 0, true, 8205),
+                        ArcheologySeedCfg("ruins_cs_nw", "북서 침엽 성채 유적", "침엽수림 속 무너진 고대 석조 요새 아치 · 빗물 웅덩이와 석재 폐허", -35_200f, -23_800f, 72f, 56f, 0.50f, false, 1, true, 8206),
+                        ArcheologySeedCfg("ruins_cs_west", "서부 대평원 거석 유적", "광활한 평원 위 고대 환상열석과 조각 방첨탑 · 제단 기단", -44_800f, 5_800f, 72f, 56f, -0.18f, false, 2, false, 8207),
+                        ArcheologySeedCfg("ruins_cs_sw", "남서 구릉 수로교 유적", "고대 제국 석조 아치 수로교 폐허 · 이끼 덮인 수로 기단과 고목", -32_400f, 24_600f, 72f, 56f, 0.42f, false, 3, true, 8208)
+                    )
+                )
+            }
+            else -> {
+                // Hero + Aurelia Ancient Ruins Sites (shared across 9 Continents, Supercontinent, Real Earth)
+                addAll(
+                    listOf(
+                        ArcheologySeedCfg("ruins_hero", "아노 고대 신전 유적", "이끼 낀 대리석 계단 기단 · 부러진 홈파기 열주와 반파된 박공 · 무너진 석조 개선문 · 빗물 반사 연못과 고대 참나무", -350f, 265f, 68f, 54f, -0.26f, true, 0, true, 8001, closeOutskirts = true),
+                        ArcheologySeedCfg("ruins_au_east", "아우렐리아 동부 성채 유적", "무너진 고대 석조 아치 성문 · 허물어진 성벽과 석탑 기단 · 빗물 고인 중정 연못", 2_380f, -1_220f, 76f, 60f, 0.36f, true, 1, true, 8002),
+                        ArcheologySeedCfg("ruins_au_north", "아우렐리아 북부 거석 성소", "고대 원형 삼석탑 거석열과 조각 오벨리스크 · 이끼 덮인 제단 광장", 1_560f, -2_180f, 74f, 58f, -0.44f, true, 2, false, 8003),
+                        ArcheologySeedCfg("ruins_au_west", "아우렐리아 서부 수로교 유적", "끊어진 3연 석조 아치 수로교 · 무너진 석주 조각과 이끼 낀 석조 수조", -2_460f, 1_840f, 76f, 60f, 0.22f, true, 3, true, 8004)
+                    )
+                )
+                if (isRealEarthMode) {
+                    addAll(
+                        listOf(
+                            ArcheologySeedCfg("ruins_earth_athens", "그리스 파르테논 신전 유적", "지중해 대리석 열주 신전 · 반파된 삼각 박공과 쓰러진 기둥 드럼 · 고대 광장", RealEarthSpec.lonToX(23.7f), RealEarthSpec.latToZ(38.0f), 82f, 66f, 0.18f, false, 0, true, 8301),
+                            ArcheologySeedCfg("ruins_earth_rome", "로마 포룸·수로교 유적", "고대 로마 석조 개선문과 끊어진 아치 수로교 · 대리석 열주 회랑", RealEarthSpec.lonToX(12.5f), RealEarthSpec.latToZ(41.9f), 82f, 66f, -0.28f, false, 3, true, 8302),
+                            ArcheologySeedCfg("ruins_earth_luxor", "이집트 카르나크·오벨리스크 유적", "나일강변 사암 거대 열주와 조각 오벨리스크 · 석조 관문과 성소 연못", RealEarthSpec.lonToX(32.6f), RealEarthSpec.latToZ(25.7f), 86f, 68f, 0.34f, false, 2, true, 8303),
+                            ArcheologySeedCfg("ruins_earth_gyeongju", "한반도 경주 고대 왕궁 유적", "천년 고도 석조 기단과 연못 정원 · 고대 석탑·석축 유적과 고목", RealEarthSpec.lonToX(129.2f), RealEarthSpec.latToZ(35.8f), 76f, 60f, -0.22f, false, 1, true, 8304),
+                            ArcheologySeedCfg("ruins_earth_machupicchu", "안데스 마추픽추 석조 유적", "고산 계단식 석조 신전과 제단 광장 · 무너진 아치와 이끼 낀 석벽", RealEarthSpec.lonToX(-72.5f), RealEarthSpec.latToZ(-13.2f), 84f, 66f, 0.45f, false, 1, true, 8305),
+                            ArcheologySeedCfg("ruins_earth_chichen", "유카탄 고대 마야 신전 유적", "열대 밀림 속 계단식 석조 제단과 열주 회랑 · 조각 석비와 성소 연못", RealEarthSpec.lonToX(-88.6f), RealEarthSpec.latToZ(20.7f), 84f, 66f, -0.36f, false, 2, true, 8306),
+                            ArcheologySeedCfg("ruins_earth_angkor", "동남아 앙코르 밀림 사원 유적", "거대 고목 뿌리가 감싼 석조 아치 회랑 · 반사 연못과 무너진 석탑", RealEarthSpec.lonToX(103.9f), RealEarthSpec.latToZ(13.4f), 86f, 68f, 0.26f, false, 1, true, 8307),
+                            ArcheologySeedCfg("ruins_earth_petra", "서아시아 페트라·바빌론 유적", "사암 협곡 고대 석조 개선문과 열주 신전 · 수로교 폐허", RealEarthSpec.lonToX(35.4f), RealEarthSpec.latToZ(30.3f), 82f, 64f, -0.42f, false, 0, false, 8308)
+                        )
+                    )
+                } else if (isSupercontinentMode) {
+                    val s = SupercontinentSpec.FEATURE_SCALE
+                    addAll(
+                        listOf(
+                            ArcheologySeedCfg("ruins_sc_nw", "초대륙 북서 고대 신전 유적", "대리석 열주와 반파된 박공 · 쓰러진 석주와 빗물 연못", -9_400f * s, -4_800f * s, 84f, 66f, 0.20f, false, 0, true, 8401),
+                            ArcheologySeedCfg("ruins_sc_north", "초대륙 북부 거석 성소 유적", "고대 원형 거석열과 조각 방첨탑 · 이끼 낀 석판 제단", -2_800f * s, -9_400f * s, 82f, 64f, -0.35f, false, 2, false, 8402),
+                            ArcheologySeedCfg("ruins_sc_ne", "초대륙 북동 침몰 성채 유적", "무너진 석조 아치 관문과 성벽 폐허 · 빗물 중정 연못", 6_600f * s, -8_600f * s, 84f, 66f, 0.42f, false, 1, true, 8403),
+                            ArcheologySeedCfg("ruins_sc_east", "초대륙 동부 수로교 유적", "끊어진 3연 석조 아치 수로교 · 이끼 낀 석조 수조", 10_400f * s, -2_400f * s, 82f, 64f, -0.26f, false, 3, true, 8404),
+                            ArcheologySeedCfg("ruins_sc_se", "초대륙 남동 밀림 신전 유적", "고목과 덩굴에 덮인 열주 신전 · 무너진 개선문과 연못", 9_200f * s, 6_400f * s, 84f, 66f, 0.50f, false, 0, true, 8405),
+                            ArcheologySeedCfg("ruins_sc_south", "초대륙 남부 제국 성채 유적", "거대 석조 아치 폐허와 망루 기단 · 고인 연못", 2_600f * s, 9_800f * s, 82f, 64f, -0.40f, false, 1, true, 8406),
+                            ArcheologySeedCfg("ruins_sc_sw", "초대륙 남서 태양 거석 유적", "고대 삼석탑 환상열석과 조각 오벨리스크 · 제단 광장", -6_800f * s, 8_800f * s, 82f, 64f, 0.32f, false, 2, false, 8407),
+                            ArcheologySeedCfg("ruins_sc_west", "초대륙 서부 고대 수로교 유적", "무너진 석조 아치 수로와 쓰러진 기둥 드럼 · 이끼 광장", -10_600f * s, 2_600f * s, 82f, 64f, -0.18f, false, 3, true, 8408)
+                        )
+                    )
+                } else {
+                    // 8 Outer Continents — 1 Signature Ancient Ruins Complex per Continent!
+                    addAll(
+                        listOf(
+                            ArcheologySeedCfg("ruins_valeria", "발레리아 대리석 신전 유적", "발레리아 고원 고전 열주 신전 · 반파된 삼각 박공과 쓰러진 석주 · 빗물 연못", 2_600f + VALERIA_DX, -10_800f + VALERIA_DZ, 84f, 66f, 0.24f, false, 0, true, 8501),
+                            ArcheologySeedCfg("ruins_sylvania", "실바니아 숲속 드루이드 유적", "고대 삼림 속 원형 삼석탑 거석열과 조각 방첨탑 · 이끼 덮인 제단", 3_400f + SYLVANIA_DX, 10_600f + SYLVANIA_DZ, 82f, 64f, -0.34f, false, 2, false, 8502),
+                            ArcheologySeedCfg("ruins_avalon", "아발론 황금 성채 유적", "무너진 고대 왕국 석조 개선문 · 허물어진 성벽과 중정 반사 연못", -14_800f + AVALON_DX, 3_600f + AVALON_DZ, 84f, 66f, 0.40f, false, 1, true, 8503),
+                            ArcheologySeedCfg("ruins_eldoria", "엘도리아 내해 수로교 유적", "끊어진 3연 석조 아치 수로교 · 무너진 열주와 이끼 낀 석조 수조", 14_400f + ELDORIA_DX, 3_400f + ELDORIA_DZ, 84f, 66f, -0.28f, false, 3, true, 8504),
+                            ArcheologySeedCfg("ruins_verdantia", "베르단티아 밀림 사원 유적", "열대 고목과 덩굴이 감싼 고대 석조 아치 신전 · 빗물 반사 연못", 13_800f + VERDANTIA_DX, 11_400f + VERDANTIA_DZ, 86f, 68f, 0.18f, false, 1, true, 8505),
+                            ArcheologySeedCfg("ruins_saharania", "사하라니아 모래 신전·오벨리스크", "사막 모래에 반쯤 묻힌 사암 열주와 조각 오벨리스크 · 고대 개선문", -13_800f + SAHARANIA_DX, 8_600f + SAHARANIA_DZ, 84f, 66f, -0.46f, false, 2, false, 8506),
+                            ArcheologySeedCfg("ruins_solaris", "솔라리스 태양 수로교 유적", "붉은 협곡 위 끊어진 석조 아치 수로교 · 태양 제단과 쓰러진 기둥", 14_600f + SOLARIS_DX, -9_400f + SOLARIS_DZ, 84f, 66f, 0.34f, false, 3, true, 8507),
+                            ArcheologySeedCfg("ruins_nordheim", "노르드하임 북방 거석 신전 유적", "북방 침엽 고원 고대 석조 열주와 룬 오벨리스크 · 이끼 낀 계단 기단", -16_200f + NORDHEIM_DX, -6_400f + NORDHEIM_DZ, 82f, 64f, -0.22f, false, 0, true, 8508)
+                        )
+                    )
+                }
+            }
+        }
+        out
+    }
+    val ruinsSites: List<RuinsSiteSpec> get() = ruinsSitesCache.get()
 
     // =========================================================================
     // 12 NATURAL RIVERSIDE SANDBAR / RIVER-BEACH ZONES ("강변 모래지형 / 모래톱")
@@ -2285,6 +4422,28 @@ object WorldGeography {
             )?.let { list.add(it) }
         }
 
+        if (isDonutContinentMode) {
+            for (d in DonutContinentSpec.outerSandbarDefs) {
+                addBar(
+                    d.id, d.nameKo, d.subtitleKo,
+                    d.riverId, d.prefT, d.prefSide,
+                    d.rxAlong, d.rzAcross,
+                    0.86f, 0.78f, 0.56f, false, d.seed
+                )
+            }
+            return@ModeCached list
+        }
+        if (isFourContinentsMode) {
+            for (d in FourContinentsSpec.outerSandbarDefs) {
+                addBar(
+                    d.id, d.nameKo, d.subtitleKo,
+                    d.riverId, d.prefT, d.prefSide,
+                    d.rxAlong, d.rzAcross,
+                    0.86f, 0.78f, 0.56f, false, d.seed
+                )
+            }
+            return@ModeCached list
+        }
         if (isCentralSeaMode) {
             for (d in CentralSeaSpec.outerSandbarDefs) {
                 addBar(
@@ -2639,7 +4798,7 @@ object WorldGeography {
     }
 
     private val citadelWallPlanCache = ModeCached {
-        if (isCentralSeaMode) {
+        if (!hasLockedCentralVillage) {
             return@ModeCached CitadelWallPlan(
                 allNodes = emptyList(),
                 drySpans = emptyList(),
@@ -2888,7 +5047,7 @@ object WorldGeography {
      * Used to clear forest & countryside trees cleanly along the wall path (Condition 2).
      */
     fun isNearCitadelWall(x: Float, z: Float, halfCorridor: Float = 11.5f): Boolean {
-        if (isCentralSeaMode) return false
+        if (!hasLockedCentralVillage) return false
         if (x < -360f - halfCorridor || x > 480f + halfCorridor ||
             z < -340f - halfCorridor || z > 300f + halfCorridor
         ) return false
@@ -3133,6 +5292,10 @@ object WorldGeography {
         if (abs(x - TAVERN_X) <= TAVERN_HALF_W * s + pad &&
             abs(z - TAVERN_Z) <= TAVERN_HALF_D * s + pad
         ) return true
+        // Anno 1800 Royal Archaeologist Academy & Excavation Training Institute footprint (East Academic Terrace)
+        if (abs(x - ARCHAEOLOGY_ACADEMY_X) <= ARCHAEOLOGY_ACADEMY_HALF_W * s + pad &&
+            abs(z - ARCHAEOLOGY_ACADEMY_Z) <= ARCHAEOLOGY_ACADEMY_HALF_D * s + pad
+        ) return true
         // Anno 1800 Riverfront Trading Post, Harbor & Shipyard footprints along the eastern southbound river
         if (isNearHarborOrShipyard(x, z, extraPad = 6f)) return true
         // Coastal Salt Pan, Coastal Sugarcane Plantation & ALL 74 Multi-Continent Flower Meadows
@@ -3153,6 +5316,25 @@ object WorldGeography {
             val dx = x - mf.x
             if (abs(dx) >= clearR) continue
             val dz = z - mf.z
+            if (abs(dz) >= clearR) continue
+            if (dx * dx + dz * dz < clearR * clearR) return true
+        }
+        // Keep random forest trees strictly clear of all Fossil ("화석 지형") & Ancient Ruins ("유적 지형") sites
+        for (i in fossilSites.indices) {
+            val fs = fossilSites[i]
+            val clearR = max(fs.rx, fs.rz) * 0.96f + 4f
+            val dx = x - fs.x
+            if (abs(dx) >= clearR) continue
+            val dz = z - fs.z
+            if (abs(dz) >= clearR) continue
+            if (dx * dx + dz * dz < clearR * clearR) return true
+        }
+        for (i in ruinsSites.indices) {
+            val rs = ruinsSites[i]
+            val clearR = max(rs.rx, rs.rz) * 0.96f + 4f
+            val dx = x - rs.x
+            if (abs(dx) >= clearR) continue
+            val dz = z - rs.z
             if (abs(dz) >= clearR) continue
             if (dx * dx + dz * dz < clearR * clearR) return true
         }
@@ -3243,7 +5425,7 @@ object WorldGeography {
      * or 14 Scenic Expanded Lakes (for underwater shadow culling), or null if on dry land.
      */
     fun expandedWaterSurfaceYOrNull(x: Float, z: Float): Float? {
-        if (!isCentralSeaMode && abs(x) < 300f && abs(z) < 300f) return null
+        if (hasLockedCentralVillage && abs(x) < 300f && abs(z) < 300f) return null
         if (abs(x) > activeHalfW || abs(z) > activeHalfD) return null
         for (lake in expandedLakes) {
             if (abs(x - lake.x) > lake.maxBoundR || abs(z - lake.z) > lake.maxBoundR) continue
@@ -3718,12 +5900,16 @@ object WorldGeography {
     private val supercontinentRivers: List<ExpandedRiverSpec> by lazy { SupercontinentSpec.buildRivers() }
     private val realEarthRivers: List<ExpandedRiverSpec> by lazy { RealEarthSpec.buildRivers() }
     private val centralSeaRivers: List<ExpandedRiverSpec> by lazy { CentralSeaSpec.buildRivers() }
+    private val fourContinentsRivers: List<ExpandedRiverSpec> by lazy { FourContinentsSpec.buildRivers() }
+    private val donutContinentRivers: List<ExpandedRiverSpec> by lazy { DonutContinentSpec.buildRivers() }
 
     val expandedRivers: List<ExpandedRiverSpec>
         get() = when (activeMapMode) {
             WorldMapMode.SUPERCONTINENT -> supercontinentRivers
             WorldMapMode.REAL_EARTH -> realEarthRivers
             WorldMapMode.CENTRAL_SEA -> centralSeaRivers
+            WorldMapMode.FOUR_CONTINENTS -> fourContinentsRivers
+            WorldMapMode.DONUT_CONTINENT -> donutContinentRivers
             WorldMapMode.NINE_CONTINENTS -> nineContinentRivers
         }
 
@@ -3913,12 +6099,16 @@ object WorldGeography {
     private val supercontinentLakes: List<ExpandedLakeSpec> by lazy { SupercontinentSpec.buildLakes() }
     private val realEarthLakes: List<ExpandedLakeSpec> by lazy { RealEarthSpec.buildLakes() }
     private val centralSeaLakes: List<ExpandedLakeSpec> by lazy { CentralSeaSpec.buildLakes() }
+    private val fourContinentsLakes: List<ExpandedLakeSpec> by lazy { FourContinentsSpec.buildLakes() }
+    private val donutContinentLakes: List<ExpandedLakeSpec> by lazy { DonutContinentSpec.buildLakes() }
 
     val expandedLakes: List<ExpandedLakeSpec>
         get() = when (activeMapMode) {
             WorldMapMode.SUPERCONTINENT -> supercontinentLakes
             WorldMapMode.REAL_EARTH -> realEarthLakes
             WorldMapMode.CENTRAL_SEA -> centralSeaLakes
+            WorldMapMode.FOUR_CONTINENTS -> fourContinentsLakes
+            WorldMapMode.DONUT_CONTINENT -> donutContinentLakes
             WorldMapMode.NINE_CONTINENTS -> nineContinentLakes
         }
 
@@ -3929,7 +6119,7 @@ object WorldGeography {
     // Strictly outside the locked ±620 heartland, all 5 inner Aurelia towns, and the Great River.
     // =========================================================================
     private val expandedAureliaZonesCache = ModeCached {
-        if (isCentralSeaMode) return@ModeCached emptyList<ExpandedZoneSpec>()
+        if (!hasLockedCentralVillage) return@ModeCached emptyList<ExpandedZoneSpec>()
         val zones = ArrayList<ExpandedZoneSpec>(75)
         // --- 36 CURATED ANCHOR ZONES (12 Forests + 12 Iron Mines + 12 Granite Quarries) ---
         zones.addAll(
@@ -4224,6 +6414,18 @@ object WorldGeography {
                     "원시 삼림", "${b.labelKo} 온대 참나무·전나무 대원시림 · 나무꾼 오두막", 0xFF428848L
                 )
             }.toTypedArray()
+            WorldMapMode.FOUR_CONTINENTS -> FourContinentsSpec.outerZoneBoxes.map { b ->
+                ContinentBox(
+                    b.idPrefix, b.labelKo, b.minX, b.maxX, b.minZ, b.maxZ,
+                    "원시 삼림", "${b.labelKo} 온대 참나무·전나무 대원시림 · 나무꾼 오두막", 0xFF428848L
+                )
+            }.toTypedArray()
+            WorldMapMode.DONUT_CONTINENT -> DonutContinentSpec.outerZoneBoxes.map { b ->
+                ContinentBox(
+                    b.idPrefix, b.labelKo, b.minX, b.maxX, b.minZ, b.maxZ,
+                    "원시 삼림", "${b.labelKo} 온대 참나무·전나무 대원시림 · 나무꾼 오두막", 0xFF428848L
+                )
+            }.toTypedArray()
             WorldMapMode.NINE_CONTINENTS -> arrayOf(
                 ContinentBox("nord", "노르드하임", TIER4_MIN_X + 700f, TIER4_MAX_X - 700f, TIER4_MIN_Z + 700f, TIER4_MAX_Z - 700f, "타이가 대수림", "노르드하임 전나무·가문비 원시림 · 나무꾼 오두막", 0xFF3E8A68L),
                 ContinentBox("sol", "솔라리스", TIER5_MIN_X + 700f, TIER5_MAX_X - 700f, TIER5_MIN_Z + 700f, TIER5_MAX_Z - 700f, "고원 삼림", "솔라리스 붉은 고원 계곡 수림 · 나무꾼 오두막", 0xFF6A9446L),
@@ -4372,17 +6574,29 @@ object WorldGeography {
     // 13-tier GPU terrain vertex height cache — sized to accommodate 9-Continents, 10x Supercontinent, Real Earth & Central Sea tiles!
     private val tier3CacheSize = max(
         max(
-            max((TIER3_HALF_COLS + 1) * (TIER3_ROWS + 1), (SUPER_TIER3_HALF_COLS + 1) * (SUPER_TIER3_ROWS + 1)),
-            (RealEarthSpec.INNER_RING_HALF_COLS + 1) * (RealEarthSpec.INNER_RING_ROWS + 1)
+            max(
+                max(
+                    max((TIER3_HALF_COLS + 1) * (TIER3_ROWS + 1), (SUPER_TIER3_HALF_COLS + 1) * (SUPER_TIER3_ROWS + 1)),
+                    (RealEarthSpec.INNER_RING_HALF_COLS + 1) * (RealEarthSpec.INNER_RING_ROWS + 1)
+                ),
+                (CentralSeaSpec.INNER_RING_HALF_COLS + 1) * (CentralSeaSpec.INNER_RING_ROWS + 1)
+            ),
+            (FourContinentsSpec.INNER_RING_HALF_COLS + 1) * (FourContinentsSpec.INNER_RING_ROWS + 1)
         ),
-        (CentralSeaSpec.INNER_RING_HALF_COLS + 1) * (CentralSeaSpec.INNER_RING_ROWS + 1)
+        (DonutContinentSpec.INNER_RING_HALF_COLS + 1) * (DonutContinentSpec.INNER_RING_ROWS + 1)
     )
     private val outerTierCacheSize = max(
         max(
-            max((OUTER_TIER_COLS + 1) * (OUTER_TIER_ROWS + 1), (SUPER_OUTER_COLS + 1) * (SUPER_OUTER_ROWS + 1)),
-            (RealEarthSpec.OUTER_COLS + 1) * (RealEarthSpec.OUTER_ROWS + 1)
+            max(
+                max(
+                    max((OUTER_TIER_COLS + 1) * (OUTER_TIER_ROWS + 1), (SUPER_OUTER_COLS + 1) * (SUPER_OUTER_ROWS + 1)),
+                    (RealEarthSpec.OUTER_COLS + 1) * (RealEarthSpec.OUTER_ROWS + 1)
+                ),
+                (CentralSeaSpec.OUTER_COLS + 1) * (CentralSeaSpec.OUTER_ROWS + 1)
+            ),
+            (FourContinentsSpec.OUTER_COLS + 1) * (FourContinentsSpec.OUTER_ROWS + 1)
         ),
-        (CentralSeaSpec.OUTER_COLS + 1) * (CentralSeaSpec.OUTER_ROWS + 1)
+        (DonutContinentSpec.OUTER_COLS + 1) * (DonutContinentSpec.OUTER_ROWS + 1)
     )
     private val tier0HeightCache = FloatArray(145 * 145) { Float.NaN }
     private val tier1HeightCache = FloatArray(217 * 217) { Float.NaN }
@@ -4398,6 +6612,167 @@ object WorldGeography {
     private val tier10HeightCache = FloatArray(outerTierCacheSize) { Float.NaN }
     private val tier11HeightCache = FloatArray(outerTierCacheSize) { Float.NaN }
 
+    /**
+     * Ultra-high-resolution 200u-snapped terrain patch covering an active volcanic island on Tier 3
+     * (20u spacing on Ignis, 25u spacing on volcanic uninhabited islands — 64x–100x finer than Tier 3!)
+     * with exact border stitching to the surrounding 200u Tier 3 ocean grid.
+     */
+    data class VolcanoPatchSpec(
+        val id: String,
+        val cx: Float,
+        val cz: Float,
+        val minX: Float,
+        val maxX: Float,
+        val minZ: Float,
+        val maxZ: Float,
+        val cols: Int,
+        val rows: Int,
+        val step: Float,
+        val stitchMult: Int,
+        val isIgnis: Boolean,
+        val radius: Float,
+        val isHorseshoe: Boolean,
+        val rot: Float,
+        val hasInnerPatch: Boolean = false,
+        val innerMinX: Float = 0f,
+        val innerMaxX: Float = 0f,
+        val innerMinZ: Float = 0f,
+        val innerMaxZ: Float = 0f,
+        val innerCols: Int = 0,
+        val innerRows: Int = 0,
+        val innerStep: Float = 0f,
+        val innerStitchMult: Int = 1
+    )
+
+    private fun buildClampedVolcanoPatch(
+        id: String,
+        cx: Float,
+        cz: Float,
+        halfW: Float,
+        halfD: Float,
+        step: Float,
+        stitchMult: Int,
+        isIgnis: Boolean,
+        radius: Float,
+        isHorseshoe: Boolean,
+        rot: Float,
+        forbiddenBoxes: List<FloatArray>,
+        innerHalfTarget: Float = 600f,
+        innerStitchMult: Int = 3
+    ): VolcanoPatchSpec? {
+        fun snap200(v: Float): Float = kotlin.math.round(v / 200f) * 200f
+        fun snapStep(v: Float): Float = kotlin.math.round(v / step) * step
+        var x0 = (snap200(cx) - halfW).coerceAtLeast(-HALF_W + 200f)
+        var x1 = (snap200(cx) + halfW).coerceAtMost(HALF_W - 200f)
+        var z0 = (snap200(cz) - halfD).coerceAtLeast(-HALF_D + 200f)
+        var z1 = (snap200(cz) + halfD).coerceAtMost(HALF_D - 200f)
+        for (b in forbiddenBoxes) {
+            if (x0 < b[1] && x1 > b[0] && z0 < b[3] && z1 > b[2]) {
+                val penW = min(x1 - b[0], b[1] - x0)
+                val penD = min(z1 - b[2], b[3] - z0)
+                if (penW <= penD) {
+                    if (cx < (b[0] + b[1]) * 0.5f) x1 = min(x1, b[0]) else x0 = max(x0, b[1])
+                } else {
+                    if (cz < (b[2] + b[3]) * 0.5f) z1 = min(z1, b[2]) else z0 = max(z0, b[3])
+                }
+            }
+        }
+        x0 = kotlin.math.ceil(x0 / 200f) * 200f
+        x1 = floor(x1 / 200f) * 200f
+        z0 = kotlin.math.ceil(z0 / 200f) * 200f
+        z1 = floor(z1 / 200f) * 200f
+        if (x1 - x0 < 600f || z1 - z0 < 600f) return null
+        val cols = kotlin.math.round((x1 - x0) / step).toInt()
+        val rows = kotlin.math.round((z1 - z0) / step).toInt()
+        if ((cols + 1) * (rows + 1) >= 60000) return null
+
+        // Build nested Ultra-HD summit patch (6.67u spacing!) aligned strictly to outer `step` grid & inset by >= 100u
+        val margin = step * 5f
+        val scx = snapStep(cx)
+        val scz = snapStep(cz)
+        val ix0 = (scx - snapStep(innerHalfTarget)).coerceAtLeast(x0 + margin)
+        val ix1 = (scx + snapStep(innerHalfTarget)).coerceAtMost(x1 - margin)
+        val iz0 = (scz - snapStep(innerHalfTarget)).coerceAtLeast(z0 + margin)
+        val iz1 = (scz + snapStep(innerHalfTarget)).coerceAtMost(z1 - margin)
+        val innerStep = step / innerStitchMult.toFloat()
+        val iCols = kotlin.math.round((ix1 - ix0) / innerStep).toInt()
+        val iRows = kotlin.math.round((iz1 - iz0) / innerStep).toInt()
+        val validInner = (ix1 - ix0 >= step * 16f) && (iz1 - iz0 >= step * 16f) &&
+            ((iCols + 1) * (iRows + 1) < 58000)
+
+        return VolcanoPatchSpec(
+            id = id, cx = cx, cz = cz,
+            minX = x0, maxX = x1, minZ = z0, maxZ = z1,
+            cols = cols, rows = rows, step = step, stitchMult = stitchMult,
+            isIgnis = isIgnis, radius = radius, isHorseshoe = isHorseshoe, rot = rot,
+            hasInnerPatch = validInner,
+            innerMinX = if (validInner) ix0 else 0f,
+            innerMaxX = if (validInner) ix1 else 0f,
+            innerMinZ = if (validInner) iz0 else 0f,
+            innerMaxZ = if (validInner) iz1 else 0f,
+            innerCols = if (validInner) iCols else 0,
+            innerRows = if (validInner) iRows else 0,
+            innerStep = if (validInner) innerStep else 0f,
+            innerStitchMult = if (validInner) innerStitchMult else 1
+        )
+    }
+
+    private val nineContinentVolcanoPatches: List<VolcanoPatchSpec> by lazy {
+        val forbidden = ArrayList<FloatArray>(12).apply {
+            add(floatArrayOf(-6600f, 6600f, -5400f, 5400f))
+            add(floatArrayOf(TIER4_MIN_X, TIER4_MAX_X, TIER4_MIN_Z, TIER4_MAX_Z))
+            add(floatArrayOf(TIER5_MIN_X, TIER5_MAX_X, TIER5_MIN_Z, TIER5_MAX_Z))
+            add(floatArrayOf(TIER6_MIN_X, TIER6_MAX_X, TIER6_MIN_Z, TIER6_MAX_Z))
+            add(floatArrayOf(TIER7_MIN_X, TIER7_MAX_X, TIER7_MIN_Z, TIER7_MAX_Z))
+            add(floatArrayOf(TIER8_MIN_X, TIER8_MAX_X, TIER8_MIN_Z, TIER8_MAX_Z))
+            add(floatArrayOf(TIER9_MIN_X, TIER9_MAX_X, TIER9_MIN_Z, TIER9_MAX_Z))
+            add(floatArrayOf(TIER10_MIN_X, TIER10_MAX_X, TIER10_MIN_Z, TIER10_MAX_Z))
+            add(floatArrayOf(TIER11_MIN_X, TIER11_MAX_X, TIER11_MIN_Z, TIER11_MAX_Z))
+        }
+        val out = ArrayList<VolcanoPatchSpec>(3)
+        buildClampedVolcanoPatch(
+            id = "ignis",
+            cx = IGNIS_X, cz = IGNIS_Z,
+            halfW = 1200f, halfD = 1200f,
+            step = 20f, stitchMult = 10,
+            isIgnis = true, radius = 800f, isHorseshoe = false, rot = 0f,
+            forbiddenBoxes = forbidden,
+            innerHalfTarget = 640f,
+            innerStitchMult = 3
+        )?.let { p ->
+            out.add(p)
+            forbidden.add(floatArrayOf(p.minX, p.maxX, p.minZ, p.maxZ))
+        }
+        for (isl in nineContinentUninhabitedIslands) {
+            if (isl.biome == UninhabitedIslandBiome.VOLCANIC_CALDERA && isl.hasActiveLava) {
+                val isHorse = (isl.shape == UninhabitedIslandShape.HORSESHOE_CALDERA)
+                buildClampedVolcanoPatch(
+                    id = isl.id,
+                    cx = isl.cx, cz = isl.cz,
+                    halfW = 1600f, halfD = 1600f,
+                    step = 20f, stitchMult = 10,
+                    isIgnis = false,
+                    radius = isl.radius,
+                    isHorseshoe = isHorse,
+                    rot = isl.rot,
+                    forbiddenBoxes = forbidden,
+                    innerHalfTarget = if (isHorse) 720f else 640f,
+                    innerStitchMult = 3
+                )?.let { p ->
+                    out.add(p)
+                    forbidden.add(floatArrayOf(p.minX, p.maxX, p.minZ, p.maxZ))
+                }
+            }
+        }
+        out
+    }
+
+    val activeVolcanoPatches: List<VolcanoPatchSpec>
+        get() = if (currentMapMode == WorldMapMode.NINE_CONTINENTS) nineContinentVolcanoPatches else emptyList()
+
+    private val volcanoPatchHeightCaches = arrayOfNulls<FloatArray>(4)
+    private val volcanoInnerHeightCaches = arrayOfNulls<FloatArray>(4)
+
     private fun clearTierHeightCaches() {
         tier0HeightCache.fill(Float.NaN)
         tier1HeightCache.fill(Float.NaN)
@@ -4412,6 +6787,8 @@ object WorldGeography {
         tier9HeightCache.fill(Float.NaN)
         tier10HeightCache.fill(Float.NaN)
         tier11HeightCache.fill(Float.NaN)
+        for (i in volcanoPatchHeightCaches.indices) volcanoPatchHeightCaches[i] = null
+        for (i in volcanoInnerHeightCaches.indices) volcanoInnerHeightCaches[i] = null
     }
 
     // 72 x 56 uniform spatial acceleration grids
@@ -4536,6 +6913,24 @@ object WorldGeography {
         }
     }
 
+    internal fun cacheVolcanoPatchHeights(patchIdx: Int, heights: FloatArray) {
+        if (patchIdx !in volcanoPatchHeightCaches.indices) return
+        val copy = FloatArray(heights.size) { i ->
+            val h = heights[i]
+            if (h.isFinite()) h else 0f
+        }
+        volcanoPatchHeightCaches[patchIdx] = copy
+    }
+
+    internal fun cacheVolcanoInnerHeights(patchIdx: Int, heights: FloatArray) {
+        if (patchIdx !in volcanoInnerHeightCaches.indices) return
+        val copy = FloatArray(heights.size) { i ->
+            val h = heights[i]
+            if (h.isFinite()) h else 0f
+        }
+        volcanoInnerHeightCaches[patchIdx] = copy
+    }
+
     private fun cachedTierHeight(cache: FloatArray, vx: Int, ix: Int, iz: Int, wx: Float, wz: Float): Float {
         val idx = iz * vx + ix
         val h = cache[idx]
@@ -4545,6 +6940,9 @@ object WorldGeography {
         cache[idx] = safe
         return safe
     }
+
+    /** Mountain canyons & waterfalls disabled per user request. */
+    val mountainCanyons: List<MountainCanyonSpec> = emptyList()
 
     /** Pre-warms all lazy geography tables once so parallel terrain builders suffer zero lock contention. */
     fun warmUpCaches(pool: ExecutorService? = null) {
@@ -4565,7 +6963,7 @@ object WorldGeography {
             })
             tasks.add(Callable { for (l in expandedLakes) l.waterY; Unit })
             tasks.add(Callable {
-                if (!isCentralSeaMode) {
+                if (hasLockedCentralVillage) {
                     tradingPostSite
                     harborSite
                     shipyardSite
@@ -4580,9 +6978,12 @@ object WorldGeography {
             })
             tasks.add(Callable {
                 coralReefSites
+                oceanHotspotZones
+                freshwaterHotspotZones
                 flowerMeadowSites
+                wildlifeHotspotZones
                 polarIcebergs
-                if (!isCentralSeaMode) citadelWallPlan
+                if (hasLockedCentralVillage) citadelWallPlan
                 Unit
             })
             val futures = tasks.map { pool.submit(it) }
@@ -4591,7 +6992,7 @@ object WorldGeography {
             for (r in expandedRivers) r.waterProfile
             riverSandbarGrid
             for (l in expandedLakes) l.waterY
-            if (!isCentralSeaMode) {
+            if (hasLockedCentralVillage) {
                 tradingPostSite
                 harborSite
                 shipyardSite
@@ -4600,9 +7001,12 @@ object WorldGeography {
             sugarcaneSite
             sandQuarrySite
             coralReefSites
+            oceanHotspotZones
+            freshwaterHotspotZones
             flowerMeadowSites
+            wildlifeHotspotZones
             polarIcebergs
-            if (!isCentralSeaMode) citadelWallPlan
+            if (hasLockedCentralVillage) citadelWallPlan
         }
     }
 
@@ -4610,6 +7014,150 @@ object WorldGeography {
 
     // Key navigable destinations for the World Atlas HUD
     private val landmarksCache = ModeCached {
+        if (isDonutContinentMode) {
+            val heroReef = coralReefSites.first()
+            val dnCity = DonutContinentSpec.donutCities.associateBy { it.id }
+            val northPort = dnCity["city_dn_in_n"]
+            val eastMid = dnCity["city_dn_mid_e"]
+            val westMid = dnCity["city_dn_mid_w"]
+            val outerSouth = dnCity["city_dn_out_s"]
+            val outerNorth = dnCity["city_dn_out_n"]
+            val dnBase = mutableListOf(
+                WorldLandmarkPoint("donut_continent_all", "도넛 초대륙 전경", "안쪽 원형 내해 + 바깥쪽 사방 대양을 품은 초대형 도넛 대륙 (180,000×180,000)", 0f, 0f, 245000f, 0xFF3E9FD4),
+                WorldLandmarkPoint("dn_south_capital", "도넛 남부 왕립 내해항", "수도 · 도넛 남부 안쪽 원형 바다 전망 왕립 항구 도시 · 온대 평원", DonutContinentSpec.SPAWN_X, DonutContinentSpec.SPAWN_Z, DonutContinentSpec.SPAWN_DISTANCE, 0xFFE5C17B),
+                WorldLandmarkPoint("dn_inner_sea", "도넛 중앙 원형 내해", "도넛 한가운데 펼쳐진 광활한 원형 에메랄드·사파이어 내해 · 고래·범고래·산호초", whaleSeaSite[0], whaleSeaSite[1], 2200f, 0xFF1F7CB8),
+                WorldLandmarkPoint("dn_outer_ocean", "도넛 바깥쪽 대양", "도넛 대륙을 사방으로 감싸는 광활한 외해 대양 · 상어·참다랑어·고래 회유", 83_800f, -58_000f, 6800f, 0xFF195F94),
+                WorldLandmarkPoint("dn_north_port", "북부 왕관 내해항", "안쪽 원형 바다 북안 항구 도시 · 북부 내해 대하천 하구", northPort?.x ?: 0f, northPort?.z ?: -29_400f, 680f, 0xFF68B454),
+                WorldLandmarkPoint("dn_east_plain", "동부 비취 대평원", "도넛 동부 초대형 온대 평원 · 비취 성읍 · 동부 외해 대하천", eastMid?.x ?: 51_500f, eastMid?.z ?: 0f, 7600f, 0xFF64B252),
+                WorldLandmarkPoint("dn_west_plain", "서부 화강 대평원", "도넛 서부 초대형 온대 평원 · 서부 대초원 영지 · 화강암 산맥", westMid?.x ?: -51_500f, westMid?.z ?: 0f, 7600f, 0xFF5FA84E),
+                WorldLandmarkPoint("dn_outer_south", "남부 대양 외항", "도넛 남쪽 바깥 바다에 면한 대양 무역 외항", outerSouth?.x ?: 0f, outerSouth?.z ?: 73_800f, 960f, 0xFF72B454),
+                WorldLandmarkPoint("dn_outer_north", "북부 극해 외항", "도넛 북쪽 바깥 바다를 조망하는 북부 외항", outerNorth?.x ?: 0f, outerNorth?.z ?: -73_800f, 960f, 0xFF4F9A58),
+                WorldLandmarkPoint("salt_pan", "아노 염전", "도넛 내해 남동안 바닷물 증발지 · 하얀 천일염 산 · 해수 풍차", saltPanSite.centerX, saltPanSite.centerZ, 96f, 0xFFE8EEF2),
+                WorldLandmarkPoint("sugarcane_farm", "아노 사탕수수 재배지", "도넛 내해 남동안 사탕수수 밭 · 관개 수로 · 2층 제당소", sugarcaneSite.centerX, sugarcaneSite.centerZ, 96f, 0xFF7CC442),
+                WorldLandmarkPoint("sand_quarry", "아노 모래 채굴장", "도넛 내해 남동안 황금 해안 채사장 · 기중기 · 선적 잔교", sandQuarrySite.centerX, sandQuarrySite.centerZ, 102f, 0xFFE2BE6E),
+                WorldLandmarkPoint("coral_reef", heroReef.nameKo, heroReef.subtitleKo, heroReef.x, heroReef.z, 118f, 0xFF2ED4C8, isOceanHotspot = true),
+                WorldLandmarkPoint("mudflat_coastal", "도넛 내해 갯벌 진흙지대", "안쪽 원형 바다 연안 갯벌 · 갯골 물웅덩이 · 목조 잔교", coastalMudflatSite.centerX, coastalMudflatSite.centerZ, 118f, 0xFF8C735B)
+            )
+            fossilSites.firstOrNull()?.let { heroFossil ->
+                dnBase.add(WorldLandmarkPoint("fossil_hero", heroFossil.nameKo, heroFossil.subtitleKo, heroFossil.x, heroFossil.z, 114f, 0xFFD4A25A))
+            }
+            ruinsSites.firstOrNull()?.let { heroRuins ->
+                dnBase.add(WorldLandmarkPoint("ruins_hero", heroRuins.nameKo, heroRuins.subtitleKo, heroRuins.x, heroRuins.z, 116f, 0xFFA2B8A8))
+            }
+            for (hz in oceanHotspotZones) {
+                dnBase.add(
+                    WorldLandmarkPoint(
+                        id = if (hz.id == "ocean_zone_whale_hero") "whale_sea" else hz.id,
+                        nameKo = hz.nameKo,
+                        subtitleKo = hz.subtitleKo,
+                        x = hz.x,
+                        z = hz.z,
+                        viewDistance = hz.viewDistance,
+                        accentHex = hz.accentHex,
+                        isOceanHotspot = true
+                    )
+                )
+            }
+            for (fz in freshwaterHotspotZones) {
+                dnBase.add(
+                    WorldLandmarkPoint(
+                        id = fz.id,
+                        nameKo = fz.nameKo,
+                        subtitleKo = fz.subtitleKo,
+                        x = fz.x,
+                        z = fz.z,
+                        viewDistance = fz.viewDistance,
+                        accentHex = fz.accentHex,
+                        isFreshwaterHotspot = true
+                    )
+                )
+            }
+            for (wz in wildlifeHotspotZones) {
+                dnBase.add(
+                    WorldLandmarkPoint(
+                        id = wz.id,
+                        nameKo = wz.nameKo,
+                        subtitleKo = wz.subtitleKo,
+                        x = wz.x,
+                        z = wz.z,
+                        viewDistance = wz.viewDistance,
+                        accentHex = wz.accentHex,
+                        isWildlifeHotspot = true
+                    )
+                )
+            }
+            return@ModeCached dnBase
+        }
+        if (isFourContinentsMode) {
+            val heroReef = coralReefSites.first()
+            val fcCity = FourContinentsSpec.continentCities.associateBy { it.id }
+            val neCap = fcCity["city_fc_ne_capital"]
+            val swCap = fcCity["city_fc_sw_capital"]
+            val seCap = fcCity["city_fc_se_capital"]
+            val fcBase = mutableListOf(
+                WorldLandmarkPoint("four_continents_all", "사대 대륙 전경", "바다로 둘러싸인 4개의 독립 대륙 · 각 대륙 중앙 내해 육지의 1/4 규모 · 고정 구역 온대 그래픽", 0f, 0f, 215000f, 0xFF3E9FD4),
+                WorldLandmarkPoint("fc_nw_capital", "아우렐리아 왕립 대항구", "북서 대륙 수도 · 중앙 교차 해역 전망 항구 도시 · 온대 평원", FourContinentsSpec.SPAWN_X, FourContinentsSpec.SPAWN_Z, FourContinentsSpec.SPAWN_DISTANCE, 0xFFE5C17B),
+                WorldLandmarkPoint("fc_central_crossroads", "중앙 교차 해역 (심해)", "4개 대륙이 마주하는 푸른 대양 중심 해역 · 해양 집중 구역", whaleSeaSite[0], whaleSeaSite[1], 2200f, 0xFF1F7CB8),
+                WorldLandmarkPoint("fc_nw_continent", "아우렐리아 북서 대륙", "북서 대륙 온대 평원 · 침엽 산맥 · 대하천과 호수 · 4대 도시", FourContinentsSpec.NW.cx, FourContinentsSpec.NW.cz, 18500f, 0xFF68B454),
+                WorldLandmarkPoint("fc_ne_continent", "발레리아 북동 대륙", "북동 대륙 햇살 평원 · 알프스 능선 · 발레리아 대항구", neCap?.x ?: FourContinentsSpec.NE.cx, neCap?.z ?: FourContinentsSpec.NE.cz, 9200f, 0xFF72B862),
+                WorldLandmarkPoint("fc_sw_continent", "아발론 남서 대륙", "남서 대륙 대초원 · 호박 산맥 · 아발론 황금 대항구", swCap?.x ?: FourContinentsSpec.SW.cx, swCap?.z ?: FourContinentsSpec.SW.cz, 9200f, 0xFFD9B262),
+                WorldLandmarkPoint("fc_se_continent", "엘도리아 남동 대륙", "남동 대륙 비취 구릉 · 청옥 호수 · 엘도리아 진주 대항구", seCap?.x ?: FourContinentsSpec.SE.cx, seCap?.z ?: FourContinentsSpec.SE.cz, 9200f, 0xFF5FBAD4),
+                WorldLandmarkPoint("salt_pan", "아노 염전", "북서 대륙 남안 바닷물 증발지 · 하얀 천일염 산 · 해수 풍차", saltPanSite.centerX, saltPanSite.centerZ, 96f, 0xFFE8EEF2),
+                WorldLandmarkPoint("sugarcane_farm", "아노 사탕수수 재배지", "북서 대륙 해안 사탕수수 밭 · 관개 수로 · 2층 제당소", sugarcaneSite.centerX, sugarcaneSite.centerZ, 96f, 0xFF7CC442),
+                WorldLandmarkPoint("sand_quarry", "아노 모래 채굴장", "북서 대륙 황금 해안 채사장 · 기중기 · 선적 잔교", sandQuarrySite.centerX, sandQuarrySite.centerZ, 102f, 0xFFE2BE6E),
+                WorldLandmarkPoint("coral_reef", heroReef.nameKo, heroReef.subtitleKo, heroReef.x, heroReef.z, 118f, 0xFF2ED4C8, isOceanHotspot = true),
+                WorldLandmarkPoint("mudflat_coastal", "사대 대륙 연안 갯벌", "북서 대륙 해안 조간대 갯벌 · 갯골 물웅덩이 · 목조 잔교", coastalMudflatSite.centerX, coastalMudflatSite.centerZ, 118f, 0xFF8C735B)
+            )
+            fossilSites.firstOrNull()?.let { heroFossil ->
+                fcBase.add(WorldLandmarkPoint("fossil_hero", heroFossil.nameKo, heroFossil.subtitleKo, heroFossil.x, heroFossil.z, 114f, 0xFFD4A25A))
+            }
+            ruinsSites.firstOrNull()?.let { heroRuins ->
+                fcBase.add(WorldLandmarkPoint("ruins_hero", heroRuins.nameKo, heroRuins.subtitleKo, heroRuins.x, heroRuins.z, 116f, 0xFFA2B8A8))
+            }
+            for (hz in oceanHotspotZones) {
+                fcBase.add(
+                    WorldLandmarkPoint(
+                        id = if (hz.id == "ocean_zone_whale_hero") "whale_sea" else hz.id,
+                        nameKo = hz.nameKo,
+                        subtitleKo = hz.subtitleKo,
+                        x = hz.x,
+                        z = hz.z,
+                        viewDistance = hz.viewDistance,
+                        accentHex = hz.accentHex,
+                        isOceanHotspot = true
+                    )
+                )
+            }
+            for (fz in freshwaterHotspotZones) {
+                fcBase.add(
+                    WorldLandmarkPoint(
+                        id = fz.id,
+                        nameKo = fz.nameKo,
+                        subtitleKo = fz.subtitleKo,
+                        x = fz.x,
+                        z = fz.z,
+                        viewDistance = fz.viewDistance,
+                        accentHex = fz.accentHex,
+                        isFreshwaterHotspot = true
+                    )
+                )
+            }
+            for (wz in wildlifeHotspotZones) {
+                fcBase.add(
+                    WorldLandmarkPoint(
+                        id = wz.id,
+                        nameKo = wz.nameKo,
+                        subtitleKo = wz.subtitleKo,
+                        x = wz.x,
+                        z = wz.z,
+                        viewDistance = wz.viewDistance,
+                        accentHex = wz.accentHex,
+                        isWildlifeHotspot = true
+                    )
+                )
+            }
+            return@ModeCached fcBase
+        }
         if (isCentralSeaMode) {
             val heroReef = coralReefSites.first()
             val csCity = CentralSeaSpec.ringCities.associateBy { it.id }
@@ -4620,10 +7168,10 @@ object WorldGeography {
             val neTown = csCity["city_cs_ne_town"]
             val swTown = csCity["city_cs_sw_town"]
             val seTown = csCity["city_cs_se_town"]
-            return@ModeCached listOf(
+            val csBase = mutableListOf(
                 WorldLandmarkPoint("central_sea_all", "중앙 내해 대륙 전경", "일본 국기 비율 3:2 원형 내해 대륙 · 9개 대륙 합산 10배 규모 온대 육지", 0f, 0f, 156000f, 0xFF3E9FD4),
                 WorldLandmarkPoint("cs_south_capital", "남부 왕립 내해항", "중앙 원형 바다 남안 왕립 항구 도시 · 온대 평원 · 해안 대도로", CentralSeaSpec.SPAWN_X, CentralSeaSpec.SPAWN_Z, CentralSeaSpec.SPAWN_DISTANCE, 0xFFE5C17B),
-                WorldLandmarkPoint("cs_central_sea", "중앙 원형 내해 (심해)", "대륙 한가운데 펼쳐진 둥근 에메랄드·사파이어 내해 · 고래·상어 서식지", whaleSeaSite[0], whaleSeaSite[1], 1800f, 0xFF1F7CB8),
+                WorldLandmarkPoint("cs_central_sea", "중앙 원형 내해 (심해)", "대륙 한가운데 펼쳐진 둥근 에메랄드·사파이어 내해 · 해양 집중 구역 분포", whaleSeaSite[0], whaleSeaSite[1], 1800f, 0xFF1F7CB8),
                 WorldLandmarkPoint("cs_north_port", "북부 왕관 내해항", "중앙 바다 북안 온대 평원 항구 도시 · 북부 내해 대하천 하구", northPort?.x ?: 0f, northPort?.z ?: -26350f, 620f, 0xFF68B454),
                 WorldLandmarkPoint("cs_west_plain", "서부 화강암 대평원", "서부 광활한 온대 평원 · 서부 내해항 · 화강암 산맥", westPlain?.x ?: -44100f, westPlain?.z ?: -4200f, 6400f, 0xFF5FA84E),
                 WorldLandmarkPoint("cs_east_plain", "동부 비취 대평원", "동부 광활한 온대 평원 · 동부 내해항 · 비취 호수", eastPlain?.x ?: 44100f, eastPlain?.z ?: 4200f, 6400f, 0xFF64B252),
@@ -4634,9 +7182,58 @@ object WorldGeography {
                 WorldLandmarkPoint("salt_pan", "아노 염전", "중앙 내해 남동안 바닷물 증발지 · 하얀 천일염 산 · 해수 풍차", saltPanSite.centerX, saltPanSite.centerZ, 96f, 0xFFE8EEF2),
                 WorldLandmarkPoint("sugarcane_farm", "아노 사탕수수 재배지", "중앙 내해 남동안 사탕수수 밭 · 관개 수로 · 2층 제당소", sugarcaneSite.centerX, sugarcaneSite.centerZ, 96f, 0xFF7CC442),
                 WorldLandmarkPoint("sand_quarry", "아노 모래 채굴장", "중앙 내해 남동안 황금 해안 채사장 · 기중기 · 선적 잔교", sandQuarrySite.centerX, sandQuarrySite.centerZ, 102f, 0xFFE2BE6E),
-                WorldLandmarkPoint("coral_reef", heroReef.nameKo, heroReef.subtitleKo, heroReef.x, heroReef.z, 118f, 0xFF2ED4C8),
+                WorldLandmarkPoint("coral_reef", heroReef.nameKo, heroReef.subtitleKo, heroReef.x, heroReef.z, 118f, 0xFF2ED4C8, isOceanHotspot = true),
                 WorldLandmarkPoint("mudflat_coastal", "중앙 내해 갯벌 진흙지대", "중앙 원형 바다 남서안 갯벌 · 갯골 물웅덩이 · 목조 잔교", coastalMudflatSite.centerX, coastalMudflatSite.centerZ, 118f, 0xFF8C735B)
             )
+            fossilSites.firstOrNull()?.let { heroFossil ->
+                csBase.add(WorldLandmarkPoint("fossil_hero", heroFossil.nameKo, heroFossil.subtitleKo, heroFossil.x, heroFossil.z, 114f, 0xFFD4A25A))
+            }
+            ruinsSites.firstOrNull()?.let { heroRuins ->
+                csBase.add(WorldLandmarkPoint("ruins_hero", heroRuins.nameKo, heroRuins.subtitleKo, heroRuins.x, heroRuins.z, 116f, 0xFFA2B8A8))
+            }
+            for (hz in oceanHotspotZones) {
+                csBase.add(
+                    WorldLandmarkPoint(
+                        id = if (hz.id == "ocean_zone_whale_hero") "whale_sea" else hz.id,
+                        nameKo = hz.nameKo,
+                        subtitleKo = hz.subtitleKo,
+                        x = hz.x,
+                        z = hz.z,
+                        viewDistance = hz.viewDistance,
+                        accentHex = hz.accentHex,
+                        isOceanHotspot = true
+                    )
+                )
+            }
+            for (fz in freshwaterHotspotZones) {
+                csBase.add(
+                    WorldLandmarkPoint(
+                        id = fz.id,
+                        nameKo = fz.nameKo,
+                        subtitleKo = fz.subtitleKo,
+                        x = fz.x,
+                        z = fz.z,
+                        viewDistance = fz.viewDistance,
+                        accentHex = fz.accentHex,
+                        isFreshwaterHotspot = true
+                    )
+                )
+            }
+            for (wz in wildlifeHotspotZones) {
+                csBase.add(
+                    WorldLandmarkPoint(
+                        id = wz.id,
+                        nameKo = wz.nameKo,
+                        subtitleKo = wz.subtitleKo,
+                        x = wz.x,
+                        z = wz.z,
+                        viewDistance = wz.viewDistance,
+                        accentHex = wz.accentHex,
+                        isWildlifeHotspot = true
+                    )
+                )
+            }
+            return@ModeCached csBase
         }
         val mainGate = citadelWallPlan.allNodes.firstOrNull { it.isGate }
             ?: citadelWallPlan.allNodes.firstOrNull()
@@ -4675,6 +7272,7 @@ object WorldGeography {
             WorldLandmarkPoint("engineer_camp", "아노 공병 훈련소", "8각 총안 석조 요새 본관·청동 구리 측량 돔 · 반원형 강철 아치 배럴볼트 공병 조립고 · 도하 훈련 수로·부교·A형 항타기 · 보방식 토루·개비온·모래주머니·거마 · 공성 사다리·공병 마차 · 왕립 공병 8명", ENGINEER_CAMP_X, ENGINEER_CAMP_Z + 1f, 48f, 0xFF3E6A9C),
             WorldLandmarkPoint("scout_camp", "아노 척후병 훈련소", "통나무 목책·고상식(기둥) 정찰 본부 장가 · 14.5m 개방 격자 6각 목조 봉화 망루(실시간 봉화 불꽃·망원경·수기 신호대) · 3동 원뿔 야전 천막·모닥불 솥 · 전서구 비둘기장 · 수로 균형대·암벽·위장 포복·과녁 사격장 · 척후병 8명", SCOUT_CAMP_X, SCOUT_CAMP_Z + 1f, 48f, 0xFF2E7842),
             WorldLandmarkPoint("tavern", "아노 주점", "벨 에포크 3층 와인빛 벽돌·석회석 아케이드 대주점 · 18.6m 4면 시계·청동 종탑·황금 맥주잔 간판 · 동측 쌍둥이 구리 양조솥 돔·야외 황동 생맥주 바 · 서남 8각 빅토리아 밴드스탠드 정자·줄무늬 파라솔 비어가든 · 8각 석조 통구이 화덕(실시간 불꽃) · 오크통 분수대·살바퀴 마차 · 주점 직원·손님 10명", TAVERN_X, TAVERN_Z + 1f, 44f, 0xFFD98B2B),
+            WorldLandmarkPoint("archaeology_academy", "아노 고고학자 양성소", "신고전주의 사암·테라코타 왕립 고고학 본관 · 6열 이오니아 석주 현관·청동 채광 돔 · 동측 목조 화석·유물 복원관 · 서남 야외 발굴 실습장(공룡 갈비뼈·고대 석주·측량 격자·도르래·탐사 천막) · 동남 측량 데오돌라이트·아치 복원 모형·유물 세척 수조·탐사 보급 마차 · 고고학자·훈련생 10명", ARCHAEOLOGY_ACADEMY_X, ARCHAEOLOGY_ACADEMY_Z + 1f, 46f, 0xFFC99B4E),
             WorldLandmarkPoint("orchard", "아노 과수원", "24그루 사과·배·복숭아 과수 숲 · 2층 사과주 양조·선별관 · 수확 사다리·과일 마차 · 양봉장 · 농부", ORCHARD_X, ORCHARD_Z + 1f, 46f, 0xFF66A832),
             WorldLandmarkPoint("sawmill", "아노 제재소", "2층 반목조 제재소 본관·3D 원형 톱날 길드 간판·채광창 모니터 지붕 · 4날 왕복 갱쏘·톱니 기어·모노레일 호이스트 · 실시간 회전 20버킷 물레방아·석조 아치 수로·고각 수로교·수문·폭포·원목 침수 연못 · 목재 기중기·판재 건조장·숫돌·12살 목재 마차 · 참나무·주목 숲 · 제재공 6명", SAWMILL_X, SAWMILL_Z + 1f, 46f, 0xFFA8763E),
             WorldLandmarkPoint("clinic", "아노 의료소", "2층 적십자 중앙 병원관 · 구리 돔 종탑 · 약초 치유 정원·온실 · 구급 마차 · 의사와 간호사", CLINIC_X, CLINIC_Z + 1f, 44f, 0xFFD63B3B),
@@ -4696,12 +7294,14 @@ object WorldGeography {
             WorldLandmarkPoint("salt_pan", "아노 염전", "해안가 바닷물 증발지·결정지 9면 · 하얀 천일염 소금 산 · 해수 양수 풍차 · 소금 창고·잔교 · 염전 인부", saltPanSite.centerX, saltPanSite.centerZ, 68f, 0xFF88D4E8),
             WorldLandmarkPoint("sugarcane_farm", "아노 사탕수수 재배지", "해안가 햇볕 사탕수수 밭 · 관개 수로 · 2층 제당소·압착 물레방아 · 당밀 가마솥 · 사탕수수 농부", sugarcaneSite.centerX, sugarcaneSite.centerZ, 68f, 0xFF56B846),
             WorldLandmarkPoint("sand_quarry", "아노 모래 채굴장", "메인 대륙 황금 해안 모래 채굴장 · 계단식 채사장 · 목조 모래 선별·채사탑 · 쌍둥이 기중기 · 모래 광차 레일 · 모래 세척조 · 선적 잔교·바지선", sandQuarrySite.centerX, sandQuarrySite.centerZ, 72f, 0xFFE6C273),
-            WorldLandmarkPoint("coral_reef", "아노 산호초 지대", "투명한 옥빛 바다 속 사슴뿔·테이블·뇌산호·부채산호 군락 · 대왕조개 · 흰동가리·블루탱·나비고기·가오리 대군무", coralReefSites[0].x, coralReefSites[0].z, 138f, 0xFFFF6E7F),
-            WorldLandmarkPoint("whale_sea", "고래·상어 해역", "깊은 푸른 바다 · 도약하는 혹등고래·대왕고래·범고래 무리 · 등지느러미를 드러낸 백상아리·산호 상어", whaleSeaSite[0], whaleSeaSite[1], 195f, 0xFF1F6FA8),
+            WorldLandmarkPoint("coral_reef", "아노 산호초 지대", "투명한 옥빛 바다 속 사슴뿔·테이블·뇌산호·부채산호 군락 · 대왕조개 · 흰동가리·블루탱·나비고기·가오리 대군무", coralReefSites[0].x, coralReefSites[0].z, 138f, 0xFFFF6E7F, isOceanHotspot = true),
+            WorldLandmarkPoint("whale_sea", oceanHotspotZones.first().nameKo, oceanHotspotZones.first().subtitleKo, whaleSeaSite[0], whaleSeaSite[1], oceanHotspotZones.first().viewDistance, oceanHotspotZones.first().accentHex, isOceanHotspot = true),
             WorldLandmarkPoint("flower_meadow", "아노 꽃지대", "장미·튤립·해바라기·수국·백합·라벤더·양귀비·수선화 12종 초정밀 꽃밭 · 양봉 벌통 · 꿀벌과 나비 군무", HERO_FLOWER_X, HERO_FLOWER_Z, 56f, 0xFFE8568C),
             WorldLandmarkPoint("flower_south_grand", "아노 대꽃밭", "광활한 왕립 식물원 꽃 평원 · 12종 초정밀 다층 꽃 군락 · 정원 아치 · 양봉 벌통 · 꿀벌 대군무", GRAND_FLOWER_X, GRAND_FLOWER_Z, 78f, 0xFFFF6BA8),
             WorldLandmarkPoint("mudflat_hero", "아노 진흙지대", "촉촉한 충적 진흙 늪지 · 반짝이는 빗물 진흙 웅덩이 · 나무 판자길 · 부들·갈대 군락 · 버드나무", HERO_MUDFLAT_X, HERO_MUDFLAT_Z, 94f, 0xFF7B5A3C),
             WorldLandmarkPoint("mudflat_coastal", "해안 갯벌 진흙지대", "바닷가 조간대 진흙 갯벌 · 반짝이는 갯골 물웅덩이 · 조개껍데기와 목조 갯벌 잔교 · 염생 갈대숲", coastalMudflatSite.centerX, coastalMudflatSite.centerZ, 118f, 0xFF6B6254),
+            WorldLandmarkPoint("fossil_hero", fossilSites.first().nameKo, fossilSites.first().subtitleKo, fossilSites.first().x, fossilSites.first().z, 108f, 0xFFD4A25A),
+            WorldLandmarkPoint("ruins_hero", ruinsSites.first().nameKo, ruinsSites.first().subtitleKo, ruinsSites.first().x, ruinsSites.first().z, 110f, 0xFFA2B8A8),
             WorldLandmarkPoint("forest", "깊은 숲", "참나무·전나무 원시림 · 나무꾼 오두막", FOREST_X, FOREST_Z, 128f, 0xFF4B8E4B),
             WorldLandmarkPoint("iron_mine", "철광산", "적철광 갱도 · 광차 레일 · 제련소", IRON_MINE_X, IRON_MINE_Z, 126f, 0xFFB85D3B),
             WorldLandmarkPoint("meadow", "야생화 초원", "바람에 흔들리는 들꽃 언덕 · 목장 울타리", MEADOW_X, MEADOW_Z, 124f, 0xFF8CC850),
@@ -4759,7 +7359,7 @@ object WorldGeography {
                     WorldLandmarkPoint("avalon", "아발론 대륙", "장화 반도 & 독립 서부섬 대륙 · 에메랄드 해협 · 2대 강·호수", -21000f + AVALON_DX, 0f + AVALON_DZ, 9200f, 0xFF82BE62),
                     WorldLandmarkPoint("eldoria", "엘도리아 대륙", "360° 환초 내해 & 중앙 왕립섬 대륙 · 2대 강·호수", 21000f + ELDORIA_DX, 0f + ELDORIA_DZ, 9200f, 0xFF80BA5E),
                     WorldLandmarkPoint("nordheim", "노르드하임 대륙", "대각선 피오르드 척추 & 2개 북극 외섬 대륙 · 빙하 강 · 타이가 숲", -14800f + NORDHEIM_DX, -11400f + NORDHEIM_DZ, 9200f, 0xFFB8DCE8),
-                    WorldLandmarkPoint("solaris", "솔라리스 대륙", "쌍괴 지각 열곡 & 협곡 지협 대륙 · 붉은 메사 · 대협곡 강", 14800f + SOLARIS_DX, -11400f + SOLARIS_DZ, 9200f, 0xFFD98B5A),
+                    WorldLandmarkPoint("solaris", "솔라리스 대륙", "쌍괴 지협 평원 대륙 · 붉은 대지 · 강과 호수", 14800f + SOLARIS_DX, -11400f + SOLARIS_DZ, 9200f, 0xFFD98B5A),
                     WorldLandmarkPoint("saharania", "사하라니아 대륙", "쐐기 사막 대륙 & 분리된 남동 섬 · 대사구 · 오아시스 강", -14800f + SAHARANIA_DX, 11400f + SAHARANIA_DZ, 9200f, 0xFFE5C06E),
                     WorldLandmarkPoint("verdantia", "베르단티아 대륙", "4대 열대섬 & 3개 산호섬 다도해 군도 대륙 · 열대우림 · 대정글 강", 14800f + VERDANTIA_DX, 11400f + VERDANTIA_DZ, 9200f, 0xFF4CA86B),
                     WorldLandmarkPoint("river_north_sea", "북부 대하천", "중앙 산맥 발원 · 북부 대양으로 흐르는 구불구불한 강", -480f, -2520f, 520f, 0xFF3E9FD4),
@@ -4772,7 +7372,7 @@ object WorldGeography {
                     WorldLandmarkPoint("lake_se_sapphire", "남동 청옥 호수", "남동 구릉 청옥 호수 · 보트하우스 · 나룻배", 2480f, 2760f, 440f, 0xFF2AAEB2),
                     WorldLandmarkPoint("lake_sw_mist", "남서 안개 호수", "남서 평원 잔잔한 호수 · 나무 부두 · 나룻배", -3340f, 1920f, 440f, 0xFF2EB6B0),
                     WorldLandmarkPoint("lake_west_moon", "서부 달빛 호수", "서부 구릉 초승달 호수 · 선착장 · 나룻배", -2550f, 420f, 400f, 0xFF30B8B4),
-                    WorldLandmarkPoint("ignis", "이그니스 화산섬", "활화산 본섬 · 남부 용암 곶 · 화산재 소도", IGNIS_X, IGNIS_Z, 2400f, 0xFFEF6C3B),
+                    WorldLandmarkPoint("ignis", "이그니스 화산섬", "칼데라 활화산 · 용암 협곡 · 현무암 절벽", IGNIS_X, IGNIS_Z, 2000f, 0xFFEF6C3B),
                     WorldLandmarkPoint("pelagia", "펠라기아 산호군도", "5연 산호 목걸이 환초 · 에메랄드 라군 · 백사장", PELAGIA_X, PELAGIA_Z, 2400f, 0xFF39C4BD),
                     WorldLandmarkPoint("isle_crimson_caldera", nineContinentUninhabitedIslands[0].nameKo, nineContinentUninhabitedIslands[0].subtitleKo, nineContinentUninhabitedIslands[0].cx, nineContinentUninhabitedIslands[0].cz, 2200f, nineContinentUninhabitedIslands[0].accentHex),
                     WorldLandmarkPoint("isle_turquoise_atoll", nineContinentUninhabitedIslands[1].nameKo, nineContinentUninhabitedIslands[1].subtitleKo, nineContinentUninhabitedIslands[1].cx, nineContinentUninhabitedIslands[1].cz, 2300f, nineContinentUninhabitedIslands[1].accentHex),
@@ -4781,6 +7381,52 @@ object WorldGeography {
                     WorldLandmarkPoint("isle_frost_fang", nineContinentUninhabitedIslands[8].nameKo, nineContinentUninhabitedIslands[8].subtitleKo, nineContinentUninhabitedIslands[8].cx, nineContinentUninhabitedIslands[8].cz, 2400f, nineContinentUninhabitedIslands[8].accentHex),
                     WorldLandmarkPoint("polar_north", "북극 빙산군도", "6개 유빙 섬이 흩어진 북극 해빙 군도 · 표류 빙산", 400f + POLAR_NORTH_DX, -21300f + POLAR_NORTH_DZ, 4200f, 0xFFD6F1FA),
                     WorldLandmarkPoint("polar_south", "남극 빙하대륙", "거대 연속 남극 대빙벽 · 3대 빙하 설봉 반도 · 만년빙", -400f + POLAR_SOUTH_DX, 21500f + POLAR_SOUTH_DZ, 4800f, 0xFFC5E5F5)
+                )
+            )
+        }
+        // Append all additional Ocean Concentration Zones (Shark, Orca, Manta Ray, Golden Tuna, Bluefin Tuna, Tropical Swarm, outer Whale Zones)
+        for (hz in oceanHotspotZones) {
+            if (hz.id == "ocean_zone_whale_hero") continue // already registered as "whale_sea"
+            base.add(
+                WorldLandmarkPoint(
+                    id = hz.id,
+                    nameKo = hz.nameKo,
+                    subtitleKo = hz.subtitleKo,
+                    x = hz.x,
+                    z = hz.z,
+                    viewDistance = hz.viewDistance,
+                    accentHex = hz.accentHex,
+                    isOceanHotspot = true
+                )
+            )
+        }
+        // Append all Freshwater Concentration Zones (Koi Sanctuary, Salmon Run, Sturgeon Deep, Trout Rapids, Mandarin Perch Haven)
+        for (fz in freshwaterHotspotZones) {
+            base.add(
+                WorldLandmarkPoint(
+                    id = fz.id,
+                    nameKo = fz.nameKo,
+                    subtitleKo = fz.subtitleKo,
+                    x = fz.x,
+                    z = fz.z,
+                    viewDistance = fz.viewDistance,
+                    accentHex = fz.accentHex,
+                    isFreshwaterHotspot = true
+                )
+            )
+        }
+        // Append all Terrestrial Wildlife Concentration Zones (Bear Territories & Rabbit Warrens)
+        for (wz in wildlifeHotspotZones) {
+            base.add(
+                WorldLandmarkPoint(
+                    id = wz.id,
+                    nameKo = wz.nameKo,
+                    subtitleKo = wz.subtitleKo,
+                    x = wz.x,
+                    z = wz.z,
+                    viewDistance = wz.viewDistance,
+                    accentHex = wz.accentHex,
+                    isWildlifeHotspot = true
                 )
             )
         }
@@ -5107,10 +7753,8 @@ object WorldGeography {
         LandBlob(21250f + ELDORIA_DX, 4340f + ELDORIA_DZ, 3220f, 1570f, 1.15f, -0.04f),
         LandBlob(25000f + ELDORIA_DX, 3080f + ELDORIA_DZ, 2340f, 1740f, 1.14f, -0.58f),
 
-        // 10. Signature Mid-Ocean Archipelagos (Ignis Volcano & Pelagia 5-Cay Coral Atoll)
-        LandBlob(IGNIS_X, IGNIS_Z, 1080f, 920f, 1.07f, 0.20f),
-        LandBlob(IGNIS_X + 650f, IGNIS_Z + 1080f, 540f, 700f, 0.88f, -0.45f),
-        LandBlob(IGNIS_X - 1050f, IGNIS_Z - 950f, 440f, 380f, 0.82f, 0.30f),
+        // 10. Signature Mid-Ocean Landmarks (Pure Ignis Stratovolcano Cone & Pelagia 5-Cay Coral Atoll)
+        LandBlob(IGNIS_X, IGNIS_Z, 820f, 820f, 1.05f, 0.0f),
         LandBlob(PELAGIA_X, PELAGIA_Z, 980f, 900f, 0.84f, -0.15f),
         LandBlob(PELAGIA_X + 1100f, PELAGIA_Z - 950f, 540f, 440f, 0.78f, 0.38f),
         LandBlob(PELAGIA_X + 1650f, PELAGIA_Z - 1920f, 410f, 350f, 0.76f, -0.25f),
@@ -5259,6 +7903,12 @@ object WorldGeography {
      * the Aurelia main continent outward to >11.5x its original landmass area!
      */
     fun continentMask(x: Float, z: Float): Float {
+        if (isDonutContinentMode) {
+            return DonutContinentSpec.evalLandMask(x, z)
+        }
+        if (isFourContinentsMode) {
+            return FourContinentsSpec.evalLandMask(x, z)
+        }
         if (isCentralSeaMode) {
             return CentralSeaSpec.evalLandMask(x, z)
         }
@@ -5599,6 +8249,24 @@ object WorldGeography {
             if (wb2 < 2.2f) mask -= exp(-wb2 * 1.48f) * 0.96f
         }
 
+        // Pure Ignis Stratovolcano footprint: tighten coastline directly around the volcano cone itself
+        // with natural volcanic headland ripples and ZERO flat outer lowland apron or companion islets!
+        val dxIg = x - IGNIS_X
+        val dzIg = z - IGNIS_Z
+        if (abs(dxIg) < 1650f && abs(dzIg) < 1650f) {
+            val dIg = fastDist(dxIg, dzIg)
+            if (dIg < 1650f) {
+                val angIg = kotlin.math.atan2(dzIg, dxIg)
+                val coastRipple = 1f + sin(angIg * 5f + 0.6f) * 0.045f + cos(angIg * 9f - 0.8f) * 0.025f
+                val effR = 780f * coastRipple
+                val u = dIg / effR
+                val coneField = 1.18f * fastExpNeg(u * u * 1.12f)
+                val ignisMask = coneField + coastDetail * 0.42f - 0.44f
+                val fade = smoothstep(1180f, 1620f, dIg)
+                mask = lerp(ignisMask, min(mask, -0.35f), fade)
+            }
+        }
+
         // Carve Pelagia coral atoll central emerald lagoon!
         val dAtoll = fastDist(x - PELAGIA_X, z - PELAGIA_Z)
         if (dAtoll < 440f) {
@@ -5637,7 +8305,7 @@ object WorldGeography {
      * rivers, mines, quarries, or forest props.
      */
     fun isOnCentralAureliaMountain(x: Float, z: Float, margin: Float = 0f): Boolean {
-        if (isCentralSeaMode) return false
+        if (!hasLockedCentralVillage) return false
         if (x < -1420f - margin || x > 1620f + margin || z < -1580f - margin || z > -360f + margin) return false
         if (aureliaInnerAlpineBelt(x, z) > 0.004f) return true
         if (margin > 0f) {
@@ -5658,7 +8326,7 @@ object WorldGeography {
         val dxV = max(0f, abs(x) - VILLAGE_HALF_W)
         val dzV = max(0f, abs(z) - VILLAGE_HALF_D)
         val distOutsideVillage = hypot(dxV, dzV)
-        if (!isCentralSeaMode && distOutsideVillage <= 0.01f) return -0.06f
+        if (hasLockedCentralVillage && distOutsideVillage <= 0.01f) return -0.06f
 
         val mask = continentMask(x, z)
         if (mask <= 0f) return -(mask * -195f).coerceIn(1.5f, 160f)
@@ -5669,7 +8337,7 @@ object WorldGeography {
         var elev = mask * 76f + inland * nMacro * 55f + inland * (nDetail - 0.5f) * 18f
         val alpineBeltAurelia = aureliaInnerAlpineBelt(x, z)
         elev += inland * alpineBeltAurelia * (0.45f + 0.85f * ridge) * 360f
-        if (!isCentralSeaMode && distOutsideVillage < 360f) {
+        if (hasLockedCentralVillage && distOutsideVillage < 360f) {
             val blend = smoothstep(0f, 360f, distOutsideVillage)
             val edgeLift = smoothstep(0f, 14f, distOutsideVillage)
             val apronH = lerp(-0.04f, 0.0f, edgeLift)
@@ -5692,6 +8360,16 @@ object WorldGeography {
         val inland = smoothstep(0.0f, 0.42f, mask)
         var elev = mask * 76f + inland * nMacro * 55f + inland * (nDetail - 0.5f) * 18f
 
+        if (isDonutContinentMode) {
+            val dnAlpine = DonutContinentSpec.outerAlpineBelt(x, z) * (0.45f + 0.85f * ridge)
+            elev += inland * dnAlpine * 340f
+            return elev
+        }
+        if (isFourContinentsMode) {
+            val fcAlpine = FourContinentsSpec.outerAlpineBelt(x, z) * (0.45f + 0.85f * ridge)
+            elev += inland * fcAlpine * 340f
+            return elev
+        }
         if (isCentralSeaMode) {
             val csAlpine = CentralSeaSpec.outerAlpineBelt(x, z) * (0.45f + 0.85f * ridge)
             elev += inland * csAlpine * 340f
@@ -5739,25 +8417,14 @@ object WorldGeography {
             smoothstep(-2200f, -800f, ezL) * (1f - smoothstep(800f, 2200f, ezL))
         val sisterAlpine = max(max(alpineValeria, alpineSylvania), max(alpineAvalon, alpineEldoria)) * (0.45f + 0.85f * ridge)
 
-        val alpineBeltSolaris = inSolaris * smoothstep(0.48f, 0.82f, ridge)
         val alpineBeltSouth = polarSouth * smoothstep(0.30f, 0.72f, ridge)
-        val mountainFactor = max(sisterAlpine * 0.90f, max(alpineBeltSolaris * 0.88f, alpineBeltSouth * 0.90f))
+        val mountainFactor = max(sisterAlpine * 0.90f, alpineBeltSouth * 0.90f)
         elev += inland * mountainFactor * 340f
 
-        if (inSolaris > 0.05f && inland > 0.12f) {
-            val plateauBase = inSolaris * inland * 108f
-            val stepH = floor((plateauBase + nMacro * 58f) / 34f) * 34f
-            elev = lerp(elev, max(elev, stepH + 22f), inSolaris * 0.68f)
-            val solX = x - SOLARIS_DX; val solZ = z - SOLARIS_DZ
-            if (solX in 11800f..19800f && solZ in -15200f..-7200f) {
-                val sProj = ((solX - 13400f) / 5200f).coerceIn(-0.15f, 1.15f)
-                val canyonTargetZ = -7600f - sProj * 6000f + sin(sProj * 7.2f) * 360f
-                val dCanyon = abs(solZ - canyonTargetZ)
-                if (dCanyon < 360f) {
-                    val cMask = (1f - smoothstep(70f, 360f, dCanyon)) * inSolaris * inland
-                    elev = max(12f, elev - cMask * 86f)
-                }
-            }
+        if (inSolaris > 0.05f) {
+            // Solaris is completely mountain-free: smooth, gentle sunlit red-earth plains
+            val flatPlain = mask * 26f + inland * nMacro * 14f + inland * (nDetail - 0.5f) * 5f
+            elev = lerp(elev, flatPlain, inSolaris)
         }
         if (inSaharania > 0.05f && inland > 0.08f) {
             val duneMask = inSaharania * smoothstep(0.30f, 0.74f, nMacro + 0.14f)
@@ -5776,6 +8443,15 @@ object WorldGeography {
         override fun initialValue(): TerrainSampleOut = TerrainSampleOut()
     }
 
+    // Hoisted constant lava river tables so sampleTerrainInto remains 100% allocation-free across ~200k+ volcano vertices
+    private val CONE_RIVER_ANGS = floatArrayOf(0.08f, -2.22f, 2.18f)
+    private val CONE_RIVER_MAX_R = floatArrayOf(0.75f, 0.66f, 0.62f)
+    private val IGNIS_RV_ANG = floatArrayOf(2.15f, -2.32f, -1.15f, 1.32f)
+    private val IGNIS_RV_R0  = floatArrayOf(116f,  230f,   145f,   205f)
+    private val IGNIS_RV_R1  = floatArrayOf(730f,  620f,   510f,   550f)
+    private val IGNIS_RV_W0  = floatArrayOf(30f,   21f,    19f,    17f)
+    private val IGNIS_RV_W1  = floatArrayOf(15f,   12f,    11f,    10f)
+
     /**
      * Samples complete 3D terrain elevation, biome classification, linear-ready surface color,
      * roughness, lava glow, and water depth at any world coordinate (x, z).
@@ -5792,11 +8468,11 @@ object WorldGeography {
      */
     fun sampleTerrainInto(x: Float, z: Float, out: TerrainSampleOut) {
         // 0. Exact seamless valley cradle for the untouched Anno 1800 village (144 x 124) — immediate early-out!
-        // In CENTRAL_SEA mode (0, 0) is the deep center of the circular sea — never emit a village island plateau there!
+        // In CENTRAL_SEA & FOUR_CONTINENTS modes (0, 0) is open ocean — never emit a village island plateau there!
         val dxV = max(0f, abs(x) - VILLAGE_HALF_W)
         val dzV = max(0f, abs(z) - VILLAGE_HALF_D)
         val distOutsideVillage = fastDist(dxV, dzV)
-        if (!isCentralSeaMode && distOutsideVillage <= 0.01f) {
+        if (hasLockedCentralVillage && distOutsideVillage <= 0.01f) {
             out.set(
                 height = -0.06f,
                 biome = WorldBiome.TEMPERATE_PLAINS,
@@ -5864,33 +8540,154 @@ object WorldGeography {
             val normR = (dCenter / uninhabitedIsl.radius).coerceIn(0f, 1.5f)
             when (uninhabitedIsl.biome) {
                 UninhabitedIslandBiome.VOLCANIC_CALDERA -> {
-                    var elevI = mask * 82f + inlandIsl * (90f + ridge * 145f)
+                    val dxI = x - uninhabitedIsl.cx
+                    val dzI = z - uninhabitedIsl.cz
+                    val lxI = dxI * uninhabitedIsl.cosR + dzI * uninhabitedIsl.sinR
+                    val lzI = -dxI * uninhabitedIsl.sinR + dzI * uninhabitedIsl.cosR
+                    val angI = kotlin.math.atan2(lzI, lxI)
+                    val barrancoWarp = (nDetail - 0.5f) * 1.30f + (nMacro - 0.5f) * 0.72f
+                    val barrancoRaw = abs(sin(angI * 5.0f + barrancoWarp))
+                    val barrancoFine = abs(sin(angI * 12.0f - barrancoWarp * 1.35f + normR * 4.5f))
+                    val barrancoRib = barrancoRaw.pow(1.48f) * 0.72f + barrancoFine.pow(1.75f) * 0.28f
+                    val barrancoGully = (1f - barrancoRaw).pow(2.35f) * 0.75f + (1f - barrancoFine).pow(2.5f) * 0.25f
+
+                    var elevI = mask * 74f + inlandIsl * (64f + ridge * 92f)
                     var lavaG = 0f
+                    var sulfurT = 0f
+                    var scoriaT = 0f
+                    var silicaT = 0f
+                    var channelCarve = 0f
+
                     if (uninhabitedIsl.shape == UninhabitedIslandShape.DOME_PEAK_ISLE) {
-                        val coneT = (1f - normR / 0.92f).coerceAtLeast(0f)
-                        elevI = max(elevI, coneT.pow(1.35f) * 285f + ridge * 32f * coneT)
-                        if (uninhabitedIsl.hasActiveLava && normR < 0.20f) {
-                            val cT = 1f - normR / 0.20f
-                            elevI -= cT * 78f
-                            lavaG = smoothstep(0.24f, 0.78f, cT)
+                        // Hyper-Detailed Concave Stratovolcano Cone (Mt. Etna / Sakurajima / Arenal)
+                        val rCone = (normR / 0.88f).coerceIn(0f, 1.5f)
+                        val skirtT = (1f - rCone).coerceAtLeast(0f)
+                        val concaveH = skirtT.pow(1.60f) * 378f
+                        val rimJagged = (sin(angI * 3.0f + 0.6f) * 17f + cos(angI * 7.0f - 0.4f) * 11f + sin(angI * 13.0f + 1.2f) * 6.5f + (ridge - 0.5f) * 34f) * smoothstep(0.08f, 0.30f, normR)
+                        val radialRelief = (barrancoRib * 34f - barrancoGully * 22f) * smoothstep(0.13f, 0.32f, normR) * (1f - smoothstep(0.62f, 0.88f, normR))
+                        // Breached spillway notch on the primary lava outflow (local ang ≈ 0.08)
+                        var brDa = angI - 0.08f
+                        while (brDa > PI.toFloat()) brDa -= (PI * 2.0).toFloat()
+                        while (brDa < -PI.toFloat()) brDa += (PI * 2.0).toFloat()
+                        val breachCut = exp(-(brDa * brDa) / 0.09f) * smoothstep(0.12f, 0.18f, normR) * (1f - smoothstep(0.20f, 0.36f, normR)) * 38f
+                        var coneElev = concaveH + rimJagged * skirtT + radialRelief - breachCut + ridge * 30f * skirtT
+
+                        // 3 Sinuous Branching Molten Lava Rivers pouring down the 3 volcanic ridge chutes!
+                        if (uninhabitedIsl.hasActiveLava && normR in 0.11f..0.76f) {
+                            val riverAngs = CONE_RIVER_ANGS
+                            val riverMaxR = CONE_RIVER_MAX_R
+                            for (ri in riverAngs.indices) {
+                                val rEnd = riverMaxR[ri]
+                                if (normR > rEnd) continue
+                                val meander = sin(normR * 18.5f + ri * 2.1f) * 0.14f + (nDetail - 0.5f) * 0.14f
+                                var dA = angI - (riverAngs[ri] + meander)
+                                while (dA > PI.toFloat()) dA -= (PI * 2.0).toFloat()
+                                while (dA < -PI.toFloat()) dA += (PI * 2.0).toFloat()
+                                var arcDist = abs(dA) * max(normR, 0.15f)
+                                // Primary river forks near lower flank
+                                if (ri == 0 && normR > 0.38f) {
+                                    val fk = smoothstep(0.38f, 0.62f, normR)
+                                    var dA2 = angI - (riverAngs[0] + meander - 0.28f * fk)
+                                    while (dA2 > PI.toFloat()) dA2 -= (PI * 2.0).toFloat()
+                                    while (dA2 < -PI.toFloat()) dA2 += (PI * 2.0).toFloat()
+                                    arcDist = min(arcDist, abs(dA2) * normR)
+                                }
+                                val halfW = lerp(0.042f, 0.020f, (normR - 0.11f) / (rEnd - 0.11f))
+                                if (arcDist < halfW * 2.6f) {
+                                    val core = 1f - smoothstep(halfW * 0.30f, halfW, arcDist)
+                                    val levee = smoothstep(halfW * 0.72f, halfW * 1.24f, arcDist) * (1f - smoothstep(halfW * 1.24f, halfW * 2.25f, arcDist))
+                                    val heatHalo = (1f - smoothstep(halfW * 0.85f, halfW * 2.4f, arcDist)) * 0.12f
+                                    val lenFade = (1f - smoothstep(rEnd - 0.14f, rEnd, normR)) * smoothstep(0.10f, 0.17f, normR)
+                                    lavaG = max(lavaG, max(core * lerp(0.97f, 0.62f, normR / rEnd), heatHalo) * lenFade)
+                                    channelCarve = max(channelCarve, core * lenFade * 14f)
+                                    coneElev += levee * lenFade * 7.2f
+                                }
+                            }
                         }
-                    } else if (uninhabitedIsl.hasActiveLava && normR in 0.30f..0.52f && mask > 0.14f) {
-                        lavaG = smoothstep(0.50f, 0.34f, normR) * 0.78f
+
+                        // Deep Double-Terraced Inner Caldera Amphitheater + Churning Magma Lake + Central Spatter Vent!
+                        val rimR = 0.175f + sin(angI * 3f + 0.5f) * 0.013f + cos(angI * 7f) * 0.006f
+                        if (normR < rimR) {
+                            val cT = (1f - normR / rimR).coerceIn(0f, 1f)
+                            val benchStep = smoothstep(0.0f, 0.32f, cT) * 96f + smoothstep(0.36f, 0.64f, cT) * 42f
+                            coneElev -= benchStep
+                            if (uninhabitedIsl.hasActiveLava) {
+                                val lakeT = smoothstep(0.42f, 0.66f, cT)
+                                // Ambient magma bounce glow warming the steep inner caldera cliffs!
+                                val cliffGlow = smoothstep(0.05f, 0.44f, cT) * (0.09f + 0.07f * nDetail)
+                                lavaG = max(lavaG, max(lakeT * (0.88f + 0.12f * nDetail), cliffGlow))
+                                if (normR < 0.046f) {
+                                    val spT = 1f - normR / 0.046f
+                                    coneElev += spT * spT * 24f
+                                    lavaG = max(lavaG, 0.99f)
+                                }
+                            }
+                            sulfurT = max(sulfurT, smoothstep(0.04f, 0.34f, cT) * (1f - smoothstep(0.34f, 0.58f, cT)) * smoothstep(0.36f, 0.72f, nDetail))
+                            silicaT = max(silicaT, smoothstep(0.10f, 0.38f, cT) * (1f - smoothstep(0.38f, 0.60f, cT)) * smoothstep(0.55f, 0.82f, nMacro))
+                        } else if (normR < rimR + 0.10f) {
+                            sulfurT = max(sulfurT, (1f - smoothstep(rimR, rimR + 0.10f, normR)) * smoothstep(0.42f, 0.76f, nDetail))
+                            silicaT = max(silicaT, (1f - smoothstep(rimR, rimR + 0.08f, normR)) * smoothstep(0.56f, 0.82f, nMacro))
+                        }
+                        coneElev -= channelCarve
+                        elevI = max(elevI, coneElev)
+                        scoriaT = smoothstep(0.38f, 0.78f, sin(elevI * 0.082f + nDetail * 3.1f) * 0.5f + 0.5f) * smoothstep(0.12f, 0.52f, skirtT)
+                    } else {
+                        // HORSESHOE_CALDERA: Santorini / Krakatoa collapsed volcanic amphitheater with terraced inner lava cascades!
+                        val cliffBand = exp(-((normR - 0.54f) / 0.21f).let { it * it } * 1.35f)
+                        val jagged = (barrancoRib * 36f - barrancoGully * 20f + ridge * 68f) * cliffBand
+                        val strataStep = sin(normR * 28f + nDetail * 2.2f) * 6.5f * cliffBand
+                        elevI = max(elevI, mask * 98f + cliffBand * 184f + jagged + strataStep)
+                        if (uninhabitedIsl.hasActiveLava && normR in 0.25f..0.62f && mask > 0.12f) {
+                            val shelfGlow = smoothstep(0.46f, 0.27f, normR) * 0.92f
+                            val cascadeAng = abs(sin(angI * 3.5f + nDetail * 1.4f))
+                            val cascades = smoothstep(0.82f, 0.96f, cascadeAng) * smoothstep(0.60f, 0.32f, normR) * 0.88f
+                            val cliffBounce = smoothstep(0.58f, 0.36f, normR) * 0.09f
+                            lavaG = max(max(shelfGlow, cascades), cliffBounce)
+                            sulfurT = smoothstep(0.42f, 0.55f, normR) * (1f - smoothstep(0.55f, 0.68f, normR)) * smoothstep(0.40f, 0.74f, nDetail)
+                            silicaT = smoothstep(0.45f, 0.57f, normR) * (1f - smoothstep(0.57f, 0.68f, normR)) * smoothstep(0.55f, 0.82f, nMacro)
+                        }
+                        scoriaT = smoothstep(0.40f, 0.80f, sin(elevI * 0.088f + nMacro * 3.4f) * 0.5f + 0.5f) * cliffBand
                     }
-                    val ashR = 0.20f + nDetail * 0.06f
-                    val ashG = 0.19f + nDetail * 0.05f
-                    val ashB = 0.19f + nDetail * 0.05f
+
+                    // Realistic Volcanic Surface Stratification: Wet Black Sand -> Lichen -> Basalt -> Red Scoria -> Silica -> Sulfur -> Magma
+                    val blackSandT = 1f - smoothstep(1.5f, 16f, elevI)
+                    val coastMossT = smoothstep(12f, 36f, elevI) * (1f - smoothstep(42f, 94f, elevI)) * smoothstep(0.46f, 0.74f, nMacro) * (1f - lavaG)
+                    val tuffStrata = smoothstep(0.52f, 0.86f, sin(elevI * 0.16f + nDetail * 2.4f) * 0.5f + 0.5f) * (1f - blackSandT) * (1f - lavaG)
+                    var vR = lerp(0.145f, 0.085f, blackSandT) + (nDetail - 0.5f) * 0.055f
+                    var vG = lerp(0.138f, 0.086f, blackSandT) + (nDetail - 0.5f) * 0.045f
+                    var vB = lerp(0.142f, 0.094f, blackSandT) + (nDetail - 0.5f) * 0.045f
+                    // Pale pyroclastic ash-tuff strata layers
+                    vR = lerp(vR, 0.25f, tuffStrata * 0.36f)
+                    vG = lerp(vG, 0.23f, tuffStrata * 0.36f)
+                    vB = lerp(vB, 0.21f, tuffStrata * 0.36f)
+                    // Oxidized rust-red scoria & iron-rich hematite bands
+                    vR = lerp(vR, 0.40f + nDetail * 0.07f, scoriaT * 0.64f)
+                    vG = lerp(vG, 0.15f + nDetail * 0.04f, scoriaT * 0.64f)
+                    vB = lerp(vB, 0.10f + nDetail * 0.03f, scoriaT * 0.64f)
+                    // Pioneer coastal volcanic olive-bronze moss on sheltered lower skirts
+                    vR = lerp(vR, 0.24f, coastMossT * 0.65f)
+                    vG = lerp(vG, 0.29f, coastMossT * 0.65f)
+                    vB = lerp(vB, 0.13f, coastMossT * 0.65f)
+                    // Hydrothermal bleached silica/gypsum crust around upper vents
+                    vR = lerp(vR, 0.66f, silicaT * 0.52f)
+                    vG = lerp(vG, 0.63f, silicaT * 0.52f)
+                    vB = lerp(vB, 0.55f, silicaT * 0.52f)
+                    // Vivid crystalline sulfur-yellow fumarole mineral crust near crater vents
+                    vR = lerp(vR, 0.86f, sulfurT * 0.82f)
+                    vG = lerp(vG, 0.78f, sulfurT * 0.82f)
+                    vB = lerp(vB, 0.18f, sulfurT * 0.82f)
+
                     out.set(
                         height = elevI,
                         biome = WorldBiome.VOLCANO_CALDERA,
-                        r = lerp(ashR, 0.96f, lavaG),
-                        g = lerp(ashG, 0.35f, lavaG),
-                        b = lerp(ashB, 0.08f, lavaG),
-                        roughness = lerp(0.90f, 0.32f, lavaG),
+                        r = lerp(vR, 0.98f, lavaG),
+                        g = lerp(vG, 0.42f, lavaG),
+                        b = lerp(vB, 0.08f, lavaG),
+                        roughness = lerp(lerp(0.88f, 0.36f, blackSandT), 0.24f, lavaG),
                         lavaGlow = lavaG,
                         waterDepth = 0f,
-                        rockWeight = 0.90f,
-                        sandSnowWeight = 0f
+                        rockWeight = lerp(0.95f, 0.34f, max(blackSandT * 0.6f, lavaG * 0.65f)),
+                        sandSnowWeight = blackSandT * 0.45f
                     )
                     return
                 }
@@ -6056,7 +8853,11 @@ object WorldGeography {
 
         // Mountain belts (range-guarded per continent so we skip 5 unused exp() calls on every land vertex!)
         var alpineBeltTemperate = 0f
-        if (isCentralSeaMode) {
+        if (isDonutContinentMode) {
+            alpineBeltTemperate = DonutContinentSpec.outerAlpineBelt(x, z)
+        } else if (isFourContinentsMode) {
+            alpineBeltTemperate = FourContinentsSpec.outerAlpineBelt(x, z)
+        } else if (isCentralSeaMode) {
             alpineBeltTemperate = CentralSeaSpec.outerAlpineBelt(x, z)
         } else if (abs(x) < 6600f && abs(z) < 5400f) {
             val alpineBeltAureliaInner = if (abs(x) < 2600f && abs(z) < 2600f) aureliaInnerAlpineBelt(x, z) else 0f
@@ -6110,33 +8911,23 @@ object WorldGeography {
                 )
             }
         }
-        val alpineBeltSolaris = inSolaris * smoothstep(0.48f, 0.82f, ridge)
         val alpineBeltSouth = polarSouth * smoothstep(0.30f, 0.72f, ridge)
         val mountainFactor = max(
             alpineBeltTemperate * (0.45f + 0.85f * ridge),
-            max(alpineBeltSolaris * 0.88f, alpineBeltSouth * 0.90f)
+            alpineBeltSouth * 0.90f
         )
         elev += inland * mountainFactor * 360f
 
-        // Solaris Stepped Flat-Topped Red Mesas & Diagonal Grand Rift Canyon!
+        // --- MOUNTAIN CANYON GORGES & WATERFALL AMPHITHEATERS ---
+        // Carves steep stratified granite canyon walls, sheer waterfall headwall cliffs,
+        // deep recessed turquoise plunge pools, and high alpine feeder sluices directly into mountain belts.
+        // Solaris Sunlit Red-Earth Plains (all mountains, stepped mesa cliffs, and high peaks removed!)
         var canyonCarve = 0f
         var mesaFactor = 0f
-        if (inSolaris > 0.05f && inland > 0.12f) {
-            val plateauBase = inSolaris * inland * 108f
-            val stepH = floor((plateauBase + nMacro * 58f) / 34f) * 34f
+        if (inSolaris > 0.05f) {
             mesaFactor = inSolaris * smoothstep(0.25f, 0.68f, nMacro)
-            elev = lerp(elev, max(elev, stepH + 22f), inSolaris * 0.68f)
-            val solX = x - SOLARIS_DX; val solZ = z - SOLARIS_DZ
-            if (solX in 11800f..19800f && solZ in -15200f..-7200f) {
-                val sProj = ((solX - 13400f) / 5200f).coerceIn(-0.15f, 1.15f)
-                val canyonTargetZ = -7600f - sProj * 6000f + sin(sProj * 7.2f) * 360f
-                val dCanyon = abs(solZ - canyonTargetZ)
-                if (dCanyon < 360f) {
-                    val cMask = (1f - smoothstep(70f, 360f, dCanyon)) * inSolaris * inland
-                    canyonCarve = cMask
-                    elev = max(12f, elev - cMask * 86f)
-                }
-            }
+            val flatPlain = mask * 26f + inland * nMacro * 14f + inland * (nDetail - 0.5f) * 5f
+            elev = lerp(elev, flatPlain, inSolaris)
         }
 
         // Saharania Wind-Sculpted Sand Dunes (Erg ridges across Northern Shield; golden savanna in Southern Horn)
@@ -6156,24 +8947,139 @@ object WorldGeography {
             elev = lerp(elev, 4.2f + nDetail * 4.8f, wetlandMask * 0.78f)
         }
 
-        // Ignis Volcano Cone + Recessed Glowing Magma Caldera!
+        // Ignis Stratovolcano: Ultra-Precision Concave Cone, Radial Barrancos, Breached Caldera,
+        // Stepped Inner Amphitheater, Central Magma Lake + Spatter Cone & 4 Branching Lava Rivers!
         var volcanoFactor = 0f
         var lavaGlow = 0f
-        if (dIgnis < 740f) {
-            val vT = (1f - (dIgnis / 740f)).coerceAtLeast(0f)
-            volcanoFactor = smoothstep(0.08f, 0.65f, vT)
-            val coneH = vT.pow(1.35f) * 375f + ridge * 38f * vT
-            if (dIgnis < 150f) {
-                val cT = 1f - (dIgnis / 150f)
-                elev = max(elev, coneH - cT * 112f)
-                lavaGlow = smoothstep(0.28f, 0.78f, cT)
-            } else {
-                elev = max(elev, coneH)
+        var volcanoSulfur = 0f
+        var volcanoScoria = 0f
+        var volcanoBlackSand = 0f
+        if (dIgnis < 900f) {
+            val idxV = x - IGNIS_X
+            val idzV = z - IGNIS_Z
+            val angV = kotlin.math.atan2(idzV, idxV)
+            val vT = (1f - (dIgnis / 800f)).coerceAtLeast(0f)
+            // Keep 100% of Ignis dry land strictly volcanic basalt/scoria/black-sand (zero green apron)
+            volcanoFactor = max(0.45f, smoothstep(0.0f, 0.45f, (1f - dIgnis / 840f).coerceAtLeast(0f)))
+
+            if (dIgnis < 850f) {
+                val barrancoWarp = (nDetail - 0.5f) * 1.35f + (nMacro - 0.5f) * 0.74f
+                val barrancoRaw = abs(sin(angV * 5.5f + barrancoWarp))
+                val barrancoFine = abs(sin(angV * 13.0f - barrancoWarp * 1.3f + dIgnis * 0.008f))
+                val barrancoRib = barrancoRaw.pow(1.48f) * 0.70f + barrancoFine.pow(1.80f) * 0.30f
+                val barrancoGully = (1f - barrancoRaw).pow(2.35f) * 0.74f + (1f - barrancoFine).pow(2.6f) * 0.26f
+
+                // Authentic concave stratovolcano profile peaking at ~435m with serrated northern spire & deep SSW spillway gorge
+                val concaveCone = vT.pow(1.56f) * 432f
+                val rimUndulation = (sin(angV * 2.0f + 1.1f) * 24f + cos(angV * 5.0f - 0.7f) * 16f + sin(angV * 11.0f) * 9.5f) *
+                    smoothstep(75f, 165f, dIgnis) * (1f - smoothstep(260f, 760f, dIgnis))
+                // Breached caldera spillway lip on the SSW flank (ang ≈ +2.15 rad) where primary lava overflows!
+                var breachDa = angV - 2.15f
+                while (breachDa > PI.toFloat()) breachDa -= (PI * 2.0).toFloat()
+                while (breachDa < -PI.toFloat()) breachDa += (PI * 2.0).toFloat()
+                val breachNotch = exp(-(breachDa * breachDa) / 0.12f) * smoothstep(105f, 160f, dIgnis) * (1f - smoothstep(175f, 355f, dIgnis)) * 54f
+
+                val radialSculpt = (barrancoRib * 38f - barrancoGully * 26f) * smoothstep(125f, 225f, dIgnis) * (1f - smoothstep(560f, 850f, dIgnis))
+                var coneH = concaveCone + rimUndulation - breachNotch + radialSculpt + ridge * 38f * vT
+
+                // 2 Parasitic Adventive Flank Cinder Cones (NW at ang -2.65 r=420, South at ang +1.68 r=470 — clear of ENE Fortress!)
+                val paraDistNW = fastDist(idxV - cos(-2.65f) * 425f, idzV - sin(-2.65f) * 425f)
+                if (paraDistNW < 96f) {
+                    val pT = 1f - paraDistNW / 96f
+                    var pH = pT.pow(1.45f) * 62f
+                    if (paraDistNW < 26f) {
+                        val cT = 1f - paraDistNW / 26f
+                        pH -= cT * cT * 24f
+                        lavaGlow = max(lavaGlow, cT * 0.88f)
+                    }
+                    coneH += pH
+                }
+                val paraDistS = fastDist(idxV - cos(1.68f) * 465f, idzV - sin(1.68f) * 465f)
+                if (paraDistS < 84f) {
+                    val pT = 1f - paraDistS / 84f
+                    var pH = pT.pow(1.45f) * 52f
+                    if (paraDistS < 22f) {
+                        val cT = 1f - paraDistS / 22f
+                        pH -= cT * cT * 20f
+                        lavaGlow = max(lavaGlow, cT * 0.84f)
+                    }
+                    coneH += pH
+                }
+
+                // 4 Winding Branching Molten Lava Rivers (steered clear of ENE Volcanic Fortress at ang ≈ +0.32 rad!)
+                var riverCarve = 0f
+                var leveeLift = 0f
+                if (dIgnis in 112f..760f) {
+                    val rvAng = IGNIS_RV_ANG
+                    val rvR0  = IGNIS_RV_R0
+                    val rvR1  = IGNIS_RV_R1
+                    val rvW0  = IGNIS_RV_W0
+                    val rvW1  = IGNIS_RV_W1
+                    for (ri in 0 until 4) {
+                        if (dIgnis < rvR0[ri] || dIgnis > rvR1[ri]) continue
+                        val prog = ((dIgnis - rvR0[ri]) / (rvR1[ri] - rvR0[ri])).coerceIn(0f, 1f)
+                        val meander = sin(prog * 9.5f + ri * 1.9f) * 0.16f + (nDetail - 0.5f) * 0.12f
+                        var targetAng = rvAng[ri] + meander
+                        var dA = angV - targetAng
+                        while (dA > PI.toFloat()) dA -= (PI * 2.0).toFloat()
+                        while (dA < -PI.toFloat()) dA += (PI * 2.0).toFloat()
+                        var arcD = abs(dA) * dIgnis
+                        // Primary SSW lava river forks into 2 glowing distributaries below r = 390f!
+                        if (ri == 0 && dIgnis > 390f) {
+                            val forkT = smoothstep(390f, 590f, dIgnis)
+                            var dA2 = angV - (rvAng[0] + meander + 0.34f * forkT)
+                            while (dA2 > PI.toFloat()) dA2 -= (PI * 2.0).toFloat()
+                            while (dA2 < -PI.toFloat()) dA2 += (PI * 2.0).toFloat()
+                            arcD = min(arcD, abs(dA2) * dIgnis)
+                        }
+                        val hw = lerp(rvW0[ri], rvW1[ri], prog)
+                        if (arcD < hw * 2.7f) {
+                            val core = 1f - smoothstep(hw * 0.28f, hw, arcD)
+                            val levee = smoothstep(hw * 0.72f, hw * 1.28f, arcD) * (1f - smoothstep(hw * 1.28f, hw * 2.25f, arcD))
+                            val heatHalo = (1f - smoothstep(hw * 0.85f, hw * 2.55f, arcD)) * 0.12f
+                            val fadeEnd = 1f - smoothstep(0.78f, 1.0f, prog)
+                            val fadeStart = smoothstep(0.0f, 0.08f, prog)
+                            val flowEnv = fadeStart * fadeEnd
+                            lavaGlow = max(lavaGlow, max(core * lerp(0.98f, 0.58f, prog), heatHalo) * flowEnv)
+                            riverCarve = max(riverCarve, core * flowEnv * 15.0f)
+                            leveeLift = max(leveeLift, levee * flowEnv * 8.2f)
+                        }
+                    }
+                }
+                coneH = coneH - riverCarve + leveeLift
+
+                // Double-Terraced Inner Caldera Amphitheater + Churning Lava Lake + Central Bubbling Spatter Vent!
+                val rimRadius = 162f + sin(angV * 3.0f + 0.4f) * 12f + cos(angV * 6.0f) * 7f + sin(angV * 11.0f) * 3.5f
+                if (dIgnis < rimRadius) {
+                    val cT = (1f - dIgnis / rimRadius).coerceIn(0f, 1f)
+                    val drop = smoothstep(0.0f, 0.30f, cT) * 102f + smoothstep(0.35f, 0.60f, cT) * 48f
+                    var innerH = coneH - drop
+                    val lakeT = smoothstep(0.40f, 0.64f, cT)
+                    // Ambient fiery bounce glow illuminating the steep inner caldera walls + radial magma fissures!
+                    val wallGlow = smoothstep(0.04f, 0.42f, cT) * (0.10f + 0.08f * smoothstep(0.60f, 0.92f, abs(sin(angV * 7f + nDetail * 2f))))
+                    lavaGlow = max(lavaGlow, max(lakeT * (0.90f + 0.10f * nDetail), wallGlow))
+                    // Central bubbling spatter cone & incandescent vent throat inside the caldera lake!
+                    if (dIgnis < 38f) {
+                        val spT = 1f - dIgnis / 38f
+                        innerH += spT * spT * 30f
+                        lavaGlow = max(lavaGlow, 0.99f)
+                    }
+                    volcanoSulfur = max(volcanoSulfur, smoothstep(0.04f, 0.34f, cT) * (1f - smoothstep(0.34f, 0.56f, cT)) * smoothstep(0.34f, 0.70f, nDetail))
+                    elev = max(elev, innerH)
+                } else {
+                    val shoreTaper = smoothstep(0.0f, 0.08f, mask)
+                    elev = max(elev, coneH * shoreTaper)
+                    if (dIgnis < rimRadius + 105f) {
+                        volcanoSulfur = max(volcanoSulfur, (1f - smoothstep(rimRadius, rimRadius + 105f, dIgnis)) * smoothstep(0.42f, 0.76f, nDetail))
+                    }
+                }
+                volcanoScoria = smoothstep(0.36f, 0.78f, sin(elev * 0.076f + nDetail * 3.1f) * 0.5f + 0.5f) * smoothstep(0.08f, 0.55f, vT)
             }
+            volcanoBlackSand = (1f - smoothstep(1.5f, 16f, elev)) * volcanoFactor
         }
 
         // CRITICAL: Seamlessly cradle the untouched 144x124 Anno 1800 village at (0,0)
-        if (!isCentralSeaMode && distOutsideVillage < 360f) {
+        if (hasLockedCentralVillage && distOutsideVillage < 360f) {
             val blend = smoothstep(0f, 360f, distOutsideVillage)
             val edgeLift = smoothstep(0f, 14f, distOutsideVillage)
             val apronH = lerp(-0.04f, 0.0f, edgeLift)
@@ -6193,7 +9099,7 @@ object WorldGeography {
         var zoneForestMossT = 0f
         var zoneMeadowWarmT = 0f
 
-        if (!isCentralSeaMode && distOutsideVillage > 95f && abs(x) < 660f && abs(z) < 580f) {
+        if (hasLockedCentralVillage && distOutsideVillage > 95f && abs(x) < 660f && abs(z) < 580f) {
             // LOCKED INNER 6 ZONES — 100% UNCHANGED!
             val edgeWarp = (fbm(x * 0.017f + 4.3f, z * 0.017f - 2.7f, 2) - 0.5f) * 34f
             val patchNoise = fbm(x * 0.044f - 1.9f, z * 0.044f + 3.6f, 3)
@@ -6285,7 +9191,7 @@ object WorldGeography {
             // --- 75 AURELIA ZONES + 40 OUTER CONTINENT ZONES (O(1) SPATIAL GRID LOOKUP) ---
             val bucket: IntArray?
             val zonesList: List<ExpandedZoneSpec>?
-            if (!isCentralSeaMode && abs(x) < 5600f && abs(z) < 4400f) {
+            if (hasLockedCentralVillage && abs(x) < 5600f && abs(z) < 4400f) {
                 val gx = ((x - EZ_MIN_X) * EZ_INV_CELL_X).toInt().coerceIn(0, EZ_GRID_COLS - 1)
                 val gz = ((z - EZ_MIN_Z) * EZ_INV_CELL_Z).toInt().coerceIn(0, EZ_GRID_ROWS - 1)
                 bucket = expandedZoneGrid[gz * EZ_GRID_COLS + gx]
@@ -6307,9 +9213,11 @@ object WorldGeography {
                     if (abs(dx) > maxR) continue
                     val dz = z - ez.z
                     if (abs(dz) > maxR) continue
+                    val d2 = dx * dx + dz * dz
+                    if (d2 > maxR * maxR) continue
                     val edgeWarp = (fbm(x * 0.017f + 4.3f, z * 0.017f - 2.7f, 2) - 0.5f) * 34f
                     val patchNoise = fbm(x * 0.044f - 1.9f, z * 0.044f + 3.6f, 3)
-                    val dist = fastDist(dx, dz)
+                    val dist = sqrt(d2)
                     when (ez.kind) {
                         ExpandedZoneKind.FOREST -> {
                             val dW = dist + edgeWarp * 1.1f
@@ -6394,13 +9302,13 @@ object WorldGeography {
         }
 
         // --- GRAND WINDING RIVERS (O(1) SPATIAL GRID!) ---
-        if ((isCentralSeaMode || distOutsideVillage > 160f) && abs(x) < activeHalfW && abs(z) < activeHalfD) {
+        if ((!hasLockedCentralVillage || distOutsideVillage > 160f) && abs(x) < activeHalfW && abs(z) < activeHalfD) {
             val rgx = ((x + activeHalfW) * activeSpInvCellX).toInt().coerceIn(0, SP_GRID_COLS - 1)
             val rgz = ((z + activeHalfD) * activeSpInvCellZ).toInt().coerceIn(0, SP_GRID_ROWS - 1)
             val localRivers = riverGrid[rgz * SP_GRID_COLS + rgx]
             if (localRivers != null) {
                 val rQuery = riverQueryTls.get()!!
-                val inAureliaCore = !isCentralSeaMode && abs(x) < 6600f && abs(z) < 5400f
+                val inAureliaCore = hasLockedCentralVillage && abs(x) < 6600f && abs(z) < 5400f
                 for (river in localRivers) {
                     if (!river.closestTo(x, z, rQuery)) continue
                     val d = rQuery[0]
@@ -6411,6 +9319,10 @@ object WorldGeography {
                     val localGridStep = if (inAureliaCore) {
                         val tier2Blend = smoothstep(1680f, 1840f, max(abs(x), abs(z)))
                         lerp(16.7f, 50.0f, tier2Blend)
+                    } else if (isDonutContinentMode) {
+                        DonutContinentSpec.OUTER_STEP
+                    } else if (isFourContinentsMode) {
+                        FourContinentsSpec.OUTER_STEP
                     } else if (isCentralSeaMode) {
                         CentralSeaSpec.OUTER_STEP
                     } else if (isRealEarthMode) {
@@ -6460,22 +9372,41 @@ object WorldGeography {
         }
 
         // ---------------- BIOME & REALISTIC COLOR CLASSIFICATION ----------------
-        // 1. Active Volcano & Basalt Caldera
-        if (volcanoFactor > 0.30f || lavaGlow > 0.04f) {
-            val ashR = lerp(0.24f, 0.14f, volcanoFactor) + nDetail * 0.05f
-            val ashG = lerp(0.22f, 0.13f, volcanoFactor) + nDetail * 0.04f
-            val ashB = lerp(0.20f, 0.13f, volcanoFactor) + nDetail * 0.04f
+        // 1. Active Volcano & Basalt Caldera (Black Sand -> Coastal Lichen -> Basalt -> Red Scoria -> Sulfur -> Magma!)
+        if (volcanoFactor > 0.24f || lavaGlow > 0.03f) {
+            val coastMoss = smoothstep(12f, 38f, elev) * (1f - smoothstep(52f, 118f, elev)) *
+                smoothstep(0.42f, 0.74f, nMacro) * (1f - lavaGlow) * (1f - volcanoSulfur)
+            var ashR = lerp(0.20f, 0.12f, volcanoFactor) + (nDetail - 0.5f) * 0.055f
+            var ashG = lerp(0.19f, 0.115f, volcanoFactor) + (nDetail - 0.5f) * 0.048f
+            var ashB = lerp(0.18f, 0.12f, volcanoFactor) + (nDetail - 0.5f) * 0.045f
+            // Jet-black glossy volcanic shoreline sand & tidal basalt shelf
+            ashR = lerp(ashR, 0.095f, volcanoBlackSand * 0.80f)
+            ashG = lerp(ashG, 0.095f, volcanoBlackSand * 0.80f)
+            ashB = lerp(ashB, 0.105f, volcanoBlackSand * 0.80f)
+            // Oxidized iron-red scoria & stratified pyroclastic tuff bands
+            ashR = lerp(ashR, 0.37f + nDetail * 0.06f, volcanoScoria * 0.56f)
+            ashG = lerp(ashG, 0.16f + nDetail * 0.04f, volcanoScoria * 0.56f)
+            ashB = lerp(ashB, 0.11f + nDetail * 0.03f, volcanoScoria * 0.56f)
+            // Hardy olive-bronze pioneer volcanic lichen on sheltered lower coastal aprons
+            ashR = lerp(ashR, 0.24f, coastMoss * 0.68f)
+            ashG = lerp(ashG, 0.29f, coastMoss * 0.68f)
+            ashB = lerp(ashB, 0.13f, coastMoss * 0.68f)
+            // Bright lemon-golden sulfur fumarole mineral encrustations near summit vents
+            ashR = lerp(ashR, 0.82f, volcanoSulfur * 0.78f)
+            ashG = lerp(ashG, 0.76f, volcanoSulfur * 0.78f)
+            ashB = lerp(ashB, 0.20f, volcanoSulfur * 0.78f)
+
             out.set(
                 height = elev,
                 biome = WorldBiome.VOLCANO_CALDERA,
-                r = lerp(ashR, 0.96f, lavaGlow),
-                g = lerp(ashG, 0.36f, lavaGlow),
+                r = lerp(ashR, 0.99f, lavaGlow),
+                g = lerp(ashG, 0.44f, lavaGlow),
                 b = lerp(ashB, 0.08f, lavaGlow),
-                roughness = lerp(0.90f, 0.30f, lavaGlow),
+                roughness = lerp(lerp(0.88f, 0.44f, volcanoBlackSand), 0.24f, lavaGlow),
                 lavaGlow = lavaGlow,
                 waterDepth = 0f,
-                rockWeight = (1f - lavaGlow * 0.5f).coerceIn(0.4f, 1f),
-                sandSnowWeight = 0f
+                rockWeight = lerp(0.94f, 0.34f, max(volcanoBlackSand * 0.55f, lavaGlow * 0.65f)),
+                sandSnowWeight = volcanoBlackSand * 0.42f
             )
             return
         }
@@ -6499,7 +9430,7 @@ object WorldGeography {
 
         // 3. Snow-Capped Alpine Mountain Ranges (let river channels cut cleanly through!)
         val snowLine = 185f - polarFactor * 80f + nDetail * 24f
-        if (inNordheim < 0.5f && inVerdantia < 0.5f && elev > snowLine - 48f && zoneWaterDepth <= 0.05f) {
+        if (inNordheim < 0.5f && inVerdantia < 0.5f && inSolaris < 0.5f && elev > snowLine - 48f && zoneWaterDepth <= 0.05f) {
             val rockT = smoothstep(snowLine - 48f, snowLine, elev)
             val snowT = smoothstep(snowLine, snowLine + 55f, elev)
             val baseR = lerp(0.38f, 0.52f, rockT)
@@ -6575,7 +9506,7 @@ object WorldGeography {
         var finalBiome: WorldBiome
 
         when {
-            // 5. Solaris Grand Canyons, Red Rock Mesas & High Plateaus
+            // 5. Solaris Sunlit Red-Earth Plains (mountain-free terracotta flatlands)
             inSolaris > 0.30f -> {
                 val mesaT = smoothstep(0.14f, 0.45f, max(canyonCarve, mesaFactor))
                 val strata = sin(elev * 0.18f) * 0.5f + 0.5f
@@ -6590,8 +9521,8 @@ object WorldGeography {
                 finalG = lerp(platG, canyonG, mesaT)
                 finalB = lerp(platB, canyonB, mesaT)
                 finalRough = 0.87f
-                finalRockW = lerp(0.55f, 0.94f, mesaT)
-                finalSandW = lerp(0.20f, 0.06f, mesaT)
+                finalRockW = lerp(0.18f, 0.38f, mesaT)
+                finalSandW = lerp(0.28f, 0.16f, mesaT)
             }
             // 6. Saharania Erg Sand Dunes & Savanna Grasslands
             inSaharania > 0.30f -> {
@@ -6837,10 +9768,15 @@ object WorldGeography {
     fun generateAtlasBitmapOnly(pool: ExecutorService? = null): Bitmap {
         val mw = when {
             isRealEarthMode -> 400
-            isCentralSeaMode -> 360
+            isDonutContinentMode -> 300
+            isCentralSeaMode || isFourContinentsMode -> 360
             else -> 300
         }
-        val mh = if (isRealEarthMode) 200 else 240
+        val mh = when {
+            isRealEarthMode -> 200
+            isDonutContinentMode -> 300
+            else -> 240
+        }
         val modeIdx = currentMapMode.ordinal
         cachedAtlasPixelsByMode[modeIdx]?.let { cached ->
             val atlasBmp = Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888)
@@ -6935,14 +9871,19 @@ object WorldGeography {
         // 1. UI World Atlas Minimap (400 x 200 for 2:1 Real Earth; 360 x 240 for 3:2 Central Sea; 300 x 240 for others)
         val mw = when {
             isRealEarthMode -> 400
-            isCentralSeaMode -> 360
+            isDonutContinentMode -> 300
+            isCentralSeaMode || isFourContinentsMode -> 360
             else -> 300
         }
-        val mh = if (isRealEarthMode) 200 else 240
+        val mh = when {
+            isRealEarthMode -> 200
+            isDonutContinentMode -> 300
+            else -> 240
+        }
         val bw = 512
         val bh = when {
             isRealEarthMode -> 256
-            isCentralSeaMode -> 512
+            isCentralSeaMode || isFourContinentsMode || isDonutContinentMode -> 512
             else -> 384
         }
         val modeIdx = currentMapMode.ordinal
@@ -7028,7 +9969,7 @@ object WorldGeography {
                     val reefFactor = reefGlow.coerceIn(0f, 1f)
                     val polar = if (isRealEarthMode) {
                         RealEarthSpec.polarIceFactor(wx, wz)
-                    } else if (isSupercontinentMode || isCentralSeaMode) {
+                    } else if (isSupercontinentMode || isCentralSeaMode || isFourContinentsMode || isDonutContinentMode) {
                         0f
                     } else {
                         val polarNorthB = smoothstep(-18800f + POLAR_NORTH_DZ, -21400f + POLAR_NORTH_DZ, wz) *
@@ -7132,6 +10073,66 @@ object WorldGeography {
                 dx = 50f; dz = 50f
                 cache = tier2HeightCache
             }
+            isDonutContinentMode -> {
+                if (abs(px) < DonutContinentSpec.INNER_RING_HALF_W && abs(pz) < DonutContinentSpec.INNER_RING_HALF_D) {
+                    minX = if (px < 0f) -DonutContinentSpec.INNER_RING_HALF_W else 0f
+                    minZ = -DonutContinentSpec.INNER_RING_HALF_D
+                    cols = DonutContinentSpec.INNER_RING_HALF_COLS
+                    rows = DonutContinentSpec.INNER_RING_ROWS
+                    dx = DonutContinentSpec.INNER_RING_STEP
+                    dz = DonutContinentSpec.INNER_RING_STEP
+                    cache = if (px < 0f) tier3LHeightCache else tier3RHeightCache
+                } else {
+                    val colIdx = ((px + DonutContinentSpec.HALF_W) / DonutContinentSpec.OUTER_TILE_W).toInt().coerceIn(0, 3)
+                    val rowIdx = if (pz < 0f) 0 else 1
+                    minX = -DonutContinentSpec.HALF_W + colIdx * DonutContinentSpec.OUTER_TILE_W
+                    minZ = if (rowIdx == 0) -DonutContinentSpec.HALF_D else 0f
+                    cols = DonutContinentSpec.OUTER_COLS
+                    rows = DonutContinentSpec.OUTER_ROWS
+                    dx = DonutContinentSpec.OUTER_STEP
+                    dz = DonutContinentSpec.OUTER_STEP
+                    cache = when (rowIdx * 4 + colIdx) {
+                        0 -> tier4HeightCache
+                        1 -> tier5HeightCache
+                        2 -> tier6HeightCache
+                        3 -> tier7HeightCache
+                        4 -> tier8HeightCache
+                        5 -> tier9HeightCache
+                        6 -> tier10HeightCache
+                        else -> tier11HeightCache
+                    }
+                }
+            }
+            isFourContinentsMode -> {
+                if (abs(px) < FourContinentsSpec.INNER_RING_HALF_W && abs(pz) < FourContinentsSpec.INNER_RING_HALF_D) {
+                    minX = if (px < 0f) -FourContinentsSpec.INNER_RING_HALF_W else 0f
+                    minZ = -FourContinentsSpec.INNER_RING_HALF_D
+                    cols = FourContinentsSpec.INNER_RING_HALF_COLS
+                    rows = FourContinentsSpec.INNER_RING_ROWS
+                    dx = FourContinentsSpec.INNER_RING_STEP
+                    dz = FourContinentsSpec.INNER_RING_STEP
+                    cache = if (px < 0f) tier3LHeightCache else tier3RHeightCache
+                } else {
+                    val colIdx = ((px + FourContinentsSpec.HALF_W) / FourContinentsSpec.OUTER_TILE_W).toInt().coerceIn(0, 3)
+                    val rowIdx = if (pz < 0f) 0 else 1
+                    minX = -FourContinentsSpec.HALF_W + colIdx * FourContinentsSpec.OUTER_TILE_W
+                    minZ = if (rowIdx == 0) -FourContinentsSpec.HALF_D else 0f
+                    cols = FourContinentsSpec.OUTER_COLS
+                    rows = FourContinentsSpec.OUTER_ROWS
+                    dx = FourContinentsSpec.OUTER_STEP
+                    dz = FourContinentsSpec.OUTER_STEP
+                    cache = when (rowIdx * 4 + colIdx) {
+                        0 -> tier4HeightCache
+                        1 -> tier5HeightCache
+                        2 -> tier6HeightCache
+                        3 -> tier7HeightCache
+                        4 -> tier8HeightCache
+                        5 -> tier9HeightCache
+                        6 -> tier10HeightCache
+                        else -> tier11HeightCache
+                    }
+                }
+            }
             isCentralSeaMode -> {
                 if (abs(px) < CentralSeaSpec.INNER_RING_HALF_W && abs(pz) < CentralSeaSpec.INNER_RING_HALF_D) {
                     minX = if (px < 0f) -CentralSeaSpec.INNER_RING_HALF_W else 0f
@@ -7262,15 +10263,42 @@ object WorldGeography {
                 dx = OUTER_TIER_STEP; dz = OUTER_TIER_STEP
                 cache = tier11HeightCache
             }
-            px < 0f -> {
-                minX = -HALF_W; minZ = -HALF_D; cols = TIER3_HALF_COLS; rows = TIER3_ROWS
-                dx = 200f; dz = 200f
-                cache = tier3LHeightCache
-            }
             else -> {
-                minX = 0f; minZ = -HALF_D; cols = TIER3_HALF_COLS; rows = TIER3_ROWS
-                dx = 200f; dz = 200f
-                cache = tier3RHeightCache
+                var matchedVolc: VolcanoPatchSpec? = null
+                var matchedVolcIdx = -1
+                val vPatches = activeVolcanoPatches
+                for (vi in vPatches.indices) {
+                    val vp = vPatches[vi]
+                    if (px >= vp.minX && px <= vp.maxX && pz >= vp.minZ && pz <= vp.maxZ) {
+                        matchedVolc = vp
+                        matchedVolcIdx = vi
+                        break
+                    }
+                }
+                val vInnerCache = if (matchedVolcIdx in volcanoInnerHeightCaches.indices) volcanoInnerHeightCaches[matchedVolcIdx] else null
+                val vCache = if (matchedVolcIdx in volcanoPatchHeightCaches.indices) volcanoPatchHeightCaches[matchedVolcIdx] else null
+                if (matchedVolc != null && matchedVolc.hasInnerPatch && vInnerCache != null &&
+                    px >= matchedVolc.innerMinX && px <= matchedVolc.innerMaxX &&
+                    pz >= matchedVolc.innerMinZ && pz <= matchedVolc.innerMaxZ
+                ) {
+                    minX = matchedVolc.innerMinX; minZ = matchedVolc.innerMinZ
+                    cols = matchedVolc.innerCols; rows = matchedVolc.innerRows
+                    dx = matchedVolc.innerStep; dz = matchedVolc.innerStep
+                    cache = vInnerCache
+                } else if (matchedVolc != null && vCache != null) {
+                    minX = matchedVolc.minX; minZ = matchedVolc.minZ
+                    cols = matchedVolc.cols; rows = matchedVolc.rows
+                    dx = matchedVolc.step; dz = matchedVolc.step
+                    cache = vCache
+                } else if (px < 0f) {
+                    minX = -HALF_W; minZ = -HALF_D; cols = TIER3_HALF_COLS; rows = TIER3_ROWS
+                    dx = 200f; dz = 200f
+                    cache = tier3LHeightCache
+                } else {
+                    minX = 0f; minZ = -HALF_D; cols = TIER3_HALF_COLS; rows = TIER3_ROWS
+                    dx = 200f; dz = 200f
+                    cache = tier3RHeightCache
+                }
             }
         }
         val fx = ((px - minX) / dx).coerceIn(0f, cols - 0.0001f)
@@ -7321,6 +10349,66 @@ object WorldGeography {
                 dx = 50f; dz = 50f
                 cache = tier2HeightCache
             }
+            isDonutContinentMode -> {
+                if (abs(px) < DonutContinentSpec.INNER_RING_HALF_W && abs(pz) < DonutContinentSpec.INNER_RING_HALF_D) {
+                    minX = if (px < 0f) -DonutContinentSpec.INNER_RING_HALF_W else 0f
+                    minZ = -DonutContinentSpec.INNER_RING_HALF_D
+                    cols = DonutContinentSpec.INNER_RING_HALF_COLS
+                    rows = DonutContinentSpec.INNER_RING_ROWS
+                    dx = DonutContinentSpec.INNER_RING_STEP
+                    dz = DonutContinentSpec.INNER_RING_STEP
+                    cache = if (px < 0f) tier3LHeightCache else tier3RHeightCache
+                } else {
+                    val colIdx = ((px + DonutContinentSpec.HALF_W) / DonutContinentSpec.OUTER_TILE_W).toInt().coerceIn(0, 3)
+                    val rowIdx = if (pz < 0f) 0 else 1
+                    minX = -DonutContinentSpec.HALF_W + colIdx * DonutContinentSpec.OUTER_TILE_W
+                    minZ = if (rowIdx == 0) -DonutContinentSpec.HALF_D else 0f
+                    cols = DonutContinentSpec.OUTER_COLS
+                    rows = DonutContinentSpec.OUTER_ROWS
+                    dx = DonutContinentSpec.OUTER_STEP
+                    dz = DonutContinentSpec.OUTER_STEP
+                    cache = when (rowIdx * 4 + colIdx) {
+                        0 -> tier4HeightCache
+                        1 -> tier5HeightCache
+                        2 -> tier6HeightCache
+                        3 -> tier7HeightCache
+                        4 -> tier8HeightCache
+                        5 -> tier9HeightCache
+                        6 -> tier10HeightCache
+                        else -> tier11HeightCache
+                    }
+                }
+            }
+            isFourContinentsMode -> {
+                if (abs(px) < FourContinentsSpec.INNER_RING_HALF_W && abs(pz) < FourContinentsSpec.INNER_RING_HALF_D) {
+                    minX = if (px < 0f) -FourContinentsSpec.INNER_RING_HALF_W else 0f
+                    minZ = -FourContinentsSpec.INNER_RING_HALF_D
+                    cols = FourContinentsSpec.INNER_RING_HALF_COLS
+                    rows = FourContinentsSpec.INNER_RING_ROWS
+                    dx = FourContinentsSpec.INNER_RING_STEP
+                    dz = FourContinentsSpec.INNER_RING_STEP
+                    cache = if (px < 0f) tier3LHeightCache else tier3RHeightCache
+                } else {
+                    val colIdx = ((px + FourContinentsSpec.HALF_W) / FourContinentsSpec.OUTER_TILE_W).toInt().coerceIn(0, 3)
+                    val rowIdx = if (pz < 0f) 0 else 1
+                    minX = -FourContinentsSpec.HALF_W + colIdx * FourContinentsSpec.OUTER_TILE_W
+                    minZ = if (rowIdx == 0) -FourContinentsSpec.HALF_D else 0f
+                    cols = FourContinentsSpec.OUTER_COLS
+                    rows = FourContinentsSpec.OUTER_ROWS
+                    dx = FourContinentsSpec.OUTER_STEP
+                    dz = FourContinentsSpec.OUTER_STEP
+                    cache = when (rowIdx * 4 + colIdx) {
+                        0 -> tier4HeightCache
+                        1 -> tier5HeightCache
+                        2 -> tier6HeightCache
+                        3 -> tier7HeightCache
+                        4 -> tier8HeightCache
+                        5 -> tier9HeightCache
+                        6 -> tier10HeightCache
+                        else -> tier11HeightCache
+                    }
+                }
+            }
             isCentralSeaMode -> {
                 if (abs(px) < CentralSeaSpec.INNER_RING_HALF_W && abs(pz) < CentralSeaSpec.INNER_RING_HALF_D) {
                     minX = if (px < 0f) -CentralSeaSpec.INNER_RING_HALF_W else 0f
@@ -7451,15 +10539,42 @@ object WorldGeography {
                 dx = OUTER_TIER_STEP; dz = OUTER_TIER_STEP
                 cache = tier11HeightCache
             }
-            px < 0f -> {
-                minX = -HALF_W; minZ = -HALF_D; cols = TIER3_HALF_COLS; rows = TIER3_ROWS
-                dx = 200f; dz = 200f
-                cache = tier3LHeightCache
-            }
             else -> {
-                minX = 0f; minZ = -HALF_D; cols = TIER3_HALF_COLS; rows = TIER3_ROWS
-                dx = 200f; dz = 200f
-                cache = tier3RHeightCache
+                var matchedVolc: VolcanoPatchSpec? = null
+                var matchedVolcIdx = -1
+                val vPatches = activeVolcanoPatches
+                for (vi in vPatches.indices) {
+                    val vp = vPatches[vi]
+                    if (px >= vp.minX && px <= vp.maxX && pz >= vp.minZ && pz <= vp.maxZ) {
+                        matchedVolc = vp
+                        matchedVolcIdx = vi
+                        break
+                    }
+                }
+                val vInnerCache = if (matchedVolcIdx in volcanoInnerHeightCaches.indices) volcanoInnerHeightCaches[matchedVolcIdx] else null
+                val vCache = if (matchedVolcIdx in volcanoPatchHeightCaches.indices) volcanoPatchHeightCaches[matchedVolcIdx] else null
+                if (matchedVolc != null && matchedVolc.hasInnerPatch && vInnerCache != null &&
+                    px >= matchedVolc.innerMinX && px <= matchedVolc.innerMaxX &&
+                    pz >= matchedVolc.innerMinZ && pz <= matchedVolc.innerMaxZ
+                ) {
+                    minX = matchedVolc.innerMinX; minZ = matchedVolc.innerMinZ
+                    cols = matchedVolc.innerCols; rows = matchedVolc.innerRows
+                    dx = matchedVolc.innerStep; dz = matchedVolc.innerStep
+                    cache = vInnerCache
+                } else if (matchedVolc != null && vCache != null) {
+                    minX = matchedVolc.minX; minZ = matchedVolc.minZ
+                    cols = matchedVolc.cols; rows = matchedVolc.rows
+                    dx = matchedVolc.step; dz = matchedVolc.step
+                    cache = vCache
+                } else if (px < 0f) {
+                    minX = -HALF_W; minZ = -HALF_D; cols = TIER3_HALF_COLS; rows = TIER3_ROWS
+                    dx = 200f; dz = 200f
+                    cache = tier3LHeightCache
+                } else {
+                    minX = 0f; minZ = -HALF_D; cols = TIER3_HALF_COLS; rows = TIER3_ROWS
+                    dx = 200f; dz = 200f
+                    cache = tier3RHeightCache
+                }
             }
         }
         val fx = ((px - minX) / dx).coerceIn(0f, cols - 0.0001f)
@@ -7504,20 +10619,26 @@ object WorldGeography {
      * Human-readable Korean region & landform title for the current camera focus point.
      */
     fun describeLocation(x: Float, z: Float, distance: Float): Pair<String, String> {
+        if (isDonutContinentMode && distance > 96000f) {
+            return "도넛 초대륙 지도" to "안쪽 원형 내해 + 바깥쪽 사방 대양을 품은 초대형 도넛 대륙 · 24개 도시 · 12대 강 · 16대 호수"
+        }
+        if (isFourContinentsMode && distance > 82000f) {
+            return "사대 대륙 지도" to "바다로 둘러싸인 4개 독립 대륙 · 각 대륙 중앙 내해 육지 1/4 규모 · 8대 강 · 12대 호수"
+        }
         if (isCentralSeaMode && distance > 68000f) {
             return "중앙 내해 대륙 지도" to "3:2 원형 내해 대륙 · 9개 대륙 합산 10배 규모 온대 육지 · 8대 강 · 12대 호수"
         }
         if (isRealEarthMode && distance > 110000f) {
             return "실제 지구 대륙 지도 (1/1,000)" to "실제 지구본 대륙 형태 · 7대륙 · 실제 육지 면적 1/1,000 (~148,940 km²)"
         }
-        if (!isRealEarthMode && !isCentralSeaMode && distance > 31000f) {
+        if (!isRealEarthMode && !isCentralSeaMode && !isFourContinentsMode && !isDonutContinentMode && distance > 31000f) {
             return if (isSupercontinentMode) {
                 "단일 초대륙 지도" to "9개 대륙 합산 규모 단일 온대 초대륙 · 16대 강 · 20대 호수"
             } else {
                 "대륙 세계 지도" to "동일 크기 9대륙 · 각기 다른 대륙 형태 · 초정밀 다대륙 월드"
             }
         }
-        if (!isCentralSeaMode) {
+        if (hasLockedCentralVillage) {
             if (distance < 520f && abs(x - TOWN_HALL_X) < TOWN_HALL_HALF_W + 24f && abs(z - TOWN_HALL_Z) < TOWN_HALL_HALF_D + 24f) {
                 return "아노 시청" to "월드 최대 규모 메인 3층 대시청 · 쌍둥이 구리 돔 날개관 · 초대형 4면 청동 시계 종탑 · 왕립 시민 광장"
             }
@@ -7589,6 +10710,9 @@ object WorldGeography {
         }
         if (distance < 420f && abs(x - TAVERN_X) < TAVERN_HALF_W + 22f && abs(z - TAVERN_Z) < TAVERN_HALF_D + 22f) {
             return "아노 주점" to "벨 에포크 와인빛 벽돌 대주점 · 4면 시계·청동 종탑 · 쌍둥이 구리 양조관·황동 생맥주 바 · 8각 밴드스탠드 정자·파라솔 비어가든 · 통구이 화덕(실시간 불꽃) · 오크통 분수대 · 주점 직원·손님 10명"
+        }
+        if (distance < 420f && abs(x - ARCHAEOLOGY_ACADEMY_X) < ARCHAEOLOGY_ACADEMY_HALF_W + 22f && abs(z - ARCHAEOLOGY_ACADEMY_Z) < ARCHAEOLOGY_ACADEMY_HALF_D + 22f) {
+            return "아노 고고학자 양성소" to "신고전주의 사암 본관·청동 채광 돔 · 목조 유물·화석 복원관 · 야외 발굴 실습장(공룡 골격·고대 석주·측량 격자·탐사 천막) · 측량 데오돌라이트·유물 세척 수조·탐사 마차 · 고고학자·훈련생 10명"
         }
         if (distance < 420f && abs(x - ORCHARD_X) < ORCHARD_HALF_W + 22f && abs(z - ORCHARD_Z) < ORCHARD_HALF_D + 22f) {
             return "아노 과수원" to "사과·배·복숭아 24그루 과수 숲 · 2층 사과주 양조·선별관 · 양봉장 · 수확 마차 · 과수원 농부"
@@ -7668,6 +10792,18 @@ object WorldGeography {
                 }
             }
         }
+        if (distance < 660f) {
+            for (fs in fossilSites) {
+                if (hypot(x - fs.x, z - fs.z) < max(fs.rx, fs.rz) + 30f) {
+                    return fs.nameKo to fs.subtitleKo
+                }
+            }
+            for (rs in ruinsSites) {
+                if (hypot(x - rs.x, z - rs.z) < max(rs.rx, rs.rz) + 30f) {
+                    return rs.nameKo to rs.subtitleKo
+                }
+            }
+        }
         if (distance < 780f) {
             for (sb in riverSandbarSites) {
                 if (abs(x - sb.x) <= sb.boundR && abs(z - sb.z) <= sb.boundR && sb.organicNormDist(x, z) < 1.05f) {
@@ -7675,17 +10811,43 @@ object WorldGeography {
                 }
             }
         }
-        if (distance < 780f) {
-            for (cr in coralReefSites) {
-                if (hypot(x - cr.x, z - cr.z) < cr.radius + 75f) {
-                    return cr.nameKo to cr.subtitleKo
+        if (distance < 2100f) {
+            var nearestReef: CoralReefSpec? = null
+            var nearestReefDist = Float.MAX_VALUE
+            if (distance < 780f) {
+                for (cr in coralReefSites) {
+                    val d = hypot(x - cr.x, z - cr.z)
+                    if (d < cr.radius + 75f && d < nearestReefDist) {
+                        nearestReefDist = d
+                        nearestReef = cr
+                    }
                 }
             }
+            val hotspot = findOceanHotspotAt(x, z, extraRadius = 175f)
+            val hotspotDist = if (hotspot != null) hypot(x - hotspot.x, z - hotspot.z) else Float.MAX_VALUE
+            if (nearestReef != null && nearestReefDist <= hotspotDist) {
+                return nearestReef.nameKo to nearestReef.subtitleKo
+            }
+            if (hotspot != null) {
+                return hotspot.nameKo to hotspot.subtitleKo
+            }
         }
-        if (!isCentralSeaMode && abs(x) < 160f && abs(z) < 150f && distance < 320f) {
+        if (distance < 1350f) {
+            val freshHotspot = findFreshwaterHotspotAt(x, z, extraRadius = 85f)
+            if (freshHotspot != null) {
+                return freshHotspot.nameKo to freshHotspot.subtitleKo
+            }
+        }
+        if (distance < 1150f) {
+            val wildHotspot = findWildlifeHotspotAt(x, z, extraRadius = 72f)
+            if (wildHotspot != null) {
+                return wildHotspot.nameKo to wildHotspot.subtitleKo
+            }
+        }
+        if (hasLockedCentralVillage && abs(x) < 160f && abs(z) < 150f && distance < 320f) {
             return "아노 1800 왕관 마을" to "아우렐리아 중앙 온대 평원"
         }
-        if (!isCentralSeaMode && distance < 480f && isNearCitadelWall(x, z, halfCorridor = 18f)) {
+        if (hasLockedCentralVillage && distance < 480f && isNearCitadelWall(x, z, halfCorridor = 18f)) {
             for (node in citadelWallPlan.allNodes) {
                 if (node.isGate && node.gateNameKo != null && hypot(x - node.x, z - node.z) < 26f) {
                     return node.gateNameKo to "아우렐리아 왕립 외성벽 · 쌍둥이 석조 성문 망루 · 아치형 통행문 · 왕실 깃발"
@@ -7694,7 +10856,7 @@ object WorldGeography {
             return "아우렐리아 왕립 외성벽" to "왕관 마을과 외곽 지구를 두르는 석조 성벽 · 성가퀴 흉벽 · 원형·사각 망루 · 수변 보루"
         }
         if (distance < 680f) {
-            if (!isCentralSeaMode) {
+            if (hasLockedCentralVillage) {
                 when {
                     hypot(x - FOREST_X, z - FOREST_Z) < FOREST_R + 24f ->
                         return "아우렐리아 깊은 숲" to "참나무·전나무 원시림 · 나무꾼 오두막"
@@ -7734,7 +10896,11 @@ object WorldGeography {
         if (nearUninhabited != null && distance < 5200f) {
             return nearUninhabited.nameKo to nearUninhabited.subtitleKo
         }
-        val region = if (isCentralSeaMode) {
+        val region = if (isDonutContinentMode) {
+            DonutContinentSpec.regionNameAt(x, z, continentMask(x, z))
+        } else if (isFourContinentsMode) {
+            FourContinentsSpec.regionNameAt(x, z, continentMask(x, z))
+        } else if (isCentralSeaMode) {
             CentralSeaSpec.regionNameAt(x, z, continentMask(x, z))
         } else if (isRealEarthMode) {
             RealEarthSpec.regionNameAt(x, z, continentMask(x, z))
@@ -7743,7 +10909,7 @@ object WorldGeography {
         } else {
             when {
                 nearUninhabited != null -> nearUninhabited.nameKo
-                hypot(x - IGNIS_X, z - IGNIS_Z) < 1500f -> "이그니스 화산섬"
+                hypot(x - IGNIS_X, z - IGNIS_Z) < 1050f -> "이그니스 화산섬"
                 hypot(x - PELAGIA_X, z - PELAGIA_Z) < 1850f -> "펠라기아 산호군도"
                 z < -19000f + POLAR_NORTH_DZ && abs(x - POLAR_NORTH_DX) < 9200f -> "북극 빙산군도"
                 z > 19000f + POLAR_SOUTH_DZ && abs(x - POLAR_SOUTH_DX) < 11800f -> "남극 빙하대륙"

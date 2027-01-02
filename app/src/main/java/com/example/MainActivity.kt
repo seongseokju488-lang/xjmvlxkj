@@ -46,14 +46,18 @@ import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LocalFlorist
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Park
+import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.Terrain
 import androidx.compose.material.icons.rounded.Thunderstorm
 import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -94,9 +98,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import com.example.anno3d.AnnoGlRenderer
 import com.example.anno3d.AnnoGlView
+import com.example.anno3d.FreshwaterHotspotZone
 import com.example.anno3d.MapLaunchRequest
+import com.example.anno3d.OceanHotspotZone
 import com.example.anno3d.SavedMapCatalog
+import com.example.anno3d.SeasonType
 import com.example.anno3d.WeatherType
+import com.example.anno3d.WildlifeHotspotZone
 import com.example.anno3d.WorldGeography
 import com.example.ui.CoverEntryMode
 import com.example.ui.GameCoverScreen
@@ -239,16 +247,45 @@ private fun AnnoDioramaScreen(
     var weatherExpanded by remember { mutableStateOf(false) }
     var currentWeather by remember(launchRequest) { mutableStateOf(launchRequest.weather) }
     var autoWeather by remember { mutableStateOf(false) }
-    var atlasBitmap by remember(launchRequest.savedMap.id) { mutableStateOf<Bitmap?>(null) }
+    var seasonExpanded by remember { mutableStateOf(false) }
+    var currentSeason by remember(launchRequest) { mutableStateOf(SeasonType.SUMMER) }
+    var autoSeason by remember { mutableStateOf(false) }
+    var atlasBitmap by remember(launchRequest.savedMap.id) {
+        mutableStateOf(SavedMapCatalog.getCachedAtlasBitmapOrNull(launchRequest.savedMap.mapMode))
+    }
     var camTargetX by remember(launchRequest) { mutableFloatStateOf(launchRequest.savedMap.spawnX) }
     var camTargetZ by remember(launchRequest) { mutableFloatStateOf(launchRequest.savedMap.spawnZ) }
-    val isCentralSeaLaunch = launchRequest.savedMap.mapMode == com.example.anno3d.WorldMapMode.CENTRAL_SEA
+    val launchMapMode = launchRequest.savedMap.mapMode
     var regionTitle by remember(launchRequest.savedMap.id) {
-        mutableStateOf(if (isCentralSeaLaunch) "남부 왕립 대항구" else "아노 1800 왕관 마을")
+        mutableStateOf(
+            when (launchMapMode) {
+                com.example.anno3d.WorldMapMode.CENTRAL_SEA -> "남부 왕립 대항구"
+                com.example.anno3d.WorldMapMode.FOUR_CONTINENTS -> "아우렐리아 왕립 대항구"
+                com.example.anno3d.WorldMapMode.DONUT_CONTINENT -> "도넛 남부 왕립 내해항"
+                else -> "아노 1800 왕관 마을"
+            }
+        )
     }
     var biomeSubtitle by remember(launchRequest.savedMap.id) {
-        mutableStateOf(if (isCentralSeaLaunch) "중앙 내해 대륙 · 남부 해안 온대 평원" else "아우렐리아 중앙 온대 평원")
+        mutableStateOf(
+            when (launchMapMode) {
+                com.example.anno3d.WorldMapMode.CENTRAL_SEA -> "중앙 내해 대륙 · 남부 해안 온대 평원"
+                com.example.anno3d.WorldMapMode.FOUR_CONTINENTS -> "사대 대륙 · 북서 대륙 해안 온대 평원"
+                com.example.anno3d.WorldMapMode.DONUT_CONTINENT -> "도넛 초대륙 · 남부 내해 온대 평원"
+                else -> "아우렐리아 중앙 온대 평원"
+            }
+        )
     }
+    var activeOceanHotspot by remember(launchRequest.savedMap.id) {
+        mutableStateOf<OceanHotspotZone?>(null)
+    }
+    var activeFreshwaterHotspot by remember(launchRequest.savedMap.id) {
+        mutableStateOf<FreshwaterHotspotZone?>(null)
+    }
+    var activeWildlifeHotspot by remember(launchRequest.savedMap.id) {
+        mutableStateOf<WildlifeHotspotZone?>(null)
+    }
+    var atlasFilterMode by rememberSaveable(launchRequest.savedMap.id) { mutableStateOf(0) } // 0=All, 1=Land, 2=Wildlife, 3=Freshwater, 4=Ocean
 
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -267,7 +304,9 @@ private fun AnnoDioramaScreen(
     }
 
     val latestAtlasExpanded by rememberUpdatedState(atlasExpanded)
-    val atlasImageBitmap = remember(atlasBitmap) { atlasBitmap?.asImageBitmap() }
+    val atlasImageBitmap = remember(atlasBitmap) {
+        atlasBitmap?.takeIf { !it.isRecycled }?.asImageBitmap()
+    }
 
     // Poll lightweight camera coordinates & world atlas bitmap at ~5Hz, keeping geography queries off the main thread
     LaunchedEffect(glViewRef, launchRequest) {
@@ -286,8 +325,10 @@ private fun AnnoDioramaScreen(
                     }
                     r.setWeather(launchRequest.weather)
                 }
-                if (atlasBitmap == null) {
-                    r.worldExpansion.worldAtlasBitmap?.let { atlasBitmap = it }
+                if (atlasBitmap == null || atlasBitmap?.isRecycled == true) {
+                    r.worldExpansion.worldAtlasBitmap
+                        ?.takeIf { !it.isRecycled }
+                        ?.let { atlasBitmap = it }
                 }
                 val nx = r.currentTargetX
                 val nz = r.currentTargetZ
@@ -307,11 +348,18 @@ private fun AnnoDioramaScreen(
                         camTargetZ = nz
                     }
                     if (moved) {
-                        val (reg, bio) = withContext(Dispatchers.Default) {
-                            WorldGeography.describeLocation(nx, nz, nd)
+                        val (regBio, hotspots) = withContext(Dispatchers.Default) {
+                            val desc = WorldGeography.describeLocation(nx, nz, nd)
+                            val hz = if (nd < 2100f) WorldGeography.findOceanHotspotAt(nx, nz, extraRadius = 175f) else null
+                            val fz = if (hz == null && nd < 1350f) WorldGeography.findFreshwaterHotspotAt(nx, nz, extraRadius = 85f) else null
+                            val wz = if (hz == null && fz == null && nd < 1150f) WorldGeography.findWildlifeHotspotAt(nx, nz, extraRadius = 72f) else null
+                            desc to Triple(hz, fz, wz)
                         }
-                        if (reg != regionTitle) regionTitle = reg
-                        if (bio != biomeSubtitle) biomeSubtitle = bio
+                        if (regBio.first != regionTitle) regionTitle = regBio.first
+                        if (regBio.second != biomeSubtitle) biomeSubtitle = regBio.second
+                        if (hotspots.first != activeOceanHotspot) activeOceanHotspot = hotspots.first
+                        if (hotspots.second != activeFreshwaterHotspot) activeFreshwaterHotspot = hotspots.second
+                        if (hotspots.third != activeWildlifeHotspot) activeWildlifeHotspot = hotspots.third
                     }
                 }
                 lastAtlasOpen = atlasOpen
@@ -319,6 +367,10 @@ private fun AnnoDioramaScreen(
                 if (rw != currentWeather) currentWeather = rw
                 val ra = r.isAutoWeatherEnabled
                 if (ra != autoWeather) autoWeather = ra
+                val rs = r.currentSeasonType
+                if (rs != currentSeason) currentSeason = rs
+                val rsa = r.isAutoSeasonEnabled
+                if (rsa != autoSeason) autoSeason = rsa
             }
             delay(200L)
         }
@@ -345,7 +397,7 @@ private fun AnnoDioramaScreen(
                     .testTag("native_opengl_view"),
                 factory = { context ->
                     WorldGeography.setMapMode(launchRequest.savedMap.mapMode)
-                    AnnoGlRenderer.syncPrewarmForMapMode(launchRequest.savedMap.mapMode)
+                    AnnoGlRenderer.syncPrewarmForMapMode(launchRequest.savedMap.mapMode, clearForeground = false)
                     AnnoGlView(context).also { glViewRef = it }
                 },
                 onRelease = { view ->
@@ -355,7 +407,23 @@ private fun AnnoDioramaScreen(
             )
         }
 
-        // Top-left compact live Region & Biome indicator pill
+        // Top-left compact live Region & Biome indicator pill (auto-highlights Ocean, Freshwater & Wildlife Concentration Zones)
+        val liveOcean = activeOceanHotspot
+        val liveFresh = if (liveOcean == null) activeFreshwaterHotspot else null
+        val liveWildlife = if (liveOcean == null && liveFresh == null) activeWildlifeHotspot else null
+        val activeZoneBadgeKo = liveOcean?.type?.badgeKo ?: liveFresh?.type?.badgeKo ?: liveWildlife?.type?.badgeKo
+        val badgeAccent = when {
+            liveOcean != null -> ComposeColor(liveOcean.accentHex)
+            liveFresh != null -> ComposeColor(liveFresh.accentHex)
+            liveWildlife != null -> ComposeColor(liveWildlife.accentHex)
+            else -> ComposeColor(0xFFE5C17B)
+        }
+        val badgeIcon = when {
+            liveOcean != null -> Icons.Rounded.Waves
+            liveFresh != null -> Icons.Rounded.WaterDrop
+            liveWildlife != null -> Icons.Rounded.Pets
+            else -> Icons.Rounded.Terrain
+        }
         Surface(
             modifier = Modifier
                 .align(Alignment.TopStart)
@@ -364,7 +432,10 @@ private fun AnnoDioramaScreen(
                 .testTag("region_status_badge"),
             shape = RoundedCornerShape(14.dp),
             color = panelBg,
-            border = BorderStroke(1.dp, panelBorder),
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (activeZoneBadgeKo != null) badgeAccent.copy(alpha = 0.68f) else panelBorder
+            ),
             shadowElevation = 4.dp
         ) {
             Row(
@@ -373,20 +444,41 @@ private fun AnnoDioramaScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Terrain,
+                    imageVector = badgeIcon,
                     contentDescription = null,
-                    tint = ComposeColor(0xFFE5C17B),
+                    tint = badgeAccent,
                     modifier = Modifier.size(18.dp)
                 )
                 Column {
-                    Text(
-                        text = "${launchRequest.savedMap.nameKo} · $regionTitle",
-                        color = textPrimary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "${launchRequest.savedMap.nameKo} · $regionTitle",
+                            color = textPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (activeZoneBadgeKo != null) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = badgeAccent.copy(alpha = 0.24f),
+                                border = BorderStroke(0.8.dp, badgeAccent.copy(alpha = 0.72f))
+                            ) {
+                                Text(
+                                    text = activeZoneBadgeKo,
+                                    color = textPrimary,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                )
+                            }
+                        }
+                    }
                     Text(
                         text = biomeSubtitle,
                         color = textSecondary,
@@ -509,23 +601,84 @@ private fun AnnoDioramaScreen(
                             )
                         }
 
-                        // Interactive tap-to-fly Topographical World Map
+                        // Interactive tap-to-fly Topographical World Map with Ocean, Freshwater & Wildlife Concentration Zone Pins
                         val imgBmp = atlasImageBitmap
                         val mapW = WorldGeography.worldWidthFor(launchRequest.savedMap.mapMode)
                         val mapD = WorldGeography.worldDepthFor(launchRequest.savedMap.mapMode)
+                        val oceanHotspots = remember(launchRequest.savedMap.mapMode) {
+                            WorldGeography.oceanHotspotZones
+                        }
+                        val freshwaterHotspots = remember(launchRequest.savedMap.mapMode) {
+                            WorldGeography.freshwaterHotspotZones
+                        }
+                        val wildlifeHotspots = remember(launchRequest.savedMap.mapMode) {
+                            WorldGeography.wildlifeHotspotZones
+                        }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(mapW / mapD)
                                 .clip(RoundedCornerShape(12.dp))
-                                .pointerInput(launchRequest.savedMap.id) {
+                                .pointerInput(launchRequest.savedMap.id, oceanHotspots, freshwaterHotspots, wildlifeHotspots) {
                                     detectTapGestures { tapOffset ->
-                                        val normX = (tapOffset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                        val normZ = (tapOffset.y / size.height.toFloat()).coerceIn(0f, 1f)
-                                        val wx = (normX - 0.5f) * mapW
-                                        val wz = (normZ - 0.5f) * mapD
-                                        val targetDist = if (!isCentralSeaLaunch && kotlin.math.abs(wx) < 220f && kotlin.math.abs(wz) < 220f) 102f else 1850f
-                                        glViewRef?.renderer?.flyTo(wx, wz, targetDist)
+                                        val wPx = size.width.toFloat().coerceAtLeast(1f)
+                                        val hPx = size.height.toFloat().coerceAtLeast(1f)
+                                        // Snap directly to the closest ocean, freshwater or wildlife concentration zone pin within 15dp
+                                        var snappedX = Float.NaN
+                                        var snappedZ = Float.NaN
+                                        var snappedDist = 0f
+                                        var bestDistSq = Float.MAX_VALUE
+                                        val hitRadiusPx = 15.dp.toPx()
+                                        val hitRadiusSq = hitRadiusPx * hitRadiusPx
+                                        for (hz in oceanHotspots) {
+                                            val hx = ((hz.x / mapW) + 0.5f).coerceIn(0f, 1f) * wPx
+                                            val hy = ((hz.z / mapD) + 0.5f).coerceIn(0f, 1f) * hPx
+                                            val dx = tapOffset.x - hx
+                                            val dy = tapOffset.y - hy
+                                            val d2 = dx * dx + dy * dy
+                                            if (d2 <= hitRadiusSq && d2 < bestDistSq) {
+                                                bestDistSq = d2
+                                                snappedX = hz.x
+                                                snappedZ = hz.z
+                                                snappedDist = hz.viewDistance
+                                            }
+                                        }
+                                        for (fz in freshwaterHotspots) {
+                                            val fx = ((fz.x / mapW) + 0.5f).coerceIn(0f, 1f) * wPx
+                                            val fy = ((fz.z / mapD) + 0.5f).coerceIn(0f, 1f) * hPx
+                                            val dx = tapOffset.x - fx
+                                            val dy = tapOffset.y - fy
+                                            val d2 = dx * dx + dy * dy
+                                            if (d2 <= hitRadiusSq && d2 < bestDistSq) {
+                                                bestDistSq = d2
+                                                snappedX = fz.x
+                                                snappedZ = fz.z
+                                                snappedDist = fz.viewDistance
+                                            }
+                                        }
+                                        for (wz in wildlifeHotspots) {
+                                            val wxPin = ((wz.x / mapW) + 0.5f).coerceIn(0f, 1f) * wPx
+                                            val wyPin = ((wz.z / mapD) + 0.5f).coerceIn(0f, 1f) * hPx
+                                            val dx = tapOffset.x - wxPin
+                                            val dy = tapOffset.y - wyPin
+                                            val d2 = dx * dx + dy * dy
+                                            if (d2 <= hitRadiusSq && d2 < bestDistSq) {
+                                                bestDistSq = d2
+                                                snappedX = wz.x
+                                                snappedZ = wz.z
+                                                snappedDist = wz.viewDistance
+                                            }
+                                        }
+                                        if (!snappedX.isNaN()) {
+                                            glViewRef?.renderer?.flyTo(snappedX, snappedZ, snappedDist)
+                                        } else {
+                                            val normX = (tapOffset.x / wPx).coerceIn(0f, 1f)
+                                            val normZ = (tapOffset.y / hPx).coerceIn(0f, 1f)
+                                            val wx = (normX - 0.5f) * mapW
+                                            val wz = (normZ - 0.5f) * mapD
+                                            val targetDist = if (WorldGeography.hasLockedCentralVillage && kotlin.math.abs(wx) < 220f && kotlin.math.abs(wz) < 220f) 102f else 1850f
+                                            glViewRef?.renderer?.flyTo(wx, wz, targetDist)
+                                        }
                                     }
                                 }
                                 .testTag("world_atlas_minimap")
@@ -539,8 +692,83 @@ private fun AnnoDioramaScreen(
                                 )
                             }
 
-                            // Live capital pin & camera crosshair overlay
+                            // Live Ocean, Freshwater & Wildlife Concentration Zone pins, capital pin & camera crosshair overlay
                             Canvas(modifier = Modifier.fillMaxSize()) {
+                                val haloR = 6.2.dp.toPx()
+                                val dotR = 2.9.dp.toPx()
+                                val rimStroke = 0.9.dp.toPx()
+                                for (hz in oceanHotspots) {
+                                    val hx = ((hz.x / mapW) + 0.5f).coerceIn(0f, 1f) * size.width
+                                    val hy = ((hz.z / mapD) + 0.5f).coerceIn(0f, 1f) * size.height
+                                    val pinCol = ComposeColor(hz.accentHex)
+                                    drawCircle(
+                                        color = pinCol.copy(alpha = 0.28f),
+                                        radius = haloR,
+                                        center = Offset(hx, hy)
+                                    )
+                                    drawCircle(
+                                        color = pinCol.copy(alpha = 0.78f),
+                                        radius = haloR * 0.78f,
+                                        center = Offset(hx, hy),
+                                        style = Stroke(width = rimStroke)
+                                    )
+                                    drawCircle(
+                                        color = pinCol,
+                                        radius = dotR,
+                                        center = Offset(hx, hy)
+                                    )
+                                }
+
+                                // Freshwater Concentration Zone pins (bright mint-rimmed markers on rivers & lakes)
+                                val freshHaloR = 5.2.dp.toPx()
+                                val freshDotR = 2.6.dp.toPx()
+                                for (fz in freshwaterHotspots) {
+                                    val fx = ((fz.x / mapW) + 0.5f).coerceIn(0f, 1f) * size.width
+                                    val fy = ((fz.z / mapD) + 0.5f).coerceIn(0f, 1f) * size.height
+                                    val pinCol = ComposeColor(fz.accentHex)
+                                    drawCircle(
+                                        color = pinCol.copy(alpha = 0.30f),
+                                        radius = freshHaloR,
+                                        center = Offset(fx, fy)
+                                    )
+                                    drawCircle(
+                                        color = ComposeColor(0xD9E8FFF6),
+                                        radius = freshHaloR * 0.72f,
+                                        center = Offset(fx, fy),
+                                        style = Stroke(width = rimStroke)
+                                    )
+                                    drawCircle(
+                                        color = pinCol,
+                                        radius = freshDotR,
+                                        center = Offset(fx, fy)
+                                    )
+                                }
+
+                                // Terrestrial Wildlife Concentration Zone pins (warm gold-rimmed Bear & Rabbit markers)
+                                val wildHaloR = 5.4.dp.toPx()
+                                val wildDotR = 2.7.dp.toPx()
+                                for (wz in wildlifeHotspots) {
+                                    val wxPin = ((wz.x / mapW) + 0.5f).coerceIn(0f, 1f) * size.width
+                                    val wyPin = ((wz.z / mapD) + 0.5f).coerceIn(0f, 1f) * size.height
+                                    val pinCol = ComposeColor(wz.accentHex)
+                                    drawCircle(
+                                        color = pinCol.copy(alpha = 0.32f),
+                                        radius = wildHaloR,
+                                        center = Offset(wxPin, wyPin)
+                                    )
+                                    drawCircle(
+                                        color = ComposeColor(0xE6FFE8C2),
+                                        radius = wildHaloR * 0.76f,
+                                        center = Offset(wxPin, wyPin),
+                                        style = Stroke(width = rimStroke)
+                                    )
+                                    drawCircle(
+                                        color = pinCol,
+                                        radius = wildDotR,
+                                        center = Offset(wxPin, wyPin)
+                                    )
+                                }
+
                                 val vX = ((launchRequest.savedMap.spawnX / mapW) + 0.5f).coerceIn(0f, 1f) * size.width
                                 val vY = ((launchRequest.savedMap.spawnZ / mapD) + 0.5f).coerceIn(0f, 1f) * size.height
                                 drawCircle(
@@ -555,7 +783,8 @@ private fun AnnoDioramaScreen(
                                     style = Stroke(width = 1.2.dp.toPx())
                                 )
 
-                                val cX = ((camTargetX / mapW) + 0.5f).coerceIn(0f, 1f) * size.width
+                                val wrappedCamX = WorldGeography.wrapWorldX(camTargetX, mapW)
+                                val cX = ((wrappedCamX / mapW) + 0.5f).coerceIn(0f, 1f) * size.width
                                 val cY = ((camTargetZ / mapD) + 0.5f).coerceIn(0f, 1f) * size.height
                                 drawCircle(
                                     color = ComposeColor(0xFFFFFFFF),
@@ -571,13 +800,85 @@ private fun AnnoDioramaScreen(
                             }
                         }
 
-                        // Quick continent & landform teleport chips (48.dp touch target height)
+                        // 5-segment Atlas filter tabs (All / Land / Wildlife / Freshwater / Ocean — each >= 55x48.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val filterSpecs = listOf(
+                                Triple(0, stringResource(R.string.atlas_filter_all), "atlas_filter_all"),
+                                Triple(1, stringResource(R.string.atlas_filter_land), "atlas_filter_land"),
+                                Triple(2, stringResource(R.string.atlas_filter_wildlife), "atlas_filter_wildlife"),
+                                Triple(3, stringResource(R.string.atlas_filter_freshwater_short), "atlas_filter_freshwater"),
+                                Triple(4, stringResource(R.string.atlas_filter_ocean_mini), "atlas_filter_ocean")
+                            )
+                            for ((modeIdx, label, tag) in filterSpecs) {
+                                val selected = atlasFilterMode == modeIdx
+                                val isWildTab = modeIdx == 2
+                                val isFreshTab = modeIdx == 3
+                                val isOceanTab = modeIdx == 4
+                                Surface(
+                                    onClick = { atlasFilterMode = modeIdx },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = when {
+                                        selected && isWildTab -> ComposeColor(0x66C47A3C)
+                                        selected && isFreshTab -> ComposeColor(0x6622A88B)
+                                        selected && isOceanTab -> ComposeColor(0x662B8CE6)
+                                        selected -> ComposeColor(0x55E5C17B)
+                                        else -> ComposeColor(0x26E6D8BE)
+                                    },
+                                    border = BorderStroke(
+                                        width = 1.dp,
+                                        color = when {
+                                            selected && isWildTab -> ComposeColor(0xCCF2A66E)
+                                            selected && isFreshTab -> ComposeColor(0xCC5CE6C8)
+                                            selected && isOceanTab -> ComposeColor(0xCC58B4FF)
+                                            selected -> ComposeColor(0xCCE5C17B)
+                                            else -> ComposeColor(0x38E6D4B0)
+                                        }
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag(tag)
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            color = if (selected) textPrimary else textSecondary,
+                                            fontSize = 10.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Quick continent, landform, wildlife, freshwater & ocean hotspot teleport chips (48.dp touch target height)
+                        val activeLandmarks = remember(launchRequest.savedMap.mapMode) {
+                            WorldGeography.landmarks
+                        }
+                        val filteredLandmarks = remember(activeLandmarks, atlasFilterMode) {
+                            when (atlasFilterMode) {
+                                1 -> activeLandmarks.filter { !it.isOceanHotspot && !it.isFreshwaterHotspot && !it.isWildlifeHotspot }
+                                2 -> activeLandmarks.filter { it.isWildlifeHotspot }
+                                3 -> activeLandmarks.filter { it.isFreshwaterHotspot }
+                                4 -> activeLandmarks.filter { it.isOceanHotspot }
+                                else -> activeLandmarks
+                            }
+                        }
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             contentPadding = PaddingValues(vertical = 2.dp),
                             modifier = Modifier.testTag("world_landmark_chips")
                         ) {
-                            items(WorldGeography.landmarks, key = { it.id }) { lm ->
+                            items(filteredLandmarks, key = { it.id }) { lm ->
                                 Surface(
                                     onClick = {
                                         if (lm.id == "village" || lm.id == "central_sea_south_harbor") {
@@ -587,8 +888,20 @@ private fun AnnoDioramaScreen(
                                         }
                                     },
                                     shape = RoundedCornerShape(12.dp),
-                                    color = ComposeColor(0x38E6D8BE),
-                                    border = BorderStroke(1.dp, ComposeColor(0x55E6D4B0)),
+                                    color = when {
+                                        lm.isOceanHotspot -> ComposeColor(0x38205D96)
+                                        lm.isFreshwaterHotspot -> ComposeColor(0x38196B5E)
+                                        lm.isWildlifeHotspot -> ComposeColor(0x3D6E4124)
+                                        else -> ComposeColor(0x38E6D8BE)
+                                    },
+                                    border = BorderStroke(
+                                        width = 1.dp,
+                                        color = if (lm.isOceanHotspot || lm.isFreshwaterHotspot || lm.isWildlifeHotspot) {
+                                            ComposeColor(lm.accentHex).copy(alpha = 0.72f)
+                                        } else {
+                                            ComposeColor(0x55E6D4B0)
+                                        }
+                                    ),
                                     modifier = Modifier
                                         .heightIn(min = 48.dp)
                                         .testTag("landmark_chip_${lm.id}")
@@ -759,40 +1072,218 @@ private fun AnnoDioramaScreen(
                 }
             }
 
-            Surface(
-                onClick = { weatherExpanded = !weatherExpanded },
-                shape = RoundedCornerShape(16.dp),
-                color = panelBg,
-                border = BorderStroke(1.dp, panelBorder),
-                shadowElevation = 6.dp,
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("weather_toggle_button")
+            AnimatedVisibility(
+                visible = seasonExpanded,
+                enter = fadeIn() + scaleIn(initialScale = 0.92f),
+                exit = fadeOut() + scaleOut(targetScale = 0.92f)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Surface(
+                    modifier = Modifier
+                        .padding(bottom = 8.dp)
+                        .widthIn(min = 232.dp, max = 286.dp)
+                        .testTag("season_selector_panel"),
+                    shape = RoundedCornerShape(18.dp),
+                    color = ComposeColor(0xE01A1713),
+                    border = BorderStroke(1.dp, panelBorder),
+                    shadowElevation = 10.dp
                 ) {
-                    Icon(
-                        imageVector = weatherIcon(currentWeather),
-                        contentDescription = if (weatherExpanded) "날씨 설정 닫기" else "날씨 설정 열기",
-                        tint = weatherAccent(currentWeather),
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = currentWeather.labelKo,
-                        color = textPrimary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    if (autoWeather) {
-                        Text(
-                            text = "자동",
-                            color = ComposeColor(0xFFE5C17B),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.season_panel_title),
+                                    color = textPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = currentSeason.subtitleKo,
+                                    color = textSecondary,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Surface(
+                                onClick = {
+                                    val next = !autoSeason
+                                    autoSeason = next
+                                    glViewRef?.renderer?.setAutoSeason(next)
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (autoSeason) ComposeColor(0x55E5C17B) else ComposeColor(0x28E6D8BE),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (autoSeason) ComposeColor(0xFFE5C17B) else ComposeColor(0x45E6D4B0)
+                                ),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("season_auto_toggle")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Autorenew,
+                                        contentDescription = stringResource(
+                                            if (autoSeason) R.string.season_auto_disable_cd else R.string.season_auto_enable_cd
+                                        ),
+                                        tint = if (autoSeason) ComposeColor(0xFFFFDF94) else textSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.season_auto_label),
+                                        color = if (autoSeason) textPrimary else textSecondary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+
+                        val seasonRow1 = remember { listOf(SeasonType.SPRING, SeasonType.SUMMER) }
+                        val seasonRow2 = remember { listOf(SeasonType.AUTUMN, SeasonType.WINTER) }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            seasonRow1.forEach { type ->
+                                SeasonOptionButton(
+                                    type = type,
+                                    selected = currentSeason == type,
+                                    textPrimary = textPrimary,
+                                    textSecondary = textSecondary,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        currentSeason = type
+                                        autoSeason = false
+                                        glViewRef?.renderer?.setSeason(type)
+                                    }
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            seasonRow2.forEach { type ->
+                                SeasonOptionButton(
+                                    type = type,
+                                    selected = currentSeason == type,
+                                    textPrimary = textPrimary,
+                                    textSecondary = textSecondary,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        currentSeason = type
+                                        autoSeason = false
+                                        glViewRef?.renderer?.setSeason(type)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    onClick = {
+                        val next = !weatherExpanded
+                        weatherExpanded = next
+                        if (next) seasonExpanded = false
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    color = panelBg,
+                    border = BorderStroke(1.dp, panelBorder),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("weather_toggle_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = weatherIcon(currentWeather),
+                            contentDescription = if (weatherExpanded) "날씨 설정 닫기" else "날씨 설정 열기",
+                            tint = weatherAccent(currentWeather),
+                            modifier = Modifier.size(20.dp)
                         )
+                        Text(
+                            text = currentWeather.labelKo,
+                            color = textPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (autoWeather) {
+                            Text(
+                                text = "자동",
+                                color = ComposeColor(0xFFE5C17B),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    onClick = {
+                        val next = !seasonExpanded
+                        seasonExpanded = next
+                        if (next) weatherExpanded = false
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    color = panelBg,
+                    border = BorderStroke(1.dp, panelBorder),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("season_toggle_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = seasonIcon(currentSeason),
+                            contentDescription = stringResource(
+                                if (seasonExpanded) R.string.season_toggle_close_cd else R.string.season_toggle_open_cd
+                            ),
+                            tint = seasonAccent(currentSeason),
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = currentSeason.labelKo,
+                            color = textPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (autoSeason) {
+                            Text(
+                                text = stringResource(R.string.season_auto_label),
+                                color = ComposeColor(0xFFE5C17B),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
             }
@@ -923,3 +1414,63 @@ private fun weatherAccent(type: WeatherType): ComposeColor = when (type) {
     WeatherType.STORM -> ComposeColor(0xFFAAB8FF)
     WeatherType.SNOW -> ComposeColor(0xFFC2EEFF)
 }
+
+@Composable
+private fun SeasonOptionButton(
+    type: SeasonType,
+    selected: Boolean,
+    textPrimary: ComposeColor,
+    textSecondary: ComposeColor,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val accent = seasonAccent(type)
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) ComposeColor(0x52E6D8BE) else ComposeColor(0x24E6D8BE),
+        border = BorderStroke(
+            width = if (selected) 1.3.dp else 1.dp,
+            color = if (selected) accent else ComposeColor(0x40E6D4B0)
+        ),
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .testTag("season_option_${type.id}")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = seasonIcon(type),
+                contentDescription = stringResource(R.string.season_option_cd_format, type.labelKo),
+                tint = accent,
+                modifier = Modifier.size(17.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = type.labelKo,
+                color = if (selected) textPrimary else textSecondary,
+                fontSize = 12.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+private fun seasonIcon(type: SeasonType): ImageVector = when (type) {
+    SeasonType.SPRING -> Icons.Rounded.LocalFlorist
+    SeasonType.SUMMER -> Icons.Rounded.WbSunny
+    SeasonType.AUTUMN -> Icons.Rounded.Park
+    SeasonType.WINTER -> Icons.Rounded.AcUnit
+}
+
+private fun seasonAccent(type: SeasonType): ComposeColor = when (type) {
+    SeasonType.SPRING -> ComposeColor(0xFFFFA8C8)
+    SeasonType.SUMMER -> ComposeColor(0xFF9BE07A)
+    SeasonType.AUTUMN -> ComposeColor(0xFFFF9248)
+    SeasonType.WINTER -> ComposeColor(0xFFB3E5FF)
+}
+

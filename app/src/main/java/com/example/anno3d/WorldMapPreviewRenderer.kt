@@ -28,6 +28,8 @@ object WorldMapPreviewRenderer {
     fun generateHdPreviewBitmap(pool: ExecutorService? = null): Bitmap {
         val isRealEarth = WorldGeography.isRealEarthMode
         val isCentralSea = WorldGeography.isCentralSeaMode
+        val isFourContinents = WorldGeography.isFourContinentsMode
+        val isDonutContinent = WorldGeography.isDonutContinentMode
         val isTemperateUnified = WorldGeography.isTemperateUnifiedStyle
 
         val sw: Int
@@ -39,7 +41,11 @@ object WorldMapPreviewRenderer {
                 sw = 400; sh = 200
                 outW = 1000; outH = 500
             }
-            isCentralSea -> {
+            isDonutContinent -> {
+                sw = 300; sh = 300
+                outW = 760; outH = 760
+            }
+            isCentralSea || isFourContinents -> {
                 sw = 360; sh = 240
                 outW = 960; outH = 640
             }

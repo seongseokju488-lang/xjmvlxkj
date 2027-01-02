@@ -937,8 +937,10 @@ class SmelterFireRenderer {
 
         // Restore default GL state cleanly for subsequent passes
         GLES20.glEnable(GLES20.GL_CULL_FACE)
+        GLES20.glDepthFunc(GLES20.GL_LESS)
         GLES20.glDepthMask(true)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        GLES20.glDisable(GLES20.GL_BLEND)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
     }
 

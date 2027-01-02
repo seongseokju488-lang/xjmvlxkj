@@ -23,6 +23,8 @@ class AnnoGlView(context: Context) : GLSurfaceView(context) {
     private var lastPinchDist = 0f
     private var lastPinchAngle = 0f
     private var isDragging = false
+    private var isPinching = false
+    private var activePointerId = MotionEvent.INVALID_POINTER_ID
 
     init {
         setEGLContextClientVersion(2)
@@ -136,13 +138,17 @@ class AnnoGlView(context: Context) : GLSurfaceView(context) {
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                activePointerId = e.getPointerId(0)
                 isDragging = true
-                lastX = e.x
-                lastY = e.y
+                isPinching = false
+                lastPinchDist = 0f
+                lastX = e.getX(0)
+                lastY = e.getY(0)
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 if (e.pointerCount >= 2) {
                     isDragging = false
+                    isPinching = true
                     val dx = e.getX(1) - e.getX(0)
                     val dy = e.getY(1) - e.getY(0)
                     lastPinchDist = hypot(dx, dy)
@@ -152,41 +158,87 @@ class AnnoGlView(context: Context) : GLSurfaceView(context) {
                 }
             }
             MotionEvent.ACTION_MOVE -> {
-                if (e.pointerCount == 1 && isDragging) {
-                    val cx = e.x
-                    val cy = e.y
-                    renderer.panBy(cx - lastX, cy - lastY)
-                    lastX = cx
-                    lastY = cy
+                if (e.pointerCount == 1) {
+                    val idx = e.findPointerIndex(activePointerId).takeIf { it >= 0 } ?: 0
+                    val cx = e.getX(idx)
+                    val cy = e.getY(idx)
+                    if (!isDragging || isPinching || activePointerId != e.getPointerId(idx)) {
+                        // Seamlessly recover single-finger panning even if a prior pinch-zoom ended unexpectedly
+                        activePointerId = e.getPointerId(idx)
+                        isDragging = true
+                        isPinching = false
+                        lastPinchDist = 0f
+                        lastX = cx
+                        lastY = cy
+                    } else {
+                        renderer.panBy(cx - lastX, cy - lastY)
+                        lastX = cx
+                        lastY = cy
+                    }
                 } else if (e.pointerCount >= 2) {
                     val dx = e.getX(1) - e.getX(0)
                     val dy = e.getY(1) - e.getY(0)
                     val dist = hypot(dx, dy)
                     val angle = atan2(dy, dx)
-                    if (lastPinchDist > 12f && dist > 12f) {
-                        renderer.zoomBy(lastPinchDist / dist)
-                    }
-                    var dAng = angle - lastPinchAngle
-                    if (dAng > PI) dAng -= (2.0 * PI).toFloat()
-                    if (dAng < -PI) dAng += (2.0 * PI).toFloat()
-                    renderer.rotateBy(dAng * 0.85f)
-                    lastPinchDist = dist
-                    lastPinchAngle = angle
-
                     val midX = (e.getX(0) + e.getX(1)) * 0.5f
                     val midY = (e.getY(0) + e.getY(1)) * 0.5f
-                    renderer.panBy((midX - lastX) * 0.7f, (midY - lastY) * 0.7f)
-                    lastX = midX
-                    lastY = midY
+                    if (!isPinching) {
+                        isDragging = false
+                        isPinching = true
+                        lastPinchDist = dist
+                        lastPinchAngle = angle
+                        lastX = midX
+                        lastY = midY
+                    } else {
+                        if (lastPinchDist > 12f && dist > 12f) {
+                            renderer.zoomBy(lastPinchDist / dist)
+                        }
+                        var dAng = angle - lastPinchAngle
+                        if (dAng > PI) dAng -= (2.0 * PI).toFloat()
+                        if (dAng < -PI) dAng += (2.0 * PI).toFloat()
+                        renderer.rotateBy(dAng * 0.85f)
+                        lastPinchDist = dist
+                        lastPinchAngle = angle
+
+                        renderer.panBy((midX - lastX) * 0.7f, (midY - lastY) * 0.7f)
+                        lastX = midX
+                        lastY = midY
+                    }
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 isDragging = false
+                isPinching = false
+                activePointerId = MotionEvent.INVALID_POINTER_ID
                 lastPinchDist = 0f
             }
             MotionEvent.ACTION_POINTER_UP -> {
-                isDragging = false
-                lastPinchDist = 0f
+                val upIndex = e.actionIndex
+                if (e.pointerCount == 2) {
+                    val remIdx = if (upIndex == 0) 1 else 0
+                    activePointerId = e.getPointerId(remIdx)
+                    lastX = e.getX(remIdx)
+                    lastY = e.getY(remIdx)
+                    isDragging = true
+                    isPinching = false
+                    lastPinchDist = 0f
+                } else if (e.pointerCount > 2) {
+                    val p0 = if (upIndex == 0) 1 else 0
+                    val p1 = if (upIndex <= 1) 2 else 1
+                    val dx = e.getX(p1) - e.getX(p0)
+                    val dy = e.getY(p1) - e.getY(p0)
+                    lastPinchDist = hypot(dx, dy)
+                    lastPinchAngle = atan2(dy, dx)
+                    lastX = (e.getX(p0) + e.getX(p1)) * 0.5f
+                    lastY = (e.getY(p0) + e.getY(p1)) * 0.5f
+                    isDragging = false
+                    isPinching = true
+                } else {
+                    isDragging = false
+                    isPinching = false
+                    activePointerId = MotionEvent.INVALID_POINTER_ID
+                    lastPinchDist = 0f
+                }
             }
         }
         return true
