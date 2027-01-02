@@ -199,6 +199,23 @@ object WorldFlowerMeadowsBuilder {
     }
 
     private fun isTooCloseToInnerStructure(wx: Float, wz: Float): Boolean {
+        // Strictly keep flower stems & garden props outside Hero Rabbit/Bear Regions & all Wildlife Territories
+        if (WorldGeography.hasLockedCentralVillage) {
+            val rdx = wx - WorldGeography.HERO_RABBIT_X
+            val rdz = wz - WorldGeography.HERO_RABBIT_Z
+            val rLim = WorldGeography.HERO_RABBIT_R + 22f
+            if (rdx * rdx + rdz * rdz < rLim * rLim) return true
+            val bdx = wx - WorldGeography.HERO_BEAR_X
+            val bdz = wz - WorldGeography.HERO_BEAR_Z
+            val bLim = WorldGeography.HERO_BEAR_R + 22f
+            if (bdx * bdx + bdz * bdz < bLim * bLim) return true
+        }
+        for (wzZone in WorldGeography.wildlifeHotspotZones) {
+            val rdx = wx - wzZone.x
+            val rdz = wz - wzZone.z
+            val rLim = wzZone.radius + 22f
+            if (rdx * rdx + rdz * rdz < rLim * rLim) return true
+        }
         if (abs(wx) > 480f || abs(wz) > 480f) return false
         if (WorldGeography.isNearCitadelWall(wx, wz, 7.5f)) return true
         if (abs(wx) < WorldGeography.VILLAGE_HALF_W + 4f && abs(wz) < WorldGeography.VILLAGE_HALF_D + 4f) return true

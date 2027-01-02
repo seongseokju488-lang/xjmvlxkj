@@ -41,7 +41,20 @@ enum class CustomWorldMat {
     RALLY_BRONZE_RELIEF,
     VINEYARD_TUSCAN_STONE,
     VINEYARD_TERRACOTTA_TILE,
-    VINEYARD_GRAPE_FOLIAGE
+    VINEYARD_GRAPE_FOLIAGE,
+    WINERY_OAK_STAVE,
+    WINERY_COPPER_STILL,
+    WINERY_CHATEAU_STONE,
+    AMAZON_CANOPY,
+    AMAZON_MOSSY_BARK,
+    SHIPYARD_OAK_HULL,
+    SHIPYARD_GRANITE_QUAY,
+    SHIPYARD_SAILCLOTH,
+    HARBOR_VERDIGRIS_COPPER,
+    HARBOR_LIGHTHOUSE_STONE,
+    KONTOR_GUILD_STONE,
+    KONTOR_MOSAIC_PLAZA,
+    NATURAL_ROCK
 }
 
 class WorldMatChunk(
@@ -159,6 +172,7 @@ object WorldSettlementBuilder {
         private val buckets = LinkedHashMap<MatId, MatBucket>()
         private var plowedSoilBucket = MatBucket()
         private var dirtRoadBucket = MatBucket()
+        private var amazonCanopyBucket = MatBucket()
         private var shadowData = FloatArray(8192)
         private var shadowSize = 0
 
@@ -204,6 +218,13 @@ object WorldSettlementBuilder {
             return dirtRoadBucket
         }
 
+        private fun amazonCanopyBucket(): MatBucket {
+            if (amazonCanopyBucket.vertCount > 26000) {
+                flushBucket(MatId.FOLIAGE, amazonCanopyBucket, CustomWorldMat.AMAZON_CANOPY)
+            }
+            return amazonCanopyBucket
+        }
+
         private fun flushBucket(mat: MatId, b: MatBucket, customMat: CustomWorldMat) {
             if (b.idxCount <= 0) return
             val vArr = b.verts.copyOf(b.vertCount * VERTEX_FLOATS)
@@ -242,6 +263,7 @@ object WorldSettlementBuilder {
             buckets.clear()
             flushBucket(MatId.GROUND, plowedSoilBucket, CustomWorldMat.PLOWED_SOIL)
             flushBucket(MatId.GROUND, dirtRoadBucket, CustomWorldMat.DIRT_ROAD)
+            flushBucket(MatId.FOLIAGE, amazonCanopyBucket, CustomWorldMat.AMAZON_CANOPY)
         }
 
         private fun ensureShadow(add: Int) {
@@ -558,6 +580,50 @@ object WorldSettlementBuilder {
                     val ia = rowA + s; val ib = rowB + s; val ic = rowB + s + 1; val id = rowA + s + 1
                     if (r < LOBE_RINGS - 1) b.pushTri(ia, ic, ib)
                     if (r > 0) b.pushTri(ia, id, ic)
+                }
+            }
+        }
+
+        /** Smooth organic rainforest foliage / moss-vine mound rendered with the photorealistic AMAZON_CANOPY PBR texture. */
+        fun addAmazonCanopyLobeLocal(
+            cx: Float, cy: Float, cz: Float,
+            rx: Float, ry: Float, rz: Float,
+            cr: Float = 0.72f, cg: Float = 1.00f, cb: Float = 0.62f,
+            aoStrength: Float = 0.36f
+        ) {
+            val b = amazonCanopyBucket()
+            val stride = LOBE_SEGS + 1
+            val vCount = (LOBE_RINGS + 1) * stride
+            b.ensure(vCount, LOBE_RINGS * LOBE_SEGS * 6)
+            val base = b.vertCount
+            val lr = lin(cr); val lg = lin(cg); val lb = lin(cb)
+            val invRx = 1f / max(0.01f, rx)
+            val invRy = 1f / max(0.01f, ry)
+            val invRz = 1f / max(0.01f, rz)
+            val minShade = 1f - aoStrength
+            var idx = 0
+            for (k in 0 until vCount) {
+                val ux = LOBE_UNIT[idx++]; val uy = LOBE_UNIT[idx++]; val uz = LOBE_UNIT[idx++]
+                val u = LOBE_UNIT[idx++]; val v = LOBE_UNIT[idx++]
+                var nx = ux * invRx; var ny = uy * invRy; var nz = uz * invRz
+                val invLen = 1f / max(1e-5f, sqrt(nx * nx + ny * ny + nz * nz))
+                nx *= invLen; ny *= invLen; nz *= invLen
+                val shade = (minShade + aoStrength * (ny * 0.5f + 0.5f)).coerceIn(0.50f, 1.12f)
+                b.pushVert(
+                    wx(cx + ux * rx, cz + uz * rz), wy(cy + uy * ry), wz(cx + ux * rx, cz + uz * rz),
+                    wnx(nx, nz), ny, wnz(nx, nz),
+                    u * 2.0f, v * 2.0f,
+                    lr * shade, lg * shade, lb * shade
+                )
+            }
+            for (r in 0 until LOBE_RINGS) {
+                val rowA = base + r * stride
+                val rowB = rowA + stride
+                for (s in 0 until LOBE_SEGS) {
+                    val a0 = rowA + s; val a1 = a0 + 1
+                    val b0 = rowB + s; val b1 = b0 + 1
+                    b.pushTri(a0, b0, a1)
+                    b.pushTri(a1, b0, b1)
                 }
             }
         }
@@ -3440,23 +3506,275 @@ object WorldSettlementBuilder {
         sh5?.let { addAnnoSettlement(it[0], it[1], scale = 4.9f, houseCount = 12, style = RegionStyle.TROPICAL, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
 
         // =========================================================================
-        // 6. VERDANTIA (ESE Multi-Island Tropical Archipelago — 6 Island Rainforest Cities)
+        // 6. AMAZON RAINFOREST (TIER7 — Authentic Amazonian Palafita Stilted Villages
+        //    with Dugout Canoes & Monumental Overgrown Ancient Jungle Stone Pyramids!)
         // =========================================================================
+        fun addAmazonPalafitaVillage(
+            cx: Float, cz: Float, scale: Float, hutCount: Int, seed: Int
+        ) {
+            val baseGy = WorldGeography.renderedTerrainY(cx, cz)
+            if (WorldGeography.sampleTerrain(cx, cz).waterDepth > 0.25f) return
+
+            // Central Grand Communal Maloca Longhouse on Hardwood Stilts
+            val mainRot = ((seed * 37) % 360) * (PI.toFloat() / 180f)
+            b.setTransform(cx, baseGy, cz, mainRot, scale)
+            b.addShadow(cx, cz, scale * 11.5f, stretch = 1.24f)
+
+            // Raised circular hardwood deck supported by 8 stout dark-timber stilts
+            val deckY = 1.35f
+            for (p in 0 until 8) {
+                val a = (p.toFloat() / 8f) * TWO_PI
+                b.addCylinderLocal(
+                    MatId.TIMBER_DARK, cos(a) * 4.2f, -2.6f, sin(a) * 4.2f,
+                    0.28f, 0.22f, deckY + 2.7f, segs = 6,
+                    lr = 0.68f, lg = 0.56f, lb = 0.44f
+                )
+            }
+            b.addCylinderLocal(
+                MatId.TIMBER_BARN, 0f, deckY - 0.24f, 0f,
+                4.85f, 4.85f, 0.32f, segs = 10,
+                lr = 0.84f, lg = 0.68f, lb = 0.50f
+            )
+            // Open timber veranda ring & woven wall panels
+            for (p in 0 until 10) {
+                val a = (p.toFloat() / 10f) * TWO_PI
+                b.addCylinderLocal(
+                    MatId.TIMBER_DARK, cos(a) * 4.05f, deckY, sin(a) * 4.05f,
+                    0.20f, 0.17f, 2.55f, segs = 6,
+                    lr = 0.72f, lg = 0.58f, lb = 0.44f
+                )
+            }
+            b.addCylinderLocal(
+                MatId.TIMBER_BARN, 0f, deckY + 0.05f, 0f,
+                3.35f, 3.20f, 2.15f, segs = 10,
+                lr = 0.90f, lg = 0.74f, lb = 0.52f
+            )
+            // Iconic sweeping steep Amazon Maloca palm-thatch roof (two-tiered conical palm crown + ventilation cap)
+            b.addConeLocal(
+                MatId.ROOF_THATCH, 0f, deckY + 1.95f, 0f,
+                5.85f, 4.85f, segs = 12,
+                lr = 0.96f, lg = 0.84f, lb = 0.56f, botAO = 0.72f, topAO = 1.08f
+            )
+            b.addConeLocal(
+                MatId.ROOF_THATCH, 0f, deckY + 5.75f, 0f,
+                2.05f, 1.85f, segs = 10,
+                lr = 1.00f, lg = 0.88f, lb = 0.60f, botAO = 0.84f, topAO = 1.10f
+            )
+            // Ceremonial central hearth ring & warm glowing campfire outside front steps
+            b.addCylinderLocal(MatId.STONE_LIGHT, 0f, 0.02f, 7.6f, 1.05f, 0.95f, 0.42f, segs = 8, lr = 0.56f, lg = 0.58f, lb = 0.48f)
+            b.addSmoothLobeLocal(MatId.CANVAS_COLOR, 0f, 0.58f, 7.6f, 0.58f, 0.78f, 0.58f, cr = 1.00f, cg = 0.48f, cb = 0.12f, aoStrength = 0.14f)
+            // Carved wooden Amazon dugout canoes (Pirogues) moored near the central clearing
+            for (ci in 0 until 2) {
+                val cSign = if (ci == 0) 1f else -1f
+                val cxL = cSign * 6.4f
+                val czL = 5.4f + ci * 1.4f
+                b.addBoxLocal(MatId.TIMBER_DARK, cxL, 0.42f, czL, 4.2f, 0.52f, 0.95f, lr = 0.62f, lg = 0.46f, lb = 0.30f)
+                b.addConeLocal(MatId.TIMBER_DARK, cxL + 2.0f, 0.35f, czL, 0.55f, 0.48f, segs = 6, lr = 0.68f, lg = 0.50f, lb = 0.32f)
+                b.addBoxLocal(MatId.TIMBER_BARN, cxL, 0.72f, czL, 0.30f, 0.14f, 0.88f, lr = 0.92f, lg = 0.78f, lb = 0.56f)
+            }
+
+            // Surrounding Ring of Stilted Amazon Palafita Huts linked by Raised Plank Walkways
+            for (hi in 0 until hutCount) {
+                val frac = hi.toFloat() / max(1, hutCount)
+                val ringAng = mainRot + frac * TWO_PI + ((seed + hi * 17) % 9 - 4) * 0.055f
+                val distR = scale * (10.5f + (hi % 3) * 3.8f + ((seed + hi * 13) % 5) * 0.75f)
+                val hx = cx + cos(ringAng) * distR
+                val hz = cz + sin(ringAng) * distR
+                val hs = WorldGeography.sampleTerrain(hx, hz)
+                if (hs.waterDepth > 0.35f || hs.height < 1.8f) continue
+                val hgy = WorldGeography.renderedTerrainY(hx, hz)
+                val hutRot = ringAng + PI.toFloat() * 0.5f + ((hi % 3) - 1) * 0.24f
+                val hutSc = scale * (0.76f + (hi % 4) * 0.09f)
+
+                b.setTransform(hx, hgy, hz, hutRot, hutSc)
+                b.addShadow(hx, hz, hutSc * 5.2f, stretch = 1.28f)
+
+                val stiltH = 1.30f + (hi % 2) * 0.35f
+                val hw = 3.2f + (hi % 2) * 0.7f
+                val hd = 4.2f + ((hi + 1) % 2) * 0.8f
+                // 6 hardwood stilts driven deep into muddy rainforest ground
+                for (sx in floatArrayOf(-hw * 0.44f, hw * 0.44f)) {
+                    for (sz in floatArrayOf(-hd * 0.42f, 0f, hd * 0.42f)) {
+                        b.addCylinderLocal(
+                            MatId.TIMBER_DARK, sx, -2.5f, sz,
+                            0.20f, 0.16f, stiltH + 2.65f, segs = 5,
+                            lr = 0.64f, lg = 0.50f, lb = 0.38f
+                        )
+                    }
+                }
+                // Elevated wooden veranda deck + side rail posts
+                b.addBoxLocal(MatId.TIMBER_BARN, 0f, stiltH, 0f, hw + 1.15f, 0.24f, hd + 1.25f, lr = 0.82f, lg = 0.66f, lb = 0.48f)
+                // Bamboo / weathered timber cabin body (open front veranda)
+                b.addBoxLocal(MatId.TIMBER_BARN, 0f, stiltH + 1.15f, -0.35f, hw, 2.05f, hd * 0.78f, lr = 0.88f, lg = 0.72f, lb = 0.50f)
+                // Steep overhanging tropical palm-thatch gable roof
+                b.addGableRoofLocal(
+                    wallMat = MatId.TIMBER_BARN,
+                    roofMat = MatId.ROOF_THATCH,
+                    cx = 0f, yBase = stiltH + 2.12f, cz = 0f,
+                    w = hw + 0.55f, d = hd + 0.95f, roofH = 2.35f,
+                    overhang = 0.68f, alongZ = true, stoneParapet = false
+                )
+                // Vibrant Amazonian woven textile awning / hammock accent (crimson, ochre, turquoise)
+                val (ar, ag, ab) = when (hi % 3) {
+                    0 -> Triple(0.88f, 0.22f, 0.16f)
+                    1 -> Triple(0.92f, 0.66f, 0.16f)
+                    else -> Triple(0.14f, 0.62f, 0.58f)
+                }
+                b.addBoxLocal(MatId.CANVAS_COLOR, 0f, stiltH + 1.55f, hd * 0.44f, hw * 0.72f, 0.36f, 0.85f, lr = ar, lg = ag, lb = ab)
+
+                // Lush overhanging rainforest bush cluster hugging each Palafita hut
+                val bushSide = if (hi % 2 == 0) 1f else -1f
+                b.addAmazonCanopyLobeLocal(
+                    bushSide * (hw * 0.78f + 1.1f), 1.35f, -hd * 0.25f,
+                    1.95f, 1.65f, 1.95f,
+                    cr = 0.58f, cg = 0.96f, cb = 0.50f
+                )
+
+                // Raised wooden plank walkway connecting inner huts toward central Maloca
+                if (hi % 2 == 0) {
+                    val mx = (cx + hx) * 0.5f
+                    val mz = (cz + hz) * 0.5f
+                    val mgy = WorldGeography.renderedTerrainY(mx, mz)
+                    val span = hypot(hx - cx, hz - cz)
+                    val walkRot = atan2(hx - cx, hz - cz)
+                    b.setTransform(mx, mgy, mz, walkRot, 1f)
+                    b.addBoxLocal(
+                        MatId.TIMBER_BARN, 0f, scale * 0.82f, 0f,
+                        scale * 1.15f, scale * 0.22f, max(scale * 2f, span - scale * 8.5f),
+                        lr = 0.78f, lg = 0.62f, lb = 0.44f
+                    )
+                }
+            }
+            b.flushRegion()
+        }
+
+        fun addAmazonJunglePyramid(
+            cx: Float, cz: Float, scale: Float, seed: Int
+        ) {
+            val baseGy = WorldGeography.renderedTerrainY(cx, cz)
+            if (WorldGeography.sampleTerrain(cx, cz).waterDepth > 0.25f) return
+            val pyrRot = ((seed * 53) % 360) * (PI.toFloat() / 180f)
+            b.setTransform(cx, baseGy, cz, pyrRot, scale)
+            b.addShadow(cx, cz, scale * 17.5f, stretch = 1.18f)
+
+            // Broad mossy ceremonial courtyard terrace apron (deep foundation skirt prevents floating on hillsides)
+            b.addBoxLocal(
+                MatId.STONE_LIGHT, 0f, -1.6f, 0f,
+                22.0f, 4.4f, 22.0f, uScale = 6f, vScale = 2f,
+                lr = 0.54f, lg = 0.60f, lb = 0.44f, botAO = 0.68f, topAO = 0.94f
+            )
+
+            // 5 Monumental Stepped Pre-Columbian / Ancient Amazonian Limestone Tiers
+            val tierWidths = floatArrayOf(17.8f, 14.2f, 10.8f, 7.6f, 4.8f)
+            val tierH = 2.25f
+            var curY = 0.60f
+            for (t in tierWidths.indices) {
+                val w = tierWidths[t]
+                val tintShift = t * 0.03f
+                b.addBoxLocal(
+                    MatId.STONE_LIGHT, 0f, curY + tierH * 0.5f, 0f,
+                    w, tierH, w, uScale = w * 0.45f, vScale = 1.2f,
+                    lr = 0.56f + tintShift, lg = 0.62f + tintShift, lb = 0.45f + tintShift * 0.6f,
+                    botAO = 0.72f, topAO = 0.98f
+                )
+                // Recessed carved frieze cornice molding along each stepped ledge
+                b.addBoxLocal(
+                    MatId.STONE_LIGHT, 0f, curY + tierH - 0.16f, 0f,
+                    w + 0.36f, 0.34f, w + 0.36f, uScale = w * 0.5f, vScale = 0.4f,
+                    lr = 0.48f + tintShift, lg = 0.55f + tintShift, lb = 0.40f,
+                    botAO = 0.76f, topAO = 1.02f
+                )
+                // Cascading emerald Amazon jungle vines & mossy shrubs erupting from stepped ledges!
+                for (side in 0 until 4) {
+                    if ((t + side + seed) % 2 == 0) {
+                        val sideAng = side * (PI.toFloat() * 0.5f)
+                        val offsetAlong = (((t * 3 + side * 7 + seed) % 7) - 3) * (w * 0.11f)
+                        val lx = cos(sideAng) * (w * 0.50f) - sin(sideAng) * offsetAlong
+                        val lz = sin(sideAng) * (w * 0.50f) + cos(sideAng) * offsetAlong
+                        // Keep front grand stairway (+Z face, side == 1) clear
+                        if (side != 1 || abs(offsetAlong) > 2.4f) {
+                            b.addAmazonCanopyLobeLocal(
+                                lx, curY + tierH * 0.88f, lz,
+                                1.65f + (t % 2) * 0.45f, 1.35f, 1.65f + ((t + 1) % 2) * 0.45f,
+                                cr = 0.54f + (t % 2) * 0.08f, cg = 0.94f, cb = 0.46f
+                            )
+                        }
+                    }
+                }
+                curY += tierH
+            }
+
+            // Grand Central Monumental Stone Stairway (+Z face) ascending all 5 pyramid tiers
+            val stairSteps = 18
+            val totalStairH = curY - 0.60f
+            for (st in 0 until stairSteps) {
+                val frac = st.toFloat() / stairSteps
+                val sy = 0.60f + frac * totalStairH
+                val sz = 9.45f - frac * 6.95f
+                b.addBoxLocal(
+                    MatId.STONE_LIGHT, 0f, sy + 0.34f, sz,
+                    3.20f, 0.72f, 0.92f, uScale = 2f, vScale = 0.5f,
+                    lr = 0.68f, lg = 0.69f, lb = 0.54f
+                )
+            }
+            // Flanking stepped stone balustrades + sculpted stone serpent-head plinths at stair foot
+            for (sx in floatArrayOf(-1.82f, 1.82f)) {
+                b.addQuadLocal(
+                    MatId.STONE_LIGHT,
+                    sx - 0.25f, 0.60f, 9.8f, 0f, 1f,
+                    sx + 0.25f, 0.60f, 9.8f, 1f, 1f,
+                    sx + 0.25f, curY + 0.25f, 2.3f, 1f, 0f,
+                    sx - 0.25f, curY + 0.25f, 2.3f, 0f, 0f,
+                    lr = 0.64f, lg = 0.67f, lb = 0.50f
+                )
+                b.addBoxLocal(
+                    MatId.STONE_LIGHT, sx, 1.45f, 10.15f,
+                    1.05f, 1.75f, 1.25f, lr = 0.66f, lg = 0.68f, lb = 0.50f
+                )
+            }
+
+            // Summit Ancient Amazon Sun Sanctuary & Gilded Ceremonial Altar
+            b.addBoxLocal(
+                MatId.STONE_LIGHT, 0f, curY + 1.45f, -0.35f,
+                3.65f, 2.90f, 3.25f, uScale = 2.5f, vScale = 1.6f,
+                lr = 0.64f, lg = 0.67f, lb = 0.50f
+            )
+            // Stepped corbel temple roof crest with moss drapery
+            b.addBoxLocal(MatId.STONE_LIGHT, 0f, curY + 3.15f, -0.35f, 4.10f, 0.58f, 3.70f, lr = 0.56f, lg = 0.62f, lb = 0.44f)
+            b.addBoxLocal(MatId.STONE_LIGHT, 0f, curY + 3.75f, -0.35f, 3.10f, 0.68f, 2.75f, lr = 0.62f, lg = 0.66f, lb = 0.48f)
+            b.addAmazonCanopyLobeLocal(-1.55f, curY + 3.45f, -1.35f, 1.45f, 1.15f, 1.45f, cr = 0.52f, cg = 0.96f, cb = 0.46f)
+            // Golden Amazon Sun-Disc Altar at temple doorway + 4 glowing ceremonial corner braziers
+            b.addCylinderLocal(MatId.WHEAT_GOLD, 0f, curY + 0.10f, 1.65f, 0.68f, 0.82f, 1.05f, segs = 8, lr = 1.00f, lg = 0.82f, lb = 0.28f)
+            for (bx in floatArrayOf(-2.05f, 2.05f)) {
+                for (bz in floatArrayOf(-2.05f, 2.05f)) {
+                    b.addCylinderLocal(MatId.STONE_LIGHT, bx, curY, bz, 0.34f, 0.44f, 0.95f, segs = 6, lr = 0.55f, lg = 0.58f, lb = 0.44f)
+                    b.addSmoothLobeLocal(MatId.CANVAS_COLOR, bx, curY + 1.12f, bz, 0.34f, 0.48f, 0.34f, cr = 1.00f, cg = 0.52f, cb = 0.12f, aoStrength = 0.12f)
+                }
+            }
+
+            // 4 Perimeter Carved Mossy Stone Monolith Stelae & Overgrown Courtyard Corners
+            for (mx in floatArrayOf(-9.8f, 9.8f)) {
+                for (mz in floatArrayOf(-9.8f, 9.8f)) {
+                    b.addBoxLocal(MatId.STONE_LIGHT, mx, 2.5f, mz, 1.35f, 4.6f, 1.35f, lr = 0.56f, lg = 0.62f, lb = 0.46f)
+                    b.addAmazonCanopyLobeLocal(mx * 0.94f, 1.6f, mz * 0.94f, 2.4f, 1.9f, 2.4f, cr = 0.56f, cg = 0.94f, cb = 0.48f)
+                }
+            }
+            b.flushRegion()
+        }
+
         val vdDx = WorldGeography.VERDANTIA_DX; val vdDz = WorldGeography.VERDANTIA_DZ
-        val vd0 = findSafeDrySpot(10200f + vdDx, 7800f + vdDz)  // Island A (NW Sumatra)
-        val vd1 = findSafeDrySpot(12300f + vdDx, 9400f + vdDz)  // Island A (NW Sumatra)
-        val vd2 = findSafeDrySpot(12000f + vdDx, 14500f + vdDz) // Island B (SW Borneo)
-        val vd3 = findSafeDrySpot(14700f + vdDx, 15350f + vdDz) // Island B (SW Borneo)
-        val vd4 = findSafeDrySpot(18800f + vdDx, 8200f + vdDz)  // Island C (NE Luzon)
-        val vd5 = findSafeDrySpot(19300f + vdDx, 14200f + vdDz) // Island D (SE Sulawesi)
-        connectResolvedTowns(vd0, vd1, 12.8f, 13.6f)
-        connectResolvedTowns(vd2, vd3, 14.0f, 12.8f)
-        vd0?.let { addAnnoSettlement(it[0], it[1], scale = 4.8f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
-        vd1?.let { addAnnoSettlement(it[0], it[1], scale = 4.9f, houseCount = 11, style = RegionStyle.TROPICAL, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
-        vd2?.let { addAnnoSettlement(it[0], it[1], scale = 5.4f, houseCount = 14, style = RegionStyle.TROPICAL, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
-        vd3?.let { addAnnoSettlement(it[0], it[1], scale = 4.6f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = false, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
-        vd4?.let { addAnnoSettlement(it[0], it[1], scale = 4.9f, houseCount = 11, style = RegionStyle.TROPICAL, hasMarketHall = true, hasWarehouse = true, hasPasture = true, hasWheat = true, hasTower = true) }
-        vd5?.let { addAnnoSettlement(it[0], it[1], scale = 4.8f, houseCount = 10, style = RegionStyle.COASTAL, hasMarketHall = true, hasWarehouse = true, hasPasture = false, hasWheat = true, hasTower = true) }
+        val vd0 = findSafeDrySpot(10200f + vdDx, 7800f + vdDz)  // Island A (NW) — Tapajós Palafita River Village
+        val vd1 = findSafeDrySpot(12300f + vdDx, 9400f + vdDz)  // Island A (NW) — Ancient Amazon Stepped Stone Pyramid
+        val vd2 = findSafeDrySpot(12000f + vdDx, 14500f + vdDz) // Island B (SW) — Grand Amazon Maloca & Palafita Village
+        val vd3 = findSafeDrySpot(14700f + vdDx, 15350f + vdDz) // Island B (SW) — Amazon Upper-River Palafita Outpost
+        val vd4 = findSafeDrySpot(18800f + vdDx, 8200f + vdDz)  // Island C (NE) — Grand Rio Negro Ancient Sun Pyramid
+        val vd5 = findSafeDrySpot(19300f + vdDx, 14200f + vdDz) // Island D (SE) — Xingu Rainforest Palafita Village
+        vd0?.let { addAmazonPalafitaVillage(it[0], it[1], scale = 4.9f, hutCount = 9, seed = 701) }
+        vd1?.let { addAmazonJunglePyramid(it[0], it[1], scale = 5.4f, seed = 702) }
+        vd2?.let { addAmazonPalafitaVillage(it[0], it[1], scale = 5.6f, hutCount = 12, seed = 703) }
+        vd3?.let { addAmazonPalafitaVillage(it[0], it[1], scale = 4.7f, hutCount = 8, seed = 704) }
+        vd4?.let { addAmazonJunglePyramid(it[0], it[1], scale = 6.0f, seed = 705) }
+        vd5?.let { addAmazonPalafitaVillage(it[0], it[1], scale = 5.0f, hutCount = 10, seed = 706) }
 
         // =========================================================================
         // 7. VALERIA (NNW Horizontal Butterfly Twin-Wing — 5 European Anno Towns)

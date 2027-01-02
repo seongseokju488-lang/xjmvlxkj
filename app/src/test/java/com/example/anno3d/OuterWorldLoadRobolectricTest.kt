@@ -42,6 +42,22 @@ class OuterWorldLoadRobolectricTest {
             assertEquals(512, bmps.vineyardTerracottaTileBr.width)
             assertEquals(512, bmps.vineyardGrapeFoliageDiff.width)
             assertEquals(512, bmps.vineyardGrapeFoliageBr.width)
+            assertEquals(512, bmps.wineryOakStaveDiff.width)
+            assertEquals(512, bmps.wineryOakStaveBr.width)
+            assertEquals(512, bmps.wineryCopperStillDiff.width)
+            assertEquals(512, bmps.wineryCopperStillBr.width)
+            assertEquals(512, bmps.wineryChateauStoneDiff.width)
+            assertEquals(512, bmps.wineryChateauStoneBr.width)
+            assertEquals(512, bmps.rabbitFurDiff.width)
+            assertEquals(512, bmps.rabbitFurBr.width)
+            assertEquals(512, bmps.bearFurDiff.width)
+            assertEquals(512, bmps.bearFurBr.width)
+            assertEquals(512, bmps.fishScalesDiff.width)
+            assertEquals(512, bmps.fishScalesBr.width)
+            assertEquals(512, bmps.amazonCanopyDiff.width)
+            assertEquals(512, bmps.amazonCanopyBr.width)
+            assertEquals(512, bmps.amazonBarkDiff.width)
+            assertEquals(512, bmps.amazonBarkBr.width)
             assertEquals(512, bmps.waterNormal.width)
             assertEquals(512, bmps.waterOptics.width)
             assertFalse(bmps.rockDiff.isRecycled)
@@ -116,6 +132,48 @@ class OuterWorldLoadRobolectricTest {
         assertTrue("Worker body verts must be non-empty", workerMesh.bodyVerts.isNotEmpty() && workerMesh.bodyVerts.size % 11 == 0)
         assertTrue("Worker coat verts must be non-empty", workerMesh.coatVerts.isNotEmpty() && workerMesh.coatVerts.size % 11 == 0)
         assertTrue("Worker prop verts must be non-empty", workerMesh.propVerts.isNotEmpty() && workerMesh.propVerts.size % 11 == 0)
+    }
+
+    @Test
+    fun wineryUltraPrecisionMeshAndMaterialsBuildCleanly() {
+        val data = WorldWineryBuilder.buildWinery()
+        assertTrue("Winery must emit geometry chunks", data.matChunks.isNotEmpty())
+        assertTrue("Winery must emit 5-float shadow quads", data.shadowVerts.isNotEmpty())
+        assertEquals("Shadow verts must align to 30-float quads", 0, data.shadowVerts.size % 30)
+        assertTrue("Winery must emit 5-float fountain water", data.waterVerts.isNotEmpty())
+        assertEquals("Water verts must align to 30-float quads", 0, data.waterVerts.size % 30)
+
+        val customMats = data.matChunks.map { it.customMat }.toSet()
+        assertTrue("Expected WINERY_OAK_STAVE material", customMats.contains(CustomWorldMat.WINERY_OAK_STAVE))
+        assertTrue("Expected WINERY_COPPER_STILL material", customMats.contains(CustomWorldMat.WINERY_COPPER_STILL))
+        assertTrue("Expected WINERY_CHATEAU_STONE material", customMats.contains(CustomWorldMat.WINERY_CHATEAU_STONE))
+        assertTrue("Expected VINEYARD_TERRACOTTA_TILE material", customMats.contains(CustomWorldMat.VINEYARD_TERRACOTTA_TILE))
+        assertFalse(
+            "Winery windows and lanterns must not use SMELTER_MOLTEN lava texture",
+            customMats.contains(CustomWorldMat.SMELTER_MOLTEN)
+        )
+        assertTrue(
+            "Winery cypress, olive & vine canopies must emit living alpha-cutout MatId.TREE_LEAVES boughs",
+            data.matChunks.any { it.mat == MatId.TREE_LEAVES && it.customMat == CustomWorldMat.NONE }
+        )
+
+        for (chunk in data.matChunks) {
+            assertEquals(0, chunk.verts.size % 11)
+            val vertCount = chunk.verts.size / 11
+            assertTrue("Chunk vertex count must fit 16-bit signed index range", vertCount in 1..32767)
+            for (v in chunk.verts) {
+                assertTrue("Vertex coordinate/attribute must be finite", v.isFinite())
+            }
+            for (idx in chunk.indices) {
+                val u = idx.toInt() and 0xFFFF
+                assertTrue("Index $u out of range [0, $vertCount)", u in 0 until vertCount)
+            }
+        }
+
+        val workerMesh = WorldWineryBuilder.buildWineryWorkerUnitMesh()
+        assertTrue("Winery worker body verts must be non-empty", workerMesh.bodyVerts.isNotEmpty() && workerMesh.bodyVerts.size % 11 == 0)
+        assertTrue("Winery worker coat verts must be non-empty", workerMesh.coatVerts.isNotEmpty() && workerMesh.coatVerts.size % 11 == 0)
+        assertTrue("Winery worker prop verts must be non-empty", workerMesh.propVerts.isNotEmpty() && workerMesh.propVerts.size % 11 == 0)
     }
 
     @Test

@@ -61,7 +61,12 @@ internal class WorldForestBuilder {
         }
     }
 
-    private data class CellKey(val cellX: Int, val cellZ: Int, val mat: MatId)
+    private data class CellKey(
+        val cellX: Int,
+        val cellZ: Int,
+        val mat: MatId,
+        val customMat: CustomWorldMat = CustomWorldMat.NONE
+    )
 
     private val cellBuckets = LinkedHashMap<CellKey, MatBucket>()
     private val completedChunks = ArrayList<WorldMatChunk>()
@@ -80,17 +85,21 @@ internal class WorldForestBuilder {
         gx = x; gy = y; gz = z
         gCos = cos(rotY); gSin = sin(rotY)
         gScale = scale
-        // Fine spatial grid in borderlands (260u cells) & expanded Aurelia continent (520u cells)
-        // for tight close-up frustum culling, coarser 1800u grid on distant continents.
+        // Fine spatial grid in borderlands (260u), expanded Aurelia (520u), dense Amazon Rainforest (900u),
+        // and coarser 1800u grid on other outer continents for crisp close-up frustum culling.
+        val inAmazonBox = x in WorldGeography.TIER7_MIN_X..WorldGeography.TIER7_MAX_X &&
+            z in WorldGeography.TIER7_MIN_Z..WorldGeography.TIER7_MAX_Z
         val cellSize = when {
             abs(x) < 620f && abs(z) < 620f -> 260f
             abs(x) < 6400f && abs(z) < 5200f -> 520f
+            inAmazonBox -> 900f
             else -> 1800f
         }
         val tierTag = when {
             cellSize < 300f -> 0
-            cellSize < 800f -> 5000
-            else -> 10000
+            cellSize < 700f -> 5000
+            cellSize < 1200f -> 10000
+            else -> 20000
         }
         curCellX = floor(x / cellSize).toInt() + tierTag
         curCellZ = floor(z / cellSize).toInt() + tierTag
@@ -104,16 +113,16 @@ internal class WorldForestBuilder {
 
     private fun lin(c: Float): Float = c.coerceIn(0f, 1f).pow(2.2f)
 
-    private fun bucket(mat: MatId): MatBucket {
-        val key = CellKey(curCellX, curCellZ, mat)
+    private fun bucket(mat: MatId, customMat: CustomWorldMat = CustomWorldMat.NONE): MatBucket {
+        val key = CellKey(curCellX, curCellZ, mat, customMat)
         val b = cellBuckets.getOrPut(key) { MatBucket() }
         if (b.vertCount > 26000) {
-            flushBucket(mat, b)
+            flushBucket(mat, customMat, b)
         }
         return b
     }
 
-    private fun flushBucket(mat: MatId, b: MatBucket) {
+    private fun flushBucket(mat: MatId, customMat: CustomWorldMat, b: MatBucket) {
         if (b.idxCount <= 0) return
         val vArr = b.verts.copyOf(b.vertCount * VERTEX_FLOATS)
         val iArr = b.indices.copyOf(b.idxCount)
@@ -134,17 +143,18 @@ internal class WorldForestBuilder {
         val dy = (maxY - minY) * 0.5f
         val dz = (maxZ - minZ) * 0.5f
         val radius = sqrt(dx * dx + dy * dy + dz * dz) + 12f
-        completedChunks.add(WorldMatChunk(mat, vArr, iArr, cx, cy, cz, radius, CustomWorldMat.NONE))
+        completedChunks.add(WorldMatChunk(mat, vArr, iArr, cx, cy, cz, radius, customMat))
         b.vertCount = 0
         b.idxCount = 0
     }
 
-    // Root-flared tapered bark trunk (MatId.TREE_BARK)
+    // Root-flared tapered bark trunk (MatId.TREE_BARK or CustomWorldMat.AMAZON_MOSSY_BARK)
     private fun addBarkTrunk(
         rBot: Float, rTop: Float, h: Float,
-        flareAmt: Float, seed: Float, segs: Int, stacks: Int = 3
+        flareAmt: Float, seed: Float, segs: Int, stacks: Int = 3,
+        customMat: CustomWorldMat = CustomWorldMat.NONE
     ) {
-        val b = bucket(MatId.TREE_BARK)
+        val b = bucket(MatId.TREE_BARK, customMat)
         val ringVerts = segs + 1
         val totalVerts = (stacks + 1) * ringVerts
         val totalIdx = stacks * segs * 6
@@ -185,13 +195,14 @@ internal class WorldForestBuilder {
         }
     }
 
-    // Tapered angled 3D bark limb forking from trunk into crown (MatId.TREE_BARK)
+    // Tapered angled 3D bark limb forking from trunk into crown (MatId.TREE_BARK or AMAZON_MOSSY_BARK)
     private fun addBarkBranch(
         x0: Float, y0: Float, z0: Float,
         x1: Float, y1: Float, z1: Float,
-        r0: Float, r1: Float, segs: Int = 5
+        r0: Float, r1: Float, segs: Int = 5,
+        customMat: CustomWorldMat = CustomWorldMat.NONE
     ) {
-        val b = bucket(MatId.TREE_BARK)
+        val b = bucket(MatId.TREE_BARK, customMat)
         val dx = x1 - x0; val dy = y1 - y0; val dz = z1 - z0
         val len = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.01f)
         val ax = dx / len; val ay = dy / len; val az = dz / len
@@ -225,14 +236,15 @@ internal class WorldForestBuilder {
         }
     }
 
-    // Compact shaded inner foliage core (MatId.FOLIAGE) using photorealistic oak foliage texture
+    // Compact shaded inner foliage core (MatId.FOLIAGE or CustomWorldMat.AMAZON_CANOPY)
     private fun addInnerFoliageCore(
         cx: Float, cy: Float, cz: Float,
         rx: Float, ry: Float, rz: Float,
         sr: Float, sg: Float, sb: Float,
-        aoStrength: Float = 0.42f
+        aoStrength: Float = 0.42f,
+        customMat: CustomWorldMat = CustomWorldMat.NONE
     ) {
-        val b = bucket(MatId.FOLIAGE)
+        val b = bucket(MatId.FOLIAGE, customMat)
         val count = (CORE_RINGS + 1) * (CORE_SEGS + 1)
         b.ensure(count, CORE_RINGS * CORE_SEGS * 6)
         val base = b.vertCount
@@ -583,14 +595,586 @@ internal class WorldForestBuilder {
         }
     }
 
+    // =========================================================================
+    // ULTRA-PRECISION AMAZON RAINFOREST BOTANICAL FLORA (6 DISTINCT SPECIES)
+    // Uses photorealistic CustomWorldMat.AMAZON_MOSSY_BARK, CustomWorldMat.AMAZON_CANOPY,
+    // and alpha-cutout MatId.TREE_LEAVES for multi-tier emergent Ceiba/Kapok giants,
+    // dense broadleaf canopy, riverbank stilt-root mangroves, multi-stem Açaí palms,
+    // Giant Rainforest Tree Ferns with scarlet Heliconia spikes, and floating
+    // Giant Victoria Amazonica Water Lilies with blossoms!
+    // =========================================================================
+
+    private fun addButtressFin(
+        angle: Float,
+        innerRad: Float,
+        outerRad: Float,
+        heightTop: Float,
+        thickness: Float
+    ) {
+        val b = bucket(MatId.TREE_BARK, CustomWorldMat.AMAZON_MOSSY_BARK)
+        val c = cos(angle)
+        val s = sin(angle)
+        val px = -s
+        val pz = c
+        val halfT = thickness * 0.5f
+        val yBase = -0.58f
+        val yMid = heightTop * 0.42f
+        val rMid = innerRad + (outerRad - innerRad) * 0.58f
+        b.ensure(12, 24)
+
+        val nLx = wnx(px, pz); val nLz = wnz(px, pz)
+        val nRx = -nLx; val nRz = -nLz
+        val spDx = outerRad - innerRad
+        val spDy = heightTop - yBase
+        val spLen = sqrt(spDx * spDx + spDy * spDy).coerceAtLeast(0.01f)
+        val spNr = spDy / spLen
+        val spNy = spDx / spLen
+        val nSx = wnx(c * spNr, s * spNr); val nSz = wnz(c * spNr, s * spNr)
+
+        val vL0 = b.pushVert(wx(c * innerRad + px * halfT, s * innerRad + pz * halfT), wy(heightTop), wz(c * innerRad + px * halfT, s * innerRad + pz * halfT), nLx, 0.12f, nLz, 0.0f, 1.8f, 0.80f, 0.84f, 0.78f)
+        val vL1 = b.pushVert(wx(c * innerRad + px * halfT * 1.35f, s * innerRad + pz * halfT * 1.35f), wy(yBase), wz(c * innerRad + px * halfT * 1.35f, s * innerRad + pz * halfT * 1.35f), nLx, 0.05f, nLz, 0.0f, 0.0f, 0.54f, 0.62f, 0.52f)
+        val vL2 = b.pushVert(wx(c * rMid + px * halfT * 0.72f, s * rMid + pz * halfT * 0.72f), wy(yMid), wz(c * rMid + px * halfT * 0.72f, s * rMid + pz * halfT * 0.72f), nLx, 0.18f, nLz, 0.9f, 0.9f, 0.72f, 0.78f, 0.68f)
+        val vL3 = b.pushVert(wx(c * outerRad + px * halfT * 0.45f, s * outerRad + pz * halfT * 0.45f), wy(yBase), wz(c * outerRad + px * halfT * 0.45f, s * outerRad + pz * halfT * 0.45f), nLx, 0.08f, nLz, 1.7f, 0.0f, 0.56f, 0.64f, 0.52f)
+        b.pushTri(vL0, vL1, vL2)
+        b.pushTri(vL2, vL1, vL3)
+
+        val vR0 = b.pushVert(wx(c * innerRad - px * halfT, s * innerRad - pz * halfT), wy(heightTop), wz(c * innerRad - px * halfT, s * innerRad - pz * halfT), nRx, 0.12f, nRz, 0.0f, 1.8f, 0.80f, 0.84f, 0.78f)
+        val vR1 = b.pushVert(wx(c * innerRad - px * halfT * 1.35f, s * innerRad - pz * halfT * 1.35f), wy(yBase), wz(c * innerRad - px * halfT * 1.35f, s * innerRad - pz * halfT * 1.35f), nRx, 0.05f, nRz, 0.0f, 0.0f, 0.54f, 0.62f, 0.52f)
+        val vR2 = b.pushVert(wx(c * rMid - px * halfT * 0.72f, s * rMid - pz * halfT * 0.72f), wy(yMid), wz(c * rMid - px * halfT * 0.72f, s * rMid - pz * halfT * 0.72f), nRx, 0.18f, nRz, 0.9f, 0.9f, 0.72f, 0.78f, 0.68f)
+        val vR3 = b.pushVert(wx(c * outerRad - px * halfT * 0.45f, s * outerRad - pz * halfT * 0.45f), wy(yBase), wz(c * outerRad - px * halfT * 0.45f, s * outerRad - pz * halfT * 0.45f), nRx, 0.08f, nRz, 1.7f, 0.0f, 0.56f, 0.64f, 0.52f)
+        b.pushTri(vR0, vR2, vR1)
+        b.pushTri(vR2, vR3, vR1)
+
+        val vT0 = b.pushVert(wx(c * innerRad + px * halfT, s * innerRad + pz * halfT), wy(heightTop), wz(c * innerRad + px * halfT, s * innerRad + pz * halfT), nSx, spNy, nSz, 0.0f, 1.8f, 0.84f, 0.90f, 0.80f)
+        val vT1 = b.pushVert(wx(c * innerRad - px * halfT, s * innerRad - pz * halfT), wy(heightTop), wz(c * innerRad - px * halfT, s * innerRad - pz * halfT), nSx, spNy, nSz, 0.35f, 1.8f, 0.84f, 0.90f, 0.80f)
+        val vT2 = b.pushVert(wx(c * rMid + px * halfT * 0.72f, s * rMid + pz * halfT * 0.72f), wy(yMid), wz(c * rMid + px * halfT * 0.72f, s * rMid + pz * halfT * 0.72f), nSx, spNy, nSz, 0.0f, 0.9f, 0.78f, 0.86f, 0.74f)
+        val vT3 = b.pushVert(wx(c * rMid - px * halfT * 0.72f, s * rMid - pz * halfT * 0.72f), wy(yMid), wz(c * rMid - px * halfT * 0.72f, s * rMid - pz * halfT * 0.72f), nSx, spNy, nSz, 0.35f, 0.9f, 0.78f, 0.86f, 0.74f)
+        b.pushTri(vT0, vT2, vT1)
+        b.pushTri(vT1, vT2, vT3)
+        b.pushTri(vT2, vL3, vT3)
+        b.pushTri(vT3, vL3, vR3)
+    }
+
+    private fun addHangingLiana(x0: Float, y0: Float, z0: Float, dropLen: Float, swayAng: Float) {
+        val sx = cos(swayAng) * 0.22f
+        val sz = sin(swayAng) * 0.22f
+        val midY = y0 - dropLen * 0.52f
+        val botY = y0 - dropLen
+        addBarkBranch(x0, y0, z0, x0 + sx, midY, z0 + sz, 0.055f, 0.042f, segs = 3, customMat = CustomWorldMat.AMAZON_MOSSY_BARK)
+        addBarkBranch(x0 + sx, midY, z0 + sz, x0 + sx * 0.65f, botY, z0 + sz * 0.65f, 0.042f, 0.028f, segs = 3, customMat = CustomWorldMat.AMAZON_MOSSY_BARK)
+    }
+
+    /** 1. ULTRA-PRECISION AMAZON KAPOK EMERGENT GIANT (Ceiba pentandra / 아마존 거대 카폭나무) */
+    fun addAmazonKapokGiant(x: Float, y0: Float, z: Float, scale: Float, rot: Float, seed: Int) {
+        setTreeTransform(x, y0, z, rot, scale)
+        val fSeed = seed * 1.47f
+        val sr = 0.72f + (seed % 5) * 0.03f
+        val sg = 1.06f + ((seed / 3) % 4) * 0.03f
+        val sb = 0.64f + ((seed / 7) % 3) * 0.03f
+        val lr = lin(sr); val lg = lin(sg); val lb = lin(sb)
+
+        addBarkTrunk(
+            rBot = 0.54f, rTop = 0.25f, h = 5.15f,
+            flareAmt = 0.42f, seed = fSeed, segs = 7, stacks = 4,
+            customMat = CustomWorldMat.AMAZON_MOSSY_BARK
+        )
+        for (bi in 0 until 5) {
+            val ang = (bi.toFloat() / 5f) * TWO_PI + sin(fSeed + bi * 1.7f) * 0.18f
+            val reach = 1.38f + (bi % 2) * 0.26f
+            val hTop = 1.75f + ((bi + seed) % 3) * 0.24f
+            addButtressFin(ang, innerRad = 0.34f, outerRad = reach, heightTop = hTop, thickness = 0.22f)
+        }
+        for (li in 0 until 5) {
+            val ang = (li.toFloat() / 5f) * TWO_PI + 0.28f + sin(fSeed + li * 2.1f) * 0.16f
+            val reach = 2.05f + (li % 2) * 0.34f
+            val tipY = 5.15f + (li % 3) * 0.32f
+            val tx = cos(ang) * reach
+            val tz = sin(ang) * reach
+            addBarkBranch(0f, 3.85f + (li % 2) * 0.22f, 0f, tx, tipY, tz, 0.21f, 0.09f, segs = 5, customMat = CustomWorldMat.AMAZON_MOSSY_BARK)
+            addHangingLiana(tx * 0.72f, tipY - 0.18f, tz * 0.72f, 1.95f + (li % 3) * 0.55f, ang + 1.1f)
+        }
+
+        addInnerFoliageCore(0f, 5.75f, 0f, 2.25f, 0.92f, 2.15f, sr * 0.96f, sg * 1.02f, sb * 0.92f, aoStrength = 0.38f, customMat = CustomWorldMat.AMAZON_CANOPY)
+        addInnerFoliageCore(0f, 6.28f, 0f, 1.38f, 0.66f, 1.34f, sr * 1.06f, sg * 1.08f, sb * 0.96f, aoStrength = 0.30f, customMat = CustomWorldMat.AMAZON_CANOPY)
+        for (ci in 0 until 5) {
+            val ang = (ci.toFloat() / 5f) * TWO_PI + 0.28f
+            val dist = 1.65f + (ci % 2) * 0.24f
+            val cy = 5.38f + (ci % 3) * 0.24f
+            val rx = 1.32f + (ci % 2) * 0.18f
+            addInnerFoliageCore(
+                cos(ang) * dist, cy, sin(ang) * dist,
+                rx, 0.72f, rx * 0.94f,
+                sr * (0.90f + (ci % 2) * 0.08f), sg * (0.98f + (ci % 3) * 0.04f), sb * 0.88f,
+                aoStrength = 0.40f,
+                customMat = CustomWorldMat.AMAZON_CANOPY
+            )
+        }
+
+        val crownCy = 5.55f
+        for (i in 0 until 10) {
+            val ang = (i.toFloat() / 10f) * TWO_PI + sin(fSeed + i * 1.3f) * 0.16f
+            val dist = 1.55f + (i % 2) * 0.35f
+            addLeafBoughCard(
+                cos(ang) * dist, 5.20f + (i % 3) * 0.26f, sin(ang) * dist,
+                cos(ang), 0.14f + (i % 2) * 0.10f, sin(ang),
+                2.55f, 2.05f, sin(fSeed + i * 2.1f) * 0.24f, crownCy, false, seed + i,
+                lr, lg, lb, 0.54f, 1.08f, cupDepth = 0.22f
+            )
+        }
+        for (i in 0 until 6) {
+            val ang = ((i + 0.5f) / 6f) * TWO_PI + sin(fSeed + i * 1.9f) * 0.18f
+            addLeafBoughCard(
+                cos(ang) * 0.78f, 5.95f + (i % 2) * 0.22f, sin(ang) * 0.78f,
+                cos(ang) * 0.84f, 0.52f, sin(ang) * 0.84f,
+                2.15f, 1.75f, sin(fSeed + i * 2.7f) * 0.22f, crownCy, false, seed + i + 10,
+                lr, lg, lb, 0.68f, 1.14f, cupDepth = 0.20f
+            )
+        }
+        for (i in 0 until 2) {
+            val ang = i * PI.toFloat() + 0.7f
+            addLeafBoughCard(
+                cos(ang) * 0.18f, 6.42f, sin(ang) * 0.18f,
+                cos(ang) * 0.45f, 0.88f, sin(ang) * 0.45f,
+                1.65f, 1.48f, 0.15f, crownCy, false, seed + i + 16,
+                lr, lg, lb, 0.78f, 1.18f, cupDepth = 0.18f
+            )
+        }
+    }
+
+    /** 2. ULTRA-PRECISION AMAZON BROADLEAF CANOPY TREE (아마존 밀림 수관목) */
+    fun addAmazonCanopyTree(
+        x: Float, y0: Float, z: Float, scale: Float, rot: Float, seed: Int,
+        sr: Float = 0.74f, sg: Float = 1.04f, sb: Float = 0.66f
+    ) {
+        setTreeTransform(x, y0, z, rot, scale)
+        val fSeed = seed * 1.63f
+        val lr = lin(sr); val lg = lin(sg); val lb = lin(sb)
+
+        addBarkTrunk(
+            rBot = 0.42f, rTop = 0.20f, h = 3.65f,
+            flareAmt = 0.56f, seed = fSeed, segs = 6, stacks = 3,
+            customMat = CustomWorldMat.AMAZON_MOSSY_BARK
+        )
+        for (bi in 0 until 3) {
+            val ang = (bi.toFloat() / 3f) * TWO_PI + fSeed * 0.4f
+            addButtressFin(ang, innerRad = 0.26f, outerRad = 0.92f, heightTop = 1.12f, thickness = 0.17f)
+        }
+        for (li in 0 until 4) {
+            val ang = (li.toFloat() / 4f) * TWO_PI + 0.35f + sin(fSeed + li) * 0.20f
+            val tx = cos(ang) * 1.48f
+            val tz = sin(ang) * 1.48f
+            val ty = 3.78f + (li % 2) * 0.30f
+            addBarkBranch(0f, 2.70f, 0f, tx, ty, tz, 0.16f, 0.07f, segs = 4, customMat = CustomWorldMat.AMAZON_MOSSY_BARK)
+            if (li % 2 == 0) {
+                addHangingLiana(tx * 0.74f, ty - 0.15f, tz * 0.74f, 1.45f + (li % 3) * 0.35f, ang + 0.8f)
+            }
+        }
+
+        addInnerFoliageCore(0f, 4.22f, 0f, 1.78f, 0.96f, 1.70f, sr * 0.92f, sg * 1.00f, sb * 0.90f, aoStrength = 0.40f, customMat = CustomWorldMat.AMAZON_CANOPY)
+        for (ci in 0 until 3) {
+            val ang = (ci.toFloat() / 3f) * TWO_PI + 0.45f + fSeed * 0.25f
+            addInnerFoliageCore(
+                cos(ang) * 1.12f, 3.85f + (ci % 2) * 0.26f, sin(ang) * 1.12f,
+                1.14f, 0.74f, 1.08f,
+                sr * 0.88f, sg * 0.96f, sb * 0.86f,
+                aoStrength = 0.42f,
+                customMat = CustomWorldMat.AMAZON_CANOPY
+            )
+        }
+
+        val crownCy = 4.05f
+        for (i in 0 until 8) {
+            val ang = (i.toFloat() / 8f) * TWO_PI + sin(fSeed + i * 1.6f) * 0.20f
+            addLeafBoughCard(
+                cos(ang) * 0.98f, 3.72f + (i % 2) * 0.32f, sin(ang) * 0.98f,
+                cos(ang), 0.18f + (i % 2) * 0.12f, sin(ang),
+                2.28f, 1.88f, sin(fSeed + i * 2.3f) * 0.26f, crownCy, false, seed + i,
+                lr, lg, lb, 0.54f, 1.08f, cupDepth = 0.21f
+            )
+        }
+        for (i in 0 until 4) {
+            val ang = ((i + 0.4f) / 4f) * TWO_PI + sin(fSeed + i * 2.1f) * 0.22f
+            addLeafBoughCard(
+                cos(ang) * 0.42f, 4.48f, sin(ang) * 0.42f,
+                cos(ang) * 0.78f, 0.62f, sin(ang) * 0.78f,
+                1.82f, 1.56f, sin(fSeed + i * 1.9f) * 0.22f, crownCy, false, seed + i + 8,
+                lr, lg, lb, 0.70f, 1.16f, cupDepth = 0.19f
+            )
+        }
+    }
+
+    /** 3. ULTRA-PRECISION AMAZON RIVERBANK STILT-ROOT MANGROVE (아마존 강변 맹그로브 / 홍수림) */
+    fun addAmazonStiltMangrove(x: Float, y0: Float, z: Float, scale: Float, rot: Float, seed: Int) {
+        setTreeTransform(x, y0, z, rot, scale)
+        val fSeed = seed * 1.91f
+        val sr = 0.66f + (seed % 3) * 0.04f
+        val sg = 1.05f + ((seed / 2) % 3) * 0.04f
+        val sb = 0.68f + (seed % 2) * 0.04f
+        val lr = lin(sr); val lg = lin(sg); val lb = lin(sb)
+
+        for (ri in 0 until 7) {
+            val ang = (ri.toFloat() / 7f) * TWO_PI + sin(fSeed + ri * 1.4f) * 0.16f
+            val attachY = 1.18f + (ri % 3) * 0.24f
+            val kneeR = 0.72f + (ri % 2) * 0.18f
+            val kneeY = 0.56f + (ri % 2) * 0.14f
+            val footR = 1.24f + (ri % 3) * 0.22f
+            val kx = cos(ang) * kneeR
+            val kz = sin(ang) * kneeR
+            val fx = cos(ang) * footR
+            val fz = sin(ang) * footR
+            addBarkBranch(0f, attachY, 0f, kx, kneeY, kz, 0.11f, 0.085f, segs = 4, customMat = CustomWorldMat.AMAZON_MOSSY_BARK)
+            addBarkBranch(kx, kneeY, kz, fx, -1.15f, fz, 0.085f, 0.06f, segs = 4, customMat = CustomWorldMat.AMAZON_MOSSY_BARK)
+        }
+        addBarkBranch(0f, 0.95f, 0f, 0.16f, 2.55f, 0.08f, 0.26f, 0.18f, segs = 5, customMat = CustomWorldMat.AMAZON_MOSSY_BARK)
+        for (li in 0 until 3) {
+            val ang = (li.toFloat() / 3f) * TWO_PI + 0.5f
+            addBarkBranch(0.14f, 2.25f, 0.06f, 0.14f + cos(ang) * 1.22f, 3.05f + (li % 2) * 0.20f, 0.06f + sin(ang) * 1.22f, 0.14f, 0.065f, segs = 4, customMat = CustomWorldMat.AMAZON_MOSSY_BARK)
+        }
+
+        addInnerFoliageCore(0.14f, 3.12f, 0.06f, 1.56f, 0.78f, 1.48f, sr * 0.92f, sg * 1.00f, sb * 0.92f, aoStrength = 0.38f, customMat = CustomWorldMat.AMAZON_CANOPY)
+        addInnerFoliageCore(0.95f, 2.75f, 0.42f, 0.96f, 0.60f, 0.92f, sr * 0.88f, sg * 0.96f, sb * 0.90f, aoStrength = 0.40f, customMat = CustomWorldMat.AMAZON_CANOPY)
+        addInnerFoliageCore(-0.78f, 2.84f, -0.52f, 0.92f, 0.58f, 0.88f, sr * 0.90f, sg * 0.98f, sb * 0.88f, aoStrength = 0.40f, customMat = CustomWorldMat.AMAZON_CANOPY)
+
+        val crownCy = 3.02f
+        for (i in 0 until 9) {
+            val ang = (i.toFloat() / 9f) * TWO_PI + sin(fSeed + i * 1.7f) * 0.18f
+            addLeafBoughCard(
+                0.12f + cos(ang) * 0.72f, 2.88f + (i % 3) * 0.18f, 0.06f + sin(ang) * 0.72f,
+                cos(ang), 0.10f + (i % 2) * 0.16f, sin(ang),
+                1.92f, 1.54f, sin(fSeed + i * 2.0f) * 0.22f, crownCy, false, seed + i,
+                lr, lg, lb, 0.58f, 1.10f, cupDepth = 0.20f
+            )
+        }
+    }
+
+    /** 4. ULTRA-PRECISION MULTI-STEM AMAZON AÇAÍ PALM CLUSTER (아마존 아사이 야자) */
+    fun addAmazonAcaiPalm(x: Float, y0: Float, z: Float, scale: Float, rot: Float, seed: Int) {
+        setTreeTransform(x, y0, z, rot, scale)
+        val stemCount = if (seed % 3 == 0) 3 else 2
+        val lr = lin(0.76f); val lg = lin(1.12f); val lb = lin(0.64f)
+
+        for (st in 0 until stemCount) {
+            val stAng = (st.toFloat() / stemCount) * TWO_PI + (seed % 5) * 0.25f
+            val h = 4.45f - st * 0.58f
+            val lean = 0.72f + st * 0.24f
+            val bx = cos(stAng) * 0.16f
+            val bz = sin(stAng) * 0.16f
+            val mx = bx + cos(stAng) * lean * 0.48f
+            val mz = bz + sin(stAng) * lean * 0.48f
+            val tx = bx + cos(stAng) * lean
+            val tz = bz + sin(stAng) * lean
+
+            addBarkBranch(bx, -0.52f, bz, mx, h * 0.48f, mz, 0.18f, 0.13f, segs = 5, customMat = CustomWorldMat.AMAZON_MOSSY_BARK)
+            addBarkBranch(mx, h * 0.46f, mz, tx, h, tz, 0.13f, 0.09f, segs = 5, customMat = CustomWorldMat.AMAZON_MOSSY_BARK)
+            addInnerFoliageCore(tx, h - 0.08f, tz, 0.24f, 0.42f, 0.24f, 0.64f, 0.96f, 0.54f, aoStrength = 0.30f, customMat = CustomWorldMat.AMAZON_CANOPY)
+
+            for (f in 0 until 5) {
+                val ang = (f.toFloat() / 5f) * TWO_PI + st * 0.62f + (seed % 4) * 0.2f
+                addLeafBoughCard(
+                    tx + cos(ang) * 0.08f, h + 0.04f, tz + sin(ang) * 0.08f,
+                    cos(ang), 0.16f, sin(ang),
+                    2.18f, 1.06f, 0f, h, true, seed + st * 7 + f,
+                    lr, lg, lb, 0.64f, 1.12f, cupDepth = 0.18f, droopMul = 0.42f
+                )
+            }
+            for (f in 0 until 3) {
+                val ang = ((f + 0.5f) / 3f) * TWO_PI + st * 0.5f
+                addLeafBoughCard(
+                    tx + cos(ang) * 0.05f, h + 0.12f, tz + sin(ang) * 0.05f,
+                    cos(ang) * 0.72f, 0.68f, sin(ang) * 0.72f,
+                    1.64f, 0.92f, 0f, h, true, seed + st * 7 + f + 5,
+                    lr, lg, lb, 0.74f, 1.18f, cupDepth = 0.15f, droopMul = 0.26f
+                )
+            }
+        }
+    }
+
+    /** 5. ULTRA-PRECISION AMAZON GIANT TREE FERN & SCARLET HELICONIA (아마존 거대 양치류 · 헬리코니아) */
+    fun addAmazonGiantFern(x: Float, y0: Float, z: Float, scale: Float, rot: Float, seed: Int) {
+        setTreeTransform(x, y0, z, rot, scale)
+        val lr = lin(0.68f); val lg = lin(1.08f); val lb = lin(0.58f)
+
+        addBarkTrunk(
+            rBot = 0.24f, rTop = 0.18f, h = 0.92f,
+            flareAmt = 0.25f, seed = seed * 1.3f, segs = 5, stacks = 1,
+            customMat = CustomWorldMat.AMAZON_MOSSY_BARK
+        )
+        addInnerFoliageCore(0f, 1.05f, 0f, 0.62f, 0.42f, 0.62f, 0.62f, 1.00f, 0.52f, aoStrength = 0.34f, customMat = CustomWorldMat.AMAZON_CANOPY)
+
+        val crownCy = 1.05f
+        for (f in 0 until 8) {
+            val ang = (f.toFloat() / 8f) * TWO_PI + (seed % 7) * 0.12f
+            val lift = if (f % 2 == 0) 0.18f else 0.44f
+            val len = if (f % 2 == 0) 1.78f else 1.46f
+            addLeafBoughCard(
+                cos(ang) * 0.14f, 0.96f, sin(ang) * 0.14f,
+                cos(ang), lift, sin(ang),
+                len, 0.96f, 0f, crownCy, true, seed + f,
+                lr, lg, lb, 0.58f, 1.12f, cupDepth = 0.16f, droopMul = 0.38f
+            )
+        }
+        for (hi in 0 until 3) {
+            val ang = (hi.toFloat() / 3f) * TWO_PI + 0.4f + (seed % 5) * 0.3f
+            val hx = cos(ang) * 0.46f
+            val hz = sin(ang) * 0.46f
+            val hy = 1.38f + (hi % 2) * 0.22f
+            addInnerFoliageCore(hx, hy, hz, 0.18f, 0.36f, 0.18f, 1.00f, 0.32f + hi * 0.10f, 0.14f, aoStrength = 0.20f, customMat = CustomWorldMat.NONE)
+            addInnerFoliageCore(hx * 1.12f, hy + 0.22f, hz * 1.12f, 0.12f, 0.22f, 0.12f, 1.00f, 0.72f, 0.18f, aoStrength = 0.18f, customMat = CustomWorldMat.NONE)
+        }
+    }
+
+    /** 6. ULTRA-PRECISION GIANT VICTORIA AMAZONICA WATER LILY (빅토리아 수련) */
+    fun addVictoriaLilyPad(
+        x: Float, waterY: Float, z: Float,
+        scale: Float, rot: Float, seed: Int,
+        withFlower: Boolean = true
+    ) {
+        setTreeTransform(x, waterY + 0.08f, z, rot, scale)
+        val bPad = bucket(MatId.FOLIAGE, CustomWorldMat.AMAZON_CANOPY)
+        val segs = 12
+        val padRad = 1.0f
+        val rimH = 0.14f
+        val activeSegs = segs - 1
+        bPad.ensure(1 + (activeSegs + 1) * 3, activeSegs * 15)
+
+        val lrC = lin(0.58f + (seed % 3) * 0.04f)
+        val lgC = lin(0.96f + ((seed / 2) % 3) * 0.04f)
+        val lbC = lin(0.52f)
+        val lrRim = lin(0.76f)
+        val lgRim = lin(0.94f)
+        val lbRim = lin(0.50f)
+        val lrExt = lin(0.68f)
+        val lgExt = lin(0.28f)
+        val lbExt = lin(0.24f)
+
+        val cIdx = bPad.pushVert(wx(0f, 0f), wy(0.01f), wz(0f, 0f), 0f, 1f, 0f, 0.5f, 0.5f, lrC, lgC, lbC)
+        val innerRing = IntArray(activeSegs + 1)
+        val lipRing = IntArray(activeSegs + 1)
+        val baseRing = IntArray(activeSegs + 1)
+
+        val totalSpan = TWO_PI * 0.95f
+        for (i in 0..activeSegs) {
+            val frac = i.toFloat() / activeSegs
+            val a = frac * totalSpan
+            val ca = cos(a)
+            val sa = sin(a)
+            val u = 0.5f + ca * 0.46f
+            val v = 0.5f + sa * 0.46f
+            val nOx = wnx(ca, sa)
+            val nOz = wnz(ca, sa)
+            val rIn = padRad * 0.94f
+            innerRing[i] = bPad.pushVert(wx(ca * rIn, sa * rIn), wy(0.015f), wz(ca * rIn, sa * rIn), 0f, 1f, 0f, u, v, lrC * 0.96f, lgC * 0.98f, lbC * 0.96f)
+            lipRing[i] = bPad.pushVert(wx(ca * padRad, sa * padRad), wy(rimH), wz(ca * padRad, sa * padRad), nOx * 0.45f, 0.89f, nOz * 0.45f, u, v, lrRim, lgRim, lbRim)
+            baseRing[i] = bPad.pushVert(wx(ca * padRad, sa * padRad), wy(-0.02f), wz(ca * padRad, sa * padRad), nOx, 0.08f, nOz, frac * 2f, 0.1f, lrExt, lgExt, lbExt)
+        }
+        for (i in 0 until activeSegs) {
+            bPad.pushTri(cIdx, innerRing[i + 1], innerRing[i])
+            bPad.pushTri(innerRing[i], innerRing[i + 1], lipRing[i + 1])
+            bPad.pushTri(innerRing[i], lipRing[i + 1], lipRing[i])
+            bPad.pushTri(lipRing[i], lipRing[i + 1], baseRing[i + 1])
+            bPad.pushTri(lipRing[i], baseRing[i + 1], baseRing[i])
+        }
+
+        if (withFlower) {
+            val isRose = (seed % 3 == 0)
+            val pr = if (isRose) 0.98f else 0.99f
+            val pg = if (isRose) 0.66f else 0.96f
+            val pb = if (isRose) 0.76f else 0.88f
+            val fOffX = cos(seed * 1.1f) * 0.22f
+            val fOffZ = sin(seed * 1.1f) * 0.22f
+            for (p in 0 until 6) {
+                val pa = (p.toFloat() / 6f) * TWO_PI + seed * 0.4f
+                addInnerFoliageCore(
+                    fOffX + cos(pa) * 0.17f, 0.14f, fOffZ + sin(pa) * 0.17f,
+                    0.13f, 0.08f, 0.13f,
+                    pr, pg, pb, aoStrength = 0.16f, customMat = CustomWorldMat.NONE
+                )
+            }
+            addInnerFoliageCore(fOffX, 0.19f, fOffZ, 0.11f, 0.10f, 0.11f, 1.00f, 0.86f, 0.36f, aoStrength = 0.14f, customMat = CustomWorldMat.NONE)
+        }
+    }
+
+    /**
+     * 7. INTERLOCKING MULTI-CROWN AMAZON RAINFOREST CANOPY GROVE (아마존 밀림 연속 수관 군락)
+     * Creates a dense, billowing, cauliflower-textured multi-tier canopy sea that seals the
+     * rainforest floor with overlapping photorealistic AMAZON_CANOPY PBR domes, mossy trunks,
+     * drooping liana curtains, and bursting tropical leaf sprays.
+     */
+    fun addAmazonCanopyGrove(x: Float, y0: Float, z: Float, scale: Float, rot: Float, seed: Int) {
+        setTreeTransform(x, y0, z, rot, scale)
+
+        // 3 interlocked mossy rainforest trunks supporting staggered multi-height canopy tiers
+        val subX = floatArrayOf(0f, 1.85f, -1.72f)
+        val subZ = floatArrayOf(0f, 1.24f, 1.38f)
+        val subH = floatArrayOf(3.45f, 2.75f, 2.55f)
+        val crPal = floatArrayOf(0.56f, 0.68f, 0.50f)
+        val cgPal = floatArrayOf(0.96f, 1.08f, 0.88f)
+        val cbPal = floatArrayOf(0.48f, 0.56f, 0.44f)
+
+        for (t in 0 until 3) {
+            val tx = subX[t]
+            val tz = subZ[t]
+            val th = subH[t] + ((seed + t * 5) % 4) * 0.18f
+            val rBot = if (t == 0) 0.46f else 0.34f
+            addBarkBranch(
+                tx, -0.35f, tz,
+                tx + ((t - 1) * 0.18f), th * 0.92f, tz + (if (t == 0) 0f else 0.14f),
+                rBot, rBot * 0.58f,
+                segs = 5, customMat = CustomWorldMat.AMAZON_MOSSY_BARK
+            )
+            val domeRx = (if (t == 0) 2.55f else 2.15f) + ((seed + t * 3) % 3) * 0.16f
+            val domeRy = (if (t == 0) 1.38f else 1.15f)
+            val domeRz = (if (t == 0) 2.45f else 2.05f) + ((seed + t * 7) % 3) * 0.16f
+            val cr = crPal[t]
+            val cg = cgPal[t]
+            val cb = cbPal[t]
+            addInnerFoliageCore(
+                tx, th, tz, domeRx, domeRy, domeRz,
+                cr, cg, cb, aoStrength = 0.42f, customMat = CustomWorldMat.AMAZON_CANOPY
+            )
+            // Secondary billowy sub-dome for rich Amazon cauliflower-canopy silhouette from orbit & close-up
+            val subAng = t * 2.1f + (seed % 9) * 0.35f
+            addInnerFoliageCore(
+                tx + cos(subAng) * domeRx * 0.56f, th + domeRy * 0.24f, tz + sin(subAng) * domeRz * 0.56f,
+                domeRx * 0.68f, domeRy * 0.72f, domeRz * 0.68f,
+                (cr + 0.08f).coerceAtMost(0.95f), (cg + 0.06f).coerceAtMost(1.14f), cb,
+                aoStrength = 0.34f, customMat = CustomWorldMat.AMAZON_CANOPY
+            )
+            val lr = lin(cr); val lg = lin(cg); val lb = lin(cb)
+            val sprayCount = if (t == 0) 6 else 4
+            for (k in 0 until sprayCount) {
+                val a = (k.toFloat() / sprayCount) * TWO_PI + t * 0.75f + (seed % 5) * 0.22f
+                addLeafBoughCard(
+                    tx + cos(a) * domeRx * 0.45f, th + 0.18f, tz + sin(a) * domeRz * 0.45f,
+                    cos(a), 0.22f + (k % 2) * 0.26f, sin(a),
+                    2.25f, 1.55f, tx, th, true, seed + t * 19 + k,
+                    lr, lg, lb, 0.54f, 1.12f, cupDepth = 0.20f, droopMul = 0.26f
+                )
+            }
+        }
+        // Hanging jungle lianas draping down between the interlocked canopy trunks
+        for (vi in 0 until 3) {
+            val va = vi * 2.1f + (seed % 7) * 0.4f
+            addHangingLiana(cos(va) * 1.48f, subH[0] - 0.15f, sin(va) * 1.48f, 2.25f + (vi % 2) * 0.45f, va + 0.7f)
+        }
+    }
+
+    /**
+     * 8. VIBRANT AMAZON MACAW FLOCK (아마존 붉은 금강앵무 · 청황 금강앵무 편대 비행)
+     * Soaring sculptural Scarlet & Blue-and-Gold Macaws gliding gracefully above the emerald canopy.
+     */
+    fun addAmazonMacawFlock(x: Float, y: Float, z: Float, scale: Float, rot: Float, seed: Int) {
+        setTreeTransform(x, y, z, rot, scale)
+        val b = bucket(MatId.FOLIAGE, CustomWorldMat.NONE)
+        val birdCount = 4
+        b.ensure(birdCount * 16, birdCount * 30)
+
+        for (bi in 0 until birdCount) {
+            val isBlueGold = ((seed + bi) % 2 == 1)
+            // V-formation spread
+            val bx = (bi - 1.5f) * 3.8f + (((seed + bi * 7) % 5) - 2) * 0.45f
+            val by = (bi % 2) * 1.35f - abs(bi - 1.5f) * 0.45f
+            val bz = -abs(bi - 1.5f) * 2.9f + (bi % 3) * 0.4f
+            val flap = if (bi % 2 == 0) 0.42f else -0.22f
+
+            // Body & wing pigments (vivid scarlet/gold/cobalt OR cobalt-turquoise/golden-yellow)
+            val bodyR = lin(if (isBlueGold) 0.12f else 0.96f)
+            val bodyG = lin(if (isBlueGold) 0.62f else 0.14f)
+            val bodyB = lin(if (isBlueGold) 0.94f else 0.12f)
+            val midR = lin(0.99f); val midG = lin(0.82f); val midB = lin(0.10f)
+            val tipR = lin(if (isBlueGold) 0.08f else 0.12f)
+            val tipG = lin(if (isBlueGold) 0.34f else 0.36f)
+            val tipB = lin(if (isBlueGold) 0.88f else 0.95f)
+
+            // Elongated macaw torso + flowing tail + outstretched swept double-sided wings
+            val vHead = b.pushVert(wx(bx, bz + 1.15f), wy(by + 0.12f), wz(bx, bz + 1.15f), 0f, 1f, 0f, 0.5f, 0.1f, bodyR, bodyG, bodyB)
+            val vChest = b.pushVert(wx(bx, bz + 0.25f), wy(by - 0.14f), wz(bx, bz + 0.25f), 0f, 1f, 0f, 0.5f, 0.4f, midR, midG, midB)
+            val vBack = b.pushVert(wx(bx, bz - 0.15f), wy(by + 0.22f), wz(bx, bz - 0.15f), 0f, 1f, 0f, 0.5f, 0.5f, bodyR, bodyG, bodyB)
+            val vTailL = b.pushVert(wx(bx - 0.24f, bz - 2.35f), wy(by - 0.04f), wz(bx - 0.24f, bz - 2.35f), 0f, 1f, 0f, 0.4f, 0.95f, bodyR, bodyG, bodyB)
+            val vTailR = b.pushVert(wx(bx + 0.24f, bz - 2.35f), wy(by - 0.04f), wz(bx + 0.24f, bz - 2.35f), 0f, 1f, 0f, 0.6f, 0.95f, bodyR, bodyG, bodyB)
+            // Left & right golden mid-wings + royal-blue swept wingtips
+            val vLInner = b.pushVert(wx(bx - 1.35f, bz + 0.22f), wy(by + flap * 0.65f + 0.15f), wz(bx - 1.35f, bz + 0.22f), 0f, 1f, 0f, 0.2f, 0.4f, midR, midG, midB)
+            val vLTip = b.pushVert(wx(bx - 2.85f, bz - 0.58f), wy(by + flap * 1.45f), wz(bx - 2.85f, bz - 0.58f), 0f, 1f, 0f, 0.02f, 0.7f, tipR, tipG, tipB)
+            val vRInner = b.pushVert(wx(bx + 1.35f, bz + 0.22f), wy(by + flap * 0.65f + 0.15f), wz(bx + 1.35f, bz + 0.22f), 0f, 1f, 0f, 0.8f, 0.4f, midR, midG, midB)
+            val vRTip = b.pushVert(wx(bx + 2.85f, bz - 0.58f), wy(by + flap * 1.45f), wz(bx + 2.85f, bz - 0.58f), 0f, 1f, 0f, 0.98f, 0.7f, tipR, tipG, tipB)
+
+            // Double-sided triangles so soaring macaws stay vivid from both above and below
+            b.pushTri(vHead, vLInner, vBack); b.pushTri(vHead, vBack, vLInner)
+            b.pushTri(vHead, vBack, vRInner); b.pushTri(vHead, vRInner, vBack)
+            b.pushTri(vLInner, vLTip, vBack); b.pushTri(vLInner, vBack, vLTip)
+            b.pushTri(vRInner, vBack, vRTip); b.pushTri(vRInner, vRTip, vBack)
+            b.pushTri(vBack, vTailL, vTailR); b.pushTri(vBack, vTailR, vTailL)
+            b.pushTri(vHead, vChest, vBack); b.pushTri(vHead, vBack, vChest)
+        }
+    }
+
+    /**
+     * 9. ULTRA-PRECISION AMAZON BLACK CAIMAN (아마존 카이만 악어)
+     * Basking armored Amazon caiman with tapered snout, ridged dorsal scutes, clawed limbs & curving tail.
+     */
+    fun addAmazonCaiman(x: Float, y0: Float, z: Float, scale: Float, rot: Float, seed: Int) {
+        setTreeTransform(x, y0 + 0.08f, z, rot, scale)
+        // Armored dark olive-obsidian torso & raised dorsal osteoderm ridge
+        addInnerFoliageCore(0f, 0.34f, 0f, 0.62f, 0.34f, 1.55f, 0.22f, 0.28f, 0.16f, aoStrength = 0.38f, customMat = CustomWorldMat.NONE)
+        addInnerFoliageCore(0f, 0.58f, -0.05f, 0.34f, 0.18f, 1.25f, 0.15f, 0.20f, 0.11f, aoStrength = 0.42f, customMat = CustomWorldMat.NONE)
+        // Broad muscular skull + long tapered snout + raised yellow-olive brow ridges
+        addInnerFoliageCore(0f, 0.40f, 1.62f, 0.46f, 0.28f, 0.62f, 0.24f, 0.30f, 0.17f, aoStrength = 0.32f, customMat = CustomWorldMat.NONE)
+        addInnerFoliageCore(0f, 0.30f, 2.38f, 0.30f, 0.18f, 0.78f, 0.26f, 0.31f, 0.18f, aoStrength = 0.28f, customMat = CustomWorldMat.NONE)
+        addInnerFoliageCore(-0.22f, 0.58f, 1.68f, 0.10f, 0.10f, 0.12f, 0.78f, 0.72f, 0.24f, aoStrength = 0.16f, customMat = CustomWorldMat.NONE)
+        addInnerFoliageCore(0.22f, 0.58f, 1.68f, 0.10f, 0.10f, 0.12f, 0.78f, 0.72f, 0.24f, aoStrength = 0.16f, customMat = CustomWorldMat.NONE)
+        // Splayed muscular front & hind legs
+        for (lx in floatArrayOf(-0.68f, 0.68f)) {
+            addInnerFoliageCore(lx, 0.18f, 0.78f, 0.34f, 0.16f, 0.24f, 0.24f, 0.28f, 0.16f, aoStrength = 0.30f, customMat = CustomWorldMat.NONE)
+            addInnerFoliageCore(lx * 1.06f, 0.18f, -0.82f, 0.38f, 0.18f, 0.28f, 0.22f, 0.27f, 0.15f, aoStrength = 0.30f, customMat = CustomWorldMat.NONE)
+        }
+        // Long curving segmented armored tail sweeping organically left or right
+        val curveDir = if (seed % 2 == 0) 1f else -1f
+        addInnerFoliageCore(curveDir * 0.18f, 0.28f, -1.85f, 0.40f, 0.26f, 0.95f, 0.19f, 0.24f, 0.14f, aoStrength = 0.36f, customMat = CustomWorldMat.NONE)
+        addInnerFoliageCore(curveDir * 0.56f, 0.22f, -2.85f, 0.26f, 0.20f, 0.92f, 0.16f, 0.21f, 0.12f, aoStrength = 0.36f, customMat = CustomWorldMat.NONE)
+        addInnerFoliageCore(curveDir * 1.08f, 0.16f, -3.72f, 0.14f, 0.14f, 0.78f, 0.14f, 0.18f, 0.10f, aoStrength = 0.36f, customMat = CustomWorldMat.NONE)
+    }
+
+    /**
+     * 10. ICONIC AMAZON PINK RIVER DOLPHIN / BOTO (아마존 분홍돌고래 · 보토)
+     * Graceful rose-pink freshwater dolphin arching above the Amazon rivers & oxbow lakes.
+     */
+    fun addAmazonPinkDolphin(x: Float, waterY: Float, z: Float, scale: Float, rot: Float, seed: Int) {
+        setTreeTransform(x, waterY + 0.05f, z, rot, scale)
+        // Arching rose-pink body cresting smoothly through the water surface
+        val pr = 0.96f; val pg = 0.62f + (seed % 3) * 0.04f; val pb = 0.70f + (seed % 2) * 0.05f
+        addInnerFoliageCore(0f, 0.36f, 0.15f, 0.44f, 0.42f, 1.25f, pr, pg, pb, aoStrength = 0.24f, customMat = CustomWorldMat.NONE)
+        // Characteristic rounded bulbous melon forehead & long slender Amazon boto snout
+        addInnerFoliageCore(0f, 0.28f, 1.28f, 0.32f, 0.30f, 0.46f, pr * 0.98f, pg * 0.96f, pb * 0.98f, aoStrength = 0.20f, customMat = CustomWorldMat.NONE)
+        addInnerFoliageCore(0f, 0.14f, 1.92f, 0.12f, 0.11f, 0.52f, 0.92f, 0.56f, 0.65f, aoStrength = 0.20f, customMat = CustomWorldMat.NONE)
+        // Low broad Amazon river-dolphin dorsal ridge
+        addInnerFoliageCore(0f, 0.72f, -0.18f, 0.11f, 0.24f, 0.56f, 0.90f, 0.52f, 0.62f, aoStrength = 0.22f, customMat = CustomWorldMat.NONE)
+        // Swept pectoral flippers + arching tail stock & broad pink tail fluke
+        addInnerFoliageCore(-0.56f, 0.14f, 0.35f, 0.42f, 0.09f, 0.26f, 0.92f, 0.56f, 0.64f, aoStrength = 0.20f, customMat = CustomWorldMat.NONE)
+        addInnerFoliageCore(0.56f, 0.14f, 0.35f, 0.42f, 0.09f, 0.26f, 0.92f, 0.56f, 0.64f, aoStrength = 0.20f, customMat = CustomWorldMat.NONE)
+        addInnerFoliageCore(0f, 0.22f, -1.25f, 0.26f, 0.25f, 0.78f, pr * 0.94f, pg * 0.94f, pb * 0.95f, aoStrength = 0.26f, customMat = CustomWorldMat.NONE)
+        addInnerFoliageCore(0f, 0.06f, -2.02f, 0.74f, 0.09f, 0.32f, 0.90f, 0.52f, 0.62f, aoStrength = 0.20f, customMat = CustomWorldMat.NONE)
+    }
+
     fun build(): List<WorldMatChunk> {
-        // Flush grouped by MatId so drawSettlements batches identical materials consecutively!
-        val order = arrayOf(MatId.TREE_BARK, MatId.FOLIAGE, MatId.TREE_LEAVES)
-        for (mat in order) {
+        val order = arrayOf(
+            MatId.TREE_BARK to CustomWorldMat.NONE,
+            MatId.TREE_BARK to CustomWorldMat.AMAZON_MOSSY_BARK,
+            MatId.FOLIAGE to CustomWorldMat.NONE,
+            MatId.FOLIAGE to CustomWorldMat.AMAZON_CANOPY,
+            MatId.TREE_LEAVES to CustomWorldMat.NONE
+        )
+        val flushed = HashSet<CellKey>()
+        for ((mat, customMat) in order) {
             for ((key, bucket) in cellBuckets) {
-                if (key.mat == mat) {
-                    flushBucket(mat, bucket)
+                if (key.mat == mat && key.customMat == customMat) {
+                    flushBucket(mat, customMat, bucket)
+                    flushed.add(key)
                 }
+            }
+        }
+        for ((key, bucket) in cellBuckets) {
+            if (key !in flushed) {
+                flushBucket(key.mat, key.customMat, bucket)
             }
         }
         cellBuckets.clear()

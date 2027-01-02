@@ -136,11 +136,11 @@ object SavedMapCatalog {
                 ),
                 ContinentMarker(
                     id = "verdantia",
-                    nameKo = "베르단티아",
-                    climateKo = "남동 열대 군도",
+                    nameKo = "아마존 대우림",
+                    climateKo = "동부 아마존 열대우림 · 대하",
                     x = 14800f + WorldGeography.VERDANTIA_DX,
                     z = 11400f + WorldGeography.VERDANTIA_DZ,
-                    accentHex = 0xFF4EC27B
+                    accentHex = 0xFF22A055
                 )
             ),
             spawnX = 2.5f,
@@ -647,8 +647,14 @@ object SavedMapCatalog {
         listOf(nineContinentsMap, supercontinentMap, realEarthMap, centralSeaMap, fourContinentsMap, donutContinentMap)
     }
 
-    fun findById(id: String): SavedWorldMap {
-        return savedMaps.firstOrNull { it.id == id } ?: nineContinentsMap
+    fun findById(id: String): SavedWorldMap = when (id) {
+        NINE_CONTINENTS_ID -> nineContinentsMap
+        SUPERCONTINENT_ID -> supercontinentMap
+        REAL_EARTH_ID -> realEarthMap
+        CENTRAL_SEA_ID -> centralSeaMap
+        FOUR_CONTINENTS_ID -> fourContinentsMap
+        DONUT_CONTINENT_ID -> donutContinentMap
+        else -> nineContinentsMap
     }
 
     private val atlasPreviewPool: java.util.concurrent.ExecutorService by lazy {

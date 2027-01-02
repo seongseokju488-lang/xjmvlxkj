@@ -178,31 +178,39 @@ class WorldExpansionRenderer {
     private val matByOrdinal = arrayOfNulls<MaterialGl>(MatId.entries.size)
     private var maxShadowDrawY = 0f
 
-    private var terrainProgram = 0
+    private class TerrainShaderHandles(val program: Int) {
+        val uVp = GLES20.glGetUniformLocation(program, "uVP")
+        val uCamPos = GLES20.glGetUniformLocation(program, "uCamPos")
+        val uTime = GLES20.glGetUniformLocation(program, "uTime")
+        val uPropsMode = GLES20.glGetUniformLocation(program, "uPropsMode")
+        val uWeatherA = GLES20.glGetUniformLocation(program, "uWeatherA")
+        val uWeatherB = GLES20.glGetUniformLocation(program, "uWeatherB")
+        val uSeason = GLES20.glGetUniformLocation(program, "uSeason")
+        val uWrapClipX = GLES20.glGetUniformLocation(program, "uWrapClipX")
+        val aPos = GLES20.glGetAttribLocation(program, "aPos")
+        val aNorm = GLES20.glGetAttribLocation(program, "aNormal")
+        val aCol = GLES20.glGetAttribLocation(program, "aColor")
+        val aMatParams = GLES20.glGetAttribLocation(program, "aMatParams")
+
+        init {
+            // Bind static texture-unit sampler uniforms ONCE instead of every frame
+            GLES20.glUseProgram(program)
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uGrassDiff"), 0)
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uGrassBr"), 1)
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uRockDiff"), 2)
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uRockBr"), 3)
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uSandSnowDiff"), 4)
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uSandSnowBr"), 5)
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uFoliageDiff"), 6)
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uFoliageBr"), 7)
+        }
+    }
+
+    // Dual terrain programs: no-discard fast path restores hardware Early-Z/Hi-Z on ~99% of frames; clip variant runs only during wrap seam passes
+    private var terrainFastHandles: TerrainShaderHandles? = null
+    private var terrainClipHandles: TerrainShaderHandles? = null
     private var shadowBlobProgram = 0
     private var oceanProgram = 0
-
-    // Terrain & Props PBR shader locations (all 8 OpenGL ES 2.0 texture units)
-    private var tUVp = -1
-    private var tUCamPos = -1
-    private var tUTime = -1
-    private var tUPropsMode = -1
-    private var tUWeatherA = -1
-    private var tUWeatherB = -1
-    private var tUSeason = -1
-    private var tUWrapClipX = -1
-    private var tUGrassDiff = -1
-    private var tUGrassBr = -1
-    private var tURockDiff = -1
-    private var tURockBr = -1
-    private var tUSandSnowDiff = -1
-    private var tUSandSnowBr = -1
-    private var tUFoliageDiff = -1
-    private var tUFoliageBr = -1
-    private var tAPos = -1
-    private var tANorm = -1
-    private var tACol = -1
-    private var tAMatParams = -1
 
     // Directional tree ground-shadow shader locations
     private var sUVp = -1
@@ -220,6 +228,7 @@ class WorldExpansionRenderer {
     private var oUWeatherB = -1
     private var oUSeason = -1
     private var oUWrapClipX = -1
+    private var oUAmazonBounds = -1
     private var oUBathyTex = -1
     private var oUWaveBrTex = -1
     private var oUWaterOpticsTex = -1
@@ -241,33 +250,27 @@ class WorldExpansionRenderer {
 
     fun getPigSkinMat(): MaterialGl? = pbrGl?.pigSkinMat
     fun getCowHideMat(): MaterialGl? = pbrGl?.cowHideMat
+    fun getRabbitFurMat(): MaterialGl? = pbrGl?.rabbitFurMat
+    fun getBearFurMat(): MaterialGl? = pbrGl?.bearFurMat
+    fun getFishScalesMat(): MaterialGl? = pbrGl?.fishScalesMat
 
-    fun onSurfaceCreated() {
-        terrainProgram = linkProgram(TERRAIN_VS, TERRAIN_FS)
+    fun initTerrainShaders() {
+        terrainFastHandles = TerrainShaderHandles(linkProgram(TERRAIN_VS, TERRAIN_FS))
+        terrainClipHandles = TerrainShaderHandles(linkProgram(TERRAIN_VS, "#define USE_WRAP_CLIP\n$TERRAIN_FS"))
+        terrainVbos.clear()
+        terrainGroups.clear()
+        propsVbos.clear()
+        settlementVbos.clear()
+        shadowVboChunks.clear()
+        waterVboChunks.clear()
+        bathyTexId = 0
+        pbrGl = null
+        cancelUpload()
+    }
+
+    fun initOceanAndShadowShaders() {
         shadowBlobProgram = linkProgram(SHADOW_BLOB_VS, SHADOW_BLOB_FS)
         oceanProgram = linkProgram(OCEAN_VS, OCEAN_FS)
-
-        tUVp = GLES20.glGetUniformLocation(terrainProgram, "uVP")
-        tUCamPos = GLES20.glGetUniformLocation(terrainProgram, "uCamPos")
-        tUTime = GLES20.glGetUniformLocation(terrainProgram, "uTime")
-        tUPropsMode = GLES20.glGetUniformLocation(terrainProgram, "uPropsMode")
-        tUWeatherA = GLES20.glGetUniformLocation(terrainProgram, "uWeatherA")
-        tUWeatherB = GLES20.glGetUniformLocation(terrainProgram, "uWeatherB")
-        tUSeason = GLES20.glGetUniformLocation(terrainProgram, "uSeason")
-        tUWrapClipX = GLES20.glGetUniformLocation(terrainProgram, "uWrapClipX")
-        tUGrassDiff = GLES20.glGetUniformLocation(terrainProgram, "uGrassDiff")
-        tUGrassBr = GLES20.glGetUniformLocation(terrainProgram, "uGrassBr")
-        tURockDiff = GLES20.glGetUniformLocation(terrainProgram, "uRockDiff")
-        tURockBr = GLES20.glGetUniformLocation(terrainProgram, "uRockBr")
-        tUSandSnowDiff = GLES20.glGetUniformLocation(terrainProgram, "uSandSnowDiff")
-        tUSandSnowBr = GLES20.glGetUniformLocation(terrainProgram, "uSandSnowBr")
-        tUFoliageDiff = GLES20.glGetUniformLocation(terrainProgram, "uFoliageDiff")
-        tUFoliageBr = GLES20.glGetUniformLocation(terrainProgram, "uFoliageBr")
-
-        tAPos = GLES20.glGetAttribLocation(terrainProgram, "aPos")
-        tANorm = GLES20.glGetAttribLocation(terrainProgram, "aNormal")
-        tACol = GLES20.glGetAttribLocation(terrainProgram, "aColor")
-        tAMatParams = GLES20.glGetAttribLocation(terrainProgram, "aMatParams")
 
         sUVp = GLES20.glGetUniformLocation(shadowBlobProgram, "uVP")
         sUCamPos = GLES20.glGetUniformLocation(shadowBlobProgram, "uCamPos")
@@ -283,38 +286,23 @@ class WorldExpansionRenderer {
         oUWeatherB = GLES20.glGetUniformLocation(oceanProgram, "uWeatherB")
         oUSeason = GLES20.glGetUniformLocation(oceanProgram, "uSeason")
         oUWrapClipX = GLES20.glGetUniformLocation(oceanProgram, "uWrapClipX")
+        oUAmazonBounds = GLES20.glGetUniformLocation(oceanProgram, "uAmazonBounds")
         oUBathyTex = GLES20.glGetUniformLocation(oceanProgram, "uBathyTex")
         oUWaveBrTex = GLES20.glGetUniformLocation(oceanProgram, "uWaveBrTex")
         oUWaterOpticsTex = GLES20.glGetUniformLocation(oceanProgram, "uWaterOpticsTex")
         oAPos = GLES20.glGetAttribLocation(oceanProgram, "aPos")
         oAUv = GLES20.glGetAttribLocation(oceanProgram, "aUv")
 
-        // Bind static texture-unit sampler uniforms ONCE instead of every frame
-        GLES20.glUseProgram(terrainProgram)
-        GLES20.glUniform1i(tUGrassDiff, 0)
-        GLES20.glUniform1i(tUGrassBr, 1)
-        GLES20.glUniform1i(tURockDiff, 2)
-        GLES20.glUniform1i(tURockBr, 3)
-        GLES20.glUniform1i(tUSandSnowDiff, 4)
-        GLES20.glUniform1i(tUSandSnowBr, 5)
-        GLES20.glUniform1i(tUFoliageDiff, 6)
-        GLES20.glUniform1i(tUFoliageBr, 7)
-
         GLES20.glUseProgram(oceanProgram)
         GLES20.glUniform1i(oUBathyTex, 0)
         GLES20.glUniform1i(oUWaveBrTex, 1)
         GLES20.glUniform1i(oUWaterOpticsTex, 2)
         GLES20.glUseProgram(0)
+    }
 
-        terrainVbos.clear()
-        terrainGroups.clear()
-        propsVbos.clear()
-        settlementVbos.clear()
-        shadowVboChunks.clear()
-        waterVboChunks.clear()
-        bathyTexId = 0
-        pbrGl = null
-        cancelUpload()
+    fun onSurfaceCreated() {
+        initTerrainShaders()
+        initOceanAndShadowShaders()
     }
 
     private class PendingUploadState(
@@ -381,6 +369,19 @@ class WorldExpansionRenderer {
         CustomWorldMat.VINEYARD_TUSCAN_STONE -> 1020
         CustomWorldMat.VINEYARD_TERRACOTTA_TILE -> 1021
         CustomWorldMat.VINEYARD_GRAPE_FOLIAGE -> 1022
+        CustomWorldMat.WINERY_OAK_STAVE -> 1023
+        CustomWorldMat.WINERY_COPPER_STILL -> 1024
+        CustomWorldMat.WINERY_CHATEAU_STONE -> 1025
+        CustomWorldMat.AMAZON_CANOPY -> 1026
+        CustomWorldMat.AMAZON_MOSSY_BARK -> 1027
+        CustomWorldMat.SHIPYARD_OAK_HULL -> 1028
+        CustomWorldMat.SHIPYARD_GRANITE_QUAY -> 1029
+        CustomWorldMat.SHIPYARD_SAILCLOTH -> 1030
+        CustomWorldMat.HARBOR_VERDIGRIS_COPPER -> 1031
+        CustomWorldMat.HARBOR_LIGHTHOUSE_STONE -> 1032
+        CustomWorldMat.KONTOR_GUILD_STONE -> 1033
+        CustomWorldMat.KONTOR_MOSAIC_PLAZA -> 1034
+        CustomWorldMat.NATURAL_ROCK -> 1035
     }
 
     private fun releaseWorldGpuBuffers() {
@@ -693,6 +694,8 @@ class WorldExpansionRenderer {
                     isCropPlants -> -0.052f
                     isPastureGrass -> -0.048f
                     isTreeLeaves -> 0.068f
+                    chunk.customMat == CustomWorldMat.AMAZON_CANOPY -> 0.052f
+                    chunk.customMat == CustomWorldMat.SHIPYARD_SAILCLOTH -> 0.028f
                     isFoliage -> 0.048f
                     isNone && chunk.mat == MatId.WHEAT_GOLD -> 0.028f
                     else -> 0f
@@ -841,6 +844,8 @@ class WorldExpansionRenderer {
     ) {
         val pbr = pbrGl ?: return
         if (terrainVbos.isEmpty()) return
+        val needsWrapClip = clipMinX > -1e8f || clipMaxX < 1e8f
+        val th = (if (needsWrapClip) terrainClipHandles else terrainFastHandles) ?: return
 
         // 1. Lazy-bind Terrain & Props PBR program + 8 PBR textures only when at least one chunk is visible in this pass
         val stride = VERTEX_FLOATS * 4
@@ -854,14 +859,14 @@ class WorldExpansionRenderer {
             GLES20.glDepthMask(true)
             GLES20.glDisable(GLES20.GL_BLEND)
 
-            GLES20.glUseProgram(terrainProgram)
-            GLES20.glUniformMatrix4fv(tUVp, 1, false, vpMat, 0)
-            GLES20.glUniform3f(tUCamPos, camX, camY, camZ)
-            GLES20.glUniform1f(tUTime, elapsed)
-            GLES20.glUniform4f(tUWeatherA, weather.overcast, weather.wetness, weather.snowAccum, weather.fogBoost)
-            GLES20.glUniform4f(tUWeatherB, weather.lightningFlash, weather.windMult, weather.rainIntensity, weather.snowIntensity)
-            GLES20.glUniform4f(tUSeason, season.spring, season.summer, season.autumn, season.winter)
-            if (tUWrapClipX >= 0) GLES20.glUniform2f(tUWrapClipX, clipMinX, clipMaxX)
+            GLES20.glUseProgram(th.program)
+            GLES20.glUniformMatrix4fv(th.uVp, 1, false, vpMat, 0)
+            GLES20.glUniform3f(th.uCamPos, camX, camY, camZ)
+            GLES20.glUniform1f(th.uTime, elapsed)
+            GLES20.glUniform4f(th.uWeatherA, weather.overcast, weather.wetness, weather.snowAccum, weather.fogBoost)
+            GLES20.glUniform4f(th.uWeatherB, weather.lightningFlash, weather.windMult, weather.rainIntensity, weather.snowIntensity)
+            GLES20.glUniform4f(th.uSeason, season.spring, season.summer, season.autumn, season.winter)
+            if (th.uWrapClipX >= 0) GLES20.glUniform2f(th.uWrapClipX, clipMinX, clipMaxX)
 
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, pbr.grassDiffTex)
@@ -880,10 +885,10 @@ class WorldExpansionRenderer {
             GLES20.glActiveTexture(GLES20.GL_TEXTURE7)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, pbr.foliageBrTex)
 
-            GLES20.glEnableVertexAttribArray(tAPos)
-            GLES20.glEnableVertexAttribArray(tANorm)
-            GLES20.glEnableVertexAttribArray(tACol)
-            GLES20.glEnableVertexAttribArray(tAMatParams)
+            GLES20.glEnableVertexAttribArray(th.aPos)
+            GLES20.glEnableVertexAttribArray(th.aNorm)
+            GLES20.glEnableVertexAttribArray(th.aCol)
+            GLES20.glEnableVertexAttribArray(th.aMatParams)
         }
 
         // 1a. Draw spatially tiled multi-continent PBR terrain rings (hierarchical frustum-culled + backface-culled + shared VBO)
@@ -901,11 +906,11 @@ class WorldExpansionRenderer {
                         ensureTerrainStateBound()
                         GLES20.glEnable(GLES20.GL_CULL_FACE)
                         GLES20.glCullFace(GLES20.GL_BACK)
-                        GLES20.glUniform1f(tUPropsMode, 0f)
+                        GLES20.glUniform1f(th.uPropsMode, 0f)
                         terrainModeSet = true
                     }
                     if (chunk.vboId != boundVbo) {
-                        bindTerrainVboAttribs(chunk.vboId, stride)
+                        bindTerrainVboAttribs(th, chunk.vboId, stride)
                         boundVbo = chunk.vboId
                     }
                     GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, chunk.iboId)
@@ -933,11 +938,11 @@ class WorldExpansionRenderer {
                     if (!propsModeSet) {
                         ensureTerrainStateBound()
                         GLES20.glDisable(GLES20.GL_CULL_FACE)
-                        GLES20.glUniform1f(tUPropsMode, 1f)
+                        GLES20.glUniform1f(th.uPropsMode, 1f)
                         propsModeSet = true
                     }
                     if (chunk.vboId != boundVbo) {
-                        bindTerrainVboAttribs(chunk.vboId, stride)
+                        bindTerrainVboAttribs(th, chunk.vboId, stride)
                         boundVbo = chunk.vboId
                     }
                     GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, chunk.iboId)
@@ -948,10 +953,10 @@ class WorldExpansionRenderer {
 
         if (terrainStateBound) {
             GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
-            GLES20.glDisableVertexAttribArray(tAPos)
-            GLES20.glDisableVertexAttribArray(tANorm)
-            GLES20.glDisableVertexAttribArray(tACol)
-            GLES20.glDisableVertexAttribArray(tAMatParams)
+            GLES20.glDisableVertexAttribArray(th.aPos)
+            GLES20.glDisableVertexAttribArray(th.aNorm)
+            GLES20.glDisableVertexAttribArray(th.aCol)
+            GLES20.glDisableVertexAttribArray(th.aMatParams)
         }
 
         // 1c. Draw soft directional afternoon sun shadows (early-out in high orbit + lazy GL state bind)
@@ -1047,6 +1052,25 @@ class WorldExpansionRenderer {
                 GLES20.glUniform4f(oUWeatherB, weather.lightningFlash, weather.windMult, weather.rainIntensity, weather.snowIntensity)
                 GLES20.glUniform4f(oUSeason, season.spring, season.summer, season.autumn, season.winter)
                 if (oUWrapClipX >= 0) GLES20.glUniform2f(oUWrapClipX, clipMinX, clipMaxX)
+                if (oUAmazonBounds >= 0) {
+                    val amazonWaterActive = !WorldGeography.isTemperateUnifiedStyle &&
+                        !WorldGeography.isDonutContinentMode &&
+                        !WorldGeography.isFourContinentsMode &&
+                        !WorldGeography.isCentralSeaMode &&
+                        !WorldGeography.isRealEarthMode &&
+                        !WorldGeography.isSupercontinentMode
+                    if (amazonWaterActive) {
+                        GLES20.glUniform4f(
+                            oUAmazonBounds,
+                            WorldGeography.TIER7_MIN_X,
+                            WorldGeography.TIER7_MAX_X,
+                            WorldGeography.TIER7_MIN_Z,
+                            WorldGeography.TIER7_MAX_Z
+                        )
+                    } else {
+                        GLES20.glUniform4f(oUAmazonBounds, 1e9f, -1e9f, 1e9f, -1e9f)
+                    }
+                }
 
                 GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, bathyTexId)
@@ -1120,6 +1144,19 @@ class WorldExpansionRenderer {
                 customMatLookup[CustomWorldMat.VINEYARD_TUSCAN_STONE.ordinal] = pbr.vineyardTuscanStoneMat
                 customMatLookup[CustomWorldMat.VINEYARD_TERRACOTTA_TILE.ordinal] = pbr.vineyardTerracottaTileMat
                 customMatLookup[CustomWorldMat.VINEYARD_GRAPE_FOLIAGE.ordinal] = pbr.vineyardGrapeFoliageMat
+                customMatLookup[CustomWorldMat.WINERY_OAK_STAVE.ordinal] = pbr.wineryOakStaveMat
+                customMatLookup[CustomWorldMat.WINERY_COPPER_STILL.ordinal] = pbr.wineryCopperStillMat
+                customMatLookup[CustomWorldMat.WINERY_CHATEAU_STONE.ordinal] = pbr.wineryChateauStoneMat
+                customMatLookup[CustomWorldMat.AMAZON_CANOPY.ordinal] = pbr.amazonCanopyMat
+                customMatLookup[CustomWorldMat.AMAZON_MOSSY_BARK.ordinal] = pbr.amazonBarkMat
+                customMatLookup[CustomWorldMat.SHIPYARD_OAK_HULL.ordinal] = pbr.shipyardOakHullMat
+                customMatLookup[CustomWorldMat.SHIPYARD_GRANITE_QUAY.ordinal] = pbr.shipyardGraniteQuayMat
+                customMatLookup[CustomWorldMat.SHIPYARD_SAILCLOTH.ordinal] = pbr.shipyardSailclothMat
+                customMatLookup[CustomWorldMat.HARBOR_VERDIGRIS_COPPER.ordinal] = pbr.harborVerdigrisCopperMat
+                customMatLookup[CustomWorldMat.HARBOR_LIGHTHOUSE_STONE.ordinal] = pbr.harborLighthouseStoneMat
+                customMatLookup[CustomWorldMat.KONTOR_GUILD_STONE.ordinal] = pbr.kontorGuildStoneMat
+                customMatLookup[CustomWorldMat.KONTOR_MOSAIC_PLAZA.ordinal] = pbr.kontorMosaicPlazaMat
+                customMatLookup[CustomWorldMat.NATURAL_ROCK.ordinal] = pbr.naturalRockMat
             }
         }
     }
@@ -1206,18 +1243,12 @@ class WorldExpansionRenderer {
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
     }
 
-    private fun bindTerrainVboAttribs(vboId: Int, stride: Int) {
+    private fun bindTerrainVboAttribs(th: TerrainShaderHandles, vboId: Int, stride: Int) {
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboId)
-        GLES20.glVertexAttribPointer(tAPos, 3, GLES20.GL_FLOAT, false, stride, 0)
-        GLES20.glVertexAttribPointer(tANorm, 3, GLES20.GL_FLOAT, false, stride, 3 * 4)
-        GLES20.glVertexAttribPointer(tACol, 3, GLES20.GL_FLOAT, false, stride, 6 * 4)
-        GLES20.glVertexAttribPointer(tAMatParams, 4, GLES20.GL_FLOAT, false, stride, 9 * 4)
-    }
-
-    private fun drawIndexedChunk(chunk: IndexedVbo, stride: Int) {
-        bindTerrainVboAttribs(chunk.vboId, stride)
-        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, chunk.iboId)
-        GLES20.glDrawElements(GLES20.GL_TRIANGLES, chunk.indexCount, GLES20.GL_UNSIGNED_SHORT, 0)
+        GLES20.glVertexAttribPointer(th.aPos, 3, GLES20.GL_FLOAT, false, stride, 0)
+        GLES20.glVertexAttribPointer(th.aNorm, 3, GLES20.GL_FLOAT, false, stride, 3 * 4)
+        GLES20.glVertexAttribPointer(th.aCol, 3, GLES20.GL_FLOAT, false, stride, 6 * 4)
+        GLES20.glVertexAttribPointer(th.aMatParams, 4, GLES20.GL_FLOAT, false, stride, 9 * 4)
     }
 
     private fun computeBoundingSphere(verts: FloatArray, pad: Float): FloatArray {
@@ -1312,6 +1343,11 @@ class WorldExpansionRenderer {
         val id = GLES20.glCreateShader(type)
         GLES20.glShaderSource(id, src)
         GLES20.glCompileShader(id)
+        val status = IntArray(1)
+        GLES20.glGetShaderiv(id, GLES20.GL_COMPILE_STATUS, status, 0)
+        if (status[0] == 0) {
+            android.util.Log.e("WorldExpansionRenderer", "Shader compile failed (type=$type): ${GLES20.glGetShaderInfoLog(id)}")
+        }
         return id
     }
 
@@ -1322,6 +1358,11 @@ class WorldExpansionRenderer {
         GLES20.glAttachShader(p, vsId)
         GLES20.glAttachShader(p, fsId)
         GLES20.glLinkProgram(p)
+        val status = IntArray(1)
+        GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, status, 0)
+        if (status[0] == 0) {
+            android.util.Log.e("WorldExpansionRenderer", "Program link failed: ${GLES20.glGetProgramInfoLog(p)}")
+        }
         GLES20.glDeleteShader(vsId)
         GLES20.glDeleteShader(fsId)
         return p
@@ -3270,6 +3311,52 @@ class WorldExpansionRenderer {
                 shadows.addTreeShadow(x, z, 2.55f * s, 1.35f)
             }
 
+            fun addAmazonKapokGiant(x: Float, y0: Float, z: Float, s: Float, rot: Float) {
+                forest.addAmazonKapokGiant(x, y0, z, s, rot, treeSeed++)
+                shadows.addTreeShadow(x, z, 3.25f * s, 1.28f)
+            }
+
+            fun addAmazonCanopyTree(x: Float, y0: Float, z: Float, s: Float, rot: Float, r: Float, g: Float, b: Float) {
+                forest.addAmazonCanopyTree(x, y0, z, s, rot, treeSeed++, r, g, b)
+                shadows.addTreeShadow(x, z, 2.65f * s, 1.34f)
+            }
+
+            fun addAmazonStiltMangrove(x: Float, y0: Float, z: Float, s: Float, rot: Float) {
+                forest.addAmazonStiltMangrove(x, y0, z, s, rot, treeSeed++)
+                shadows.addTreeShadow(x, z, 2.25f * s, 1.36f)
+            }
+
+            fun addAmazonAcaiPalm(x: Float, y0: Float, z: Float, s: Float, rot: Float) {
+                forest.addAmazonAcaiPalm(x, y0, z, s, rot, treeSeed++)
+                shadows.addTreeShadow(x, z, 1.78f * s, 1.44f)
+            }
+
+            fun addAmazonGiantFern(x: Float, y0: Float, z: Float, s: Float, rot: Float) {
+                forest.addAmazonGiantFern(x, y0, z, s, rot, treeSeed++)
+                shadows.addTreeShadow(x, z, 1.42f * s, 1.30f)
+            }
+
+            fun addAmazonCanopyGrove(x: Float, y0: Float, z: Float, s: Float, rot: Float) {
+                forest.addAmazonCanopyGrove(x, y0, z, s, rot, treeSeed++)
+                shadows.addTreeShadow(x, z, 3.85f * s, 1.24f)
+            }
+
+            fun addAmazonMacawFlock(x: Float, y: Float, z: Float, s: Float, rot: Float) {
+                forest.addAmazonMacawFlock(x, y, z, s, rot, treeSeed++)
+            }
+
+            fun addAmazonCaiman(x: Float, y0: Float, z: Float, s: Float, rot: Float) {
+                forest.addAmazonCaiman(x, y0, z, s, rot, treeSeed++)
+            }
+
+            fun addAmazonPinkDolphin(x: Float, waterY: Float, z: Float, s: Float, rot: Float) {
+                forest.addAmazonPinkDolphin(x, waterY, z, s, rot, treeSeed++)
+            }
+
+            fun addVictoriaLilyPad(x: Float, waterY: Float, z: Float, s: Float, rot: Float, withFlower: Boolean) {
+                forest.addVictoriaLilyPad(x, waterY, z, s, rot, treeSeed++, withFlower)
+            }
+
             fun addSavannaAcacia(x: Float, y0: Float, z: Float, s: Float, rot: Float) {
                 forest.addSavannaAcacia(x, y0, z, s, rot, treeSeed++)
                 shadows.addTreeShadow(x, z, 2.45f * s, 1.32f)
@@ -3526,16 +3613,65 @@ class WorldExpansionRenderer {
                         }
                     }
                     WorldBiome.TROPICAL_RAINFOREST -> {
-                        val sc = (5.4f + rng.nextFloat() * 4.8f) * scaleBase
-                        addJungleTree(
-                            x, gy - 1.5f, z, sc, rot,
-                            0.76f + rng.nextFloat() * 0.16f,
-                            1.00f + rng.nextFloat() * 0.14f,
-                            0.72f + rng.nextFloat() * 0.12f
-                        )
+                        val inAmazonBox = !WorldGeography.isTemperateUnifiedStyle &&
+                            x in WorldGeography.TIER7_MIN_X..WorldGeography.TIER7_MAX_X &&
+                            z in WorldGeography.TIER7_MIN_Z..WorldGeography.TIER7_MAX_Z
+                        if (inAmazonBox) {
+                            val roll = rng.nextFloat()
+                            when {
+                                roll < 0.24f -> {
+                                    val sc = (6.2f + rng.nextFloat() * 4.8f) * scaleBase
+                                    addAmazonKapokGiant(x, gy - 1.8f, z, sc, rot)
+                                }
+                                roll < 0.68f -> {
+                                    val sc = (5.4f + rng.nextFloat() * 4.4f) * scaleBase
+                                    addAmazonCanopyTree(
+                                        x, gy - 1.5f, z, sc, rot,
+                                        0.68f + rng.nextFloat() * 0.16f,
+                                        1.00f + rng.nextFloat() * 0.14f,
+                                        0.62f + rng.nextFloat() * 0.12f
+                                    )
+                                }
+                                roll < 0.86f -> {
+                                    val sc = (5.2f + rng.nextFloat() * 3.8f) * scaleBase
+                                    addAmazonAcaiPalm(x, gy - 1.1f, z, sc, rot)
+                                }
+                                else -> {
+                                    val sc = (4.6f + rng.nextFloat() * 3.2f) * scaleBase
+                                    addAmazonGiantFern(x, gy - 0.8f, z, sc, rot)
+                                }
+                            }
+                        } else {
+                            val sc = (5.4f + rng.nextFloat() * 4.8f) * scaleBase
+                            addJungleTree(
+                                x, gy - 1.5f, z, sc, rot,
+                                0.76f + rng.nextFloat() * 0.16f,
+                                1.00f + rng.nextFloat() * 0.14f,
+                                0.72f + rng.nextFloat() * 0.12f
+                            )
+                        }
                     }
                     WorldBiome.WETLAND_MARSH -> {
-                        if (rng.nextFloat() < 0.64f) {
+                        val inAmazonBox = !WorldGeography.isTemperateUnifiedStyle &&
+                            x in WorldGeography.TIER7_MIN_X..WorldGeography.TIER7_MAX_X &&
+                            z in WorldGeography.TIER7_MIN_Z..WorldGeography.TIER7_MAX_Z
+                        if (inAmazonBox) {
+                            val roll = rng.nextFloat()
+                            when {
+                                roll < 0.56f -> {
+                                    val sc = (5.2f + rng.nextFloat() * 3.8f) * scaleBase
+                                    addAmazonStiltMangrove(x, gy - 1.2f, z, sc, rot)
+                                }
+                                roll < 0.80f -> {
+                                    val sc = (4.8f + rng.nextFloat() * 3.4f) * scaleBase
+                                    addAmazonAcaiPalm(x, gy - 1.0f, z, sc, rot)
+                                }
+                                else -> {
+                                    val sc = (4.4f + rng.nextFloat() * 3.0f) * scaleBase
+                                    addAmazonGiantFern(x, gy - 0.8f, z, sc, rot)
+                                }
+                            }
+                        } else if (rng.nextFloat() < 0.64f) {
                             val sc = (4.6f + rng.nextFloat() * 4.0f) * scaleBase
                             addJungleTree(x, gy - 1.1f, z, sc, rot, 0.82f, 0.98f, 0.75f)
                         }
@@ -3590,7 +3726,16 @@ class WorldExpansionRenderer {
                         if (!WorldGeography.isTemperateUnifiedStyle) {
                             val inNordheimBox = x in WorldGeography.TIER4_MIN_X..WorldGeography.TIER4_MAX_X &&
                                 z in WorldGeography.TIER4_MIN_Z..WorldGeography.TIER4_MAX_Z
-                            if (!inNordheimBox && (abs(x) > 6600f || abs(z) > 5400f) && rng.nextFloat() < 0.28f) {
+                            val inAmazonBox = x in WorldGeography.TIER7_MIN_X..WorldGeography.TIER7_MAX_X &&
+                                z in WorldGeography.TIER7_MIN_Z..WorldGeography.TIER7_MAX_Z
+                            if (inAmazonBox && rng.nextFloat() < 0.46f) {
+                                val sc = (4.8f + rng.nextFloat() * 3.4f) * scaleBase
+                                if (rng.nextFloat() < 0.54f) {
+                                    addAmazonStiltMangrove(x, gy - 0.9f, z, sc, rot)
+                                } else {
+                                    addAmazonAcaiPalm(x, gy - 0.8f, z, sc, rot)
+                                }
+                            } else if (!inNordheimBox && (abs(x) > 6600f || abs(z) > 5400f) && rng.nextFloat() < 0.28f) {
                                 val sc = (4.5f + rng.nextFloat() * 3.4f) * scaleBase
                                 addOasisPalm(x, gy - 0.8f, z, sc, rot)
                             }
@@ -3642,6 +3787,218 @@ class WorldExpansionRenderer {
                     val x = box[0] + rng.nextFloat() * spanX
                     val z = box[2] + rng.nextFloat() * spanZ
                     placeOuterBiomeProp(x, z, scaleBase = 1.38f)
+                }
+            }
+
+            // =========================================================================
+            // D2. ULTRA-PRECISION AMAZON RAINFOREST PASS (EASTERN CONTINENT TIER7)
+            // Conforms 100% to the existing landmass silhouette & island coastlines while
+            // blanketing every island with dense multi-tier Amazon emergent Kapok giants,
+            // broadleaf canopy, multi-stem Açaí palms, scarlet Heliconia giant ferns,
+            // riverbank stilt-root mangroves, and floating giant Victoria Amazonica lilies!
+            // =========================================================================
+            val isNineContinentsAmazon = !WorldGeography.isTemperateUnifiedStyle &&
+                !WorldGeography.isDonutContinentMode &&
+                !WorldGeography.isFourContinentsMode &&
+                !WorldGeography.isCentralSeaMode &&
+                !WorldGeography.isRealEarthMode &&
+                !WorldGeography.isSupercontinentMode
+            if (isNineContinentsAmazon) {
+                val amMinX = WorldGeography.TIER7_MIN_X + 260f
+                val amMaxX = WorldGeography.TIER7_MAX_X - 260f
+                val amMinZ = WorldGeography.TIER7_MIN_Z + 260f
+                val amMaxZ = WorldGeography.TIER7_MAX_Z - 260f
+                val amSpanX = amMaxX - amMinX
+                val amSpanZ = amMaxZ - amMinZ
+
+                // 1. Unbroken Multi-Tier Amazon Rainforest Canopy Sea conforming strictly to TIER7's existing landmass
+                for (i in 0 until 1750) {
+                    val x = amMinX + rng.nextFloat() * amSpanX
+                    val z = amMinZ + rng.nextFloat() * amSpanZ
+                    if (WorldGeography.isInsideSpecializedTerrainZone(x, z)) continue
+                    if (WorldGeography.isNearAnyExpandedRiver(x, z, 18f)) continue
+                    val s = WorldGeography.sampleTerrain(x, z)
+                    if (s.waterDepth > 0f || s.height < 3.6f) continue
+                    val gy = WorldGeography.renderedTerrainY(x, z)
+                    val rot = rng.nextFloat() * TWO_PI
+                    val roll = rng.nextFloat()
+                    when {
+                        s.biome == WorldBiome.WETLAND_MARSH || s.height < 9.5f -> {
+                            val sc = 6.6f + rng.nextFloat() * 4.8f
+                            if (roll < 0.54f) {
+                                addAmazonStiltMangrove(x, gy - 1.2f, z, sc, rot)
+                            } else if (roll < 0.80f) {
+                                addAmazonAcaiPalm(x, gy - 1.0f, z, sc, rot)
+                            } else {
+                                addAmazonGiantFern(x, gy - 0.8f, z, sc * 0.94f, rot)
+                            }
+                        }
+                        roll < 0.36f -> {
+                            // Billowing multi-crown canopy grove stitching the emerald Amazon sea together
+                            val sc = 9.2f + rng.nextFloat() * 6.8f
+                            addAmazonCanopyGrove(x, gy - 2.2f, z, sc, rot)
+                        }
+                        roll < 0.58f -> {
+                            // Towering emergent Kapok giant piercing high above the rainforest canopy
+                            val sc = 9.6f + rng.nextFloat() * 7.2f
+                            addAmazonKapokGiant(x, gy - 2.2f, z, sc, rot)
+                        }
+                        roll < 0.80f -> {
+                            val sc = 7.6f + rng.nextFloat() * 5.8f
+                            addAmazonCanopyTree(
+                                x, gy - 1.6f, z, sc, rot,
+                                0.54f + rng.nextFloat() * 0.16f,
+                                0.90f + rng.nextFloat() * 0.18f,
+                                0.46f + rng.nextFloat() * 0.14f
+                            )
+                        }
+                        roll < 0.92f -> {
+                            val sc = 6.8f + rng.nextFloat() * 5.0f
+                            addAmazonAcaiPalm(x, gy - 1.1f, z, sc, rot)
+                        }
+                        else -> {
+                            val sc = 5.8f + rng.nextFloat() * 4.0f
+                            addAmazonGiantFern(x, gy - 0.8f, z, sc, rot)
+                        }
+                    }
+                }
+
+                // 2. All 4 Winding Amazon Rivers (Mainstem, Rio Negro, Tapajós, Xingu):
+                //    Dense Mangrove Walls, Victoria Water Lilies, Basking Caimans & Pink River Dolphins
+                for (river in WorldGeography.expandedRivers) {
+                    if (river.id != "river_verdantia_amazon" &&
+                        river.id != "river_verdantia_north" &&
+                        river.id != "river_verdantia_tapajos" &&
+                        river.id != "river_verdantia_xingu"
+                    ) continue
+                    val bankSteps = 58
+                    for (st in 0 until bankSteps) {
+                        val t = 0.04f + (st.toFloat() / bankSteps) * 0.91f
+                        val cx = river.pointXAt(t)
+                        val cz = river.pointZAt(t)
+                        val ang = river.tangentAngleAt(t)
+                        val nx = -sin(ang)
+                        val nz = cos(ang)
+                        val hw = river.effectiveHalfWidthAt(t)
+                        val wy = river.waterYAtT(t)
+
+                        for (side in floatArrayOf(-1f, 1f)) {
+                            val bankDist = hw * (1.03f + rng.nextFloat() * 0.26f)
+                            val bx = cx + nx * side * bankDist
+                            val bz = cz + nz * side * bankDist
+                            val bs = WorldGeography.sampleTerrain(bx, bz)
+                            if (bs.waterDepth <= 0.28f && bs.height > wy - 1.2f && !WorldGeography.isInsideSpecializedTerrainZone(bx, bz)) {
+                                val bgy = WorldGeography.renderedTerrainY(bx, bz)
+                                val bRot = ang + (if (side > 0f) -1.5f else 1.5f) + (rng.nextFloat() - 0.5f) * 0.9f
+                                val roll = rng.nextFloat()
+                                if (roll < 0.56f) {
+                                    addAmazonStiltMangrove(bx, bgy - 0.8f, bz, 5.8f + rng.nextFloat() * 4.0f, bRot)
+                                } else if (roll < 0.82f) {
+                                    addAmazonAcaiPalm(bx, bgy - 0.8f, bz, 6.2f + rng.nextFloat() * 3.8f, bRot)
+                                } else {
+                                    addAmazonGiantFern(bx, bgy - 0.5f, bz, 5.0f + rng.nextFloat() * 2.8f, bRot)
+                                }
+                                // Basking Black Caiman on muddy/sandy Amazon riverbanks!
+                                if (st % 9 == 2 && side > 0f) {
+                                    val cDist = hw * 0.98f
+                                    val gxC = cx + nx * side * cDist
+                                    val gzC = cz + nz * side * cDist
+                                    val cs = WorldGeography.sampleTerrain(gxC, gzC)
+                                    if (cs.waterDepth <= 0.35f) {
+                                        addAmazonCaiman(
+                                            gxC, WorldGeography.renderedTerrainY(gxC, gzC), gzC,
+                                            4.8f + rng.nextFloat() * 2.4f, bRot + 0.45f
+                                        )
+                                    }
+                                }
+                            }
+
+                            if ((st + (if (side > 0f) 1 else 0)) % 2 == 0) {
+                                val lilyDist = hw * (0.44f + rng.nextFloat() * 0.38f)
+                                val lx = cx + nx * side * lilyDist
+                                val lz = cz + nz * side * lilyDist
+                                val ls = WorldGeography.sampleTerrain(lx, lz)
+                                if (ls.waterDepth > 0.15f) {
+                                    val padScale = 8.2f + rng.nextFloat() * 5.8f
+                                    addVictoriaLilyPad(lx, wy, lz, padScale, rng.nextFloat() * TWO_PI, withFlower = rng.nextFloat() < 0.68f)
+                                    val cAng = rng.nextFloat() * TWO_PI
+                                    val cDist = padScale * (1.35f + rng.nextFloat() * 0.45f)
+                                    val lx2 = lx + cos(cAng) * cDist
+                                    val lz2 = lz + sin(cAng) * cDist
+                                    if (WorldGeography.sampleTerrain(lx2, lz2).waterDepth > 0.15f) {
+                                        addVictoriaLilyPad(lx2, wy, lz2, padScale * 0.68f, rng.nextFloat() * TWO_PI, withFlower = rng.nextFloat() < 0.48f)
+                                    }
+                                }
+                            }
+                        }
+
+                        // Surfacing Pink Amazon River Dolphins (Boto) swimming along the main channel!
+                        if (st % 11 == 5) {
+                            val dOff = (rng.nextFloat() - 0.5f) * hw * 0.42f
+                            val dxP = cx + nx * dOff
+                            val dzP = cz + nz * dOff
+                            if (WorldGeography.sampleTerrain(dxP, dzP).waterDepth > 0.30f) {
+                                addAmazonPinkDolphin(dxP, wy, dzP, 4.4f + rng.nextFloat() * 1.8f, ang + (rng.nextFloat() - 0.5f) * 0.4f)
+                            }
+                        }
+                    }
+                }
+
+                // 3. Amazon Oxbow & Victoria Lily Lakes — Dense Water Lily Mats, Mangroves, Caimans & Pink Dolphins
+                for (lake in WorldGeography.expandedLakes) {
+                    if (lake.id != "lake_verdantia_emerald" && lake.id != "lake_verdantia_lagoon") continue
+                    val wy = lake.waterY
+                    for (li in 0 until 52) {
+                        val ang = (li.toFloat() / 52f) * TWO_PI + (rng.nextFloat() - 0.5f) * 0.14f
+                        val dPier = abs(sin((ang - lake.pierAngle) * 0.5f))
+                        if (dPier < 0.16f) continue
+                        val rimT = 0.24f + rng.nextFloat() * 0.60f
+                        val lx = lake.shorePointX(ang, rimT)
+                        val lz = lake.shorePointZ(ang, rimT)
+                        val ls = WorldGeography.sampleTerrain(lx, lz)
+                        if (ls.waterDepth > 0.12f) {
+                            val padScale = 7.8f + rng.nextFloat() * 6.2f
+                            addVictoriaLilyPad(lx, wy, lz, padScale, rng.nextFloat() * TWO_PI, withFlower = rng.nextFloat() < 0.74f)
+                        }
+                    }
+                    // Pair of Pink River Dolphins surfacing in the calm oxbow lake center
+                    for (di in 0 until 3) {
+                        val dAng = di * 2.1f + 0.6f
+                        val dxP = lake.shorePointX(dAng, 0.32f)
+                        val dzP = lake.shorePointZ(dAng, 0.32f)
+                        if (WorldGeography.sampleTerrain(dxP, dzP).waterDepth > 0.25f) {
+                            addAmazonPinkDolphin(dxP, wy, dzP, 4.6f + di * 0.5f, dAng + 1.4f)
+                        }
+                    }
+                    for (mi in 0 until 24) {
+                        val ang = (mi.toFloat() / 24f) * TWO_PI + rng.nextFloat() * 0.16f
+                        val dPier = abs(sin((ang - lake.pierAngle) * 0.5f))
+                        if (dPier < 0.22f) continue
+                        val mx = lake.shorePointX(ang, 1.04f + rng.nextFloat() * 0.14f)
+                        val mz = lake.shorePointZ(ang, 1.04f + rng.nextFloat() * 0.14f)
+                        val ms = WorldGeography.sampleTerrain(mx, mz)
+                        if (ms.waterDepth <= 0.3f && ms.height > wy - 0.8f) {
+                            val mgy = WorldGeography.renderedTerrainY(mx, mz)
+                            if (mi % 6 == 0) {
+                                addAmazonCaiman(mx, mgy, mz, 4.8f + rng.nextFloat() * 2.2f, ang + 1.6f)
+                            } else if (mi % 3 == 0) {
+                                addAmazonGiantFern(mx, mgy - 0.5f, mz, 4.8f + rng.nextFloat() * 2.6f, rng.nextFloat() * TWO_PI)
+                            } else {
+                                addAmazonStiltMangrove(mx, mgy - 0.8f, mz, 5.2f + rng.nextFloat() * 3.4f, rng.nextFloat() * TWO_PI)
+                            }
+                        }
+                    }
+                }
+
+                // 4. Vibrant Scarlet & Blue-and-Gold Amazon Macaw Flocks gliding over the emerald canopy!
+                for (fi in 0 until 42) {
+                    val fx = amMinX + rng.nextFloat() * amSpanX
+                    val fz = amMinZ + rng.nextFloat() * amSpanZ
+                    val fs = WorldGeography.sampleTerrain(fx, fz)
+                    if (fs.waterDepth > 0f && !WorldGeography.isNearAnyExpandedRiver(fx, fz, 180f)) continue
+                    val fgy = WorldGeography.renderedTerrainY(fx, fz)
+                    val flyY = max(fgy, 0f) + 42f + rng.nextFloat() * 30f
+                    addAmazonMacawFlock(fx, flyY, fz, 4.2f + rng.nextFloat() * 2.2f, rng.nextFloat() * TWO_PI)
                 }
             }
 
@@ -3917,7 +4274,9 @@ class WorldExpansionRenderer {
             uniform vec4 uWeatherA;
             uniform vec4 uWeatherB;
             uniform vec4 uSeason;
+            #ifdef USE_WRAP_CLIP
             uniform vec2 uWrapClipX;
+            #endif
             varying vec3 vWorldPos;
             varying vec3 vNormal;
             varying vec3 vColor;
@@ -3934,7 +4293,9 @@ class WorldExpansionRenderer {
             }
 
             void main() {
+                #ifdef USE_WRAP_CLIP
                 if (vWorldPos.x < uWrapClipX.x || vWorldPos.x > uWrapClipX.y) discard;
+                #endif
                 vec3 toCam = uCamPos - vWorldPos;
                 float dist = length(toCam);
                 vec3 V = toCam / max(dist, 0.001);
@@ -4250,7 +4611,9 @@ class WorldExpansionRenderer {
                         + vec3(2.04, 1.48, 0.96) * sAutumn
                         + vec3(1.56, 1.66, 1.88) * sWinter;
                 }
-                vec3 sunCol = mix(baseSunCol, vec3(0.38, 0.43, 0.52), effOvercast * 0.82);
+                vec3 sunCol = (effOvercast > 0.001)
+                    ? mix(baseSunCol, vec3(0.38, 0.43, 0.52), effOvercast * 0.82)
+                    : baseSunCol;
                 vec3 diffuse = albedo * sunCol * ndotl;
 
                 // Physically-inspired GGX specular + Schlick Fresnel sheen (identical to MAIN_FS!)
@@ -4272,7 +4635,8 @@ class WorldExpansionRenderer {
                     float translu = vMatParams.y;
                     if (translu > 0.01) {
                         vec3 backDir = normalize(-L + N * 0.38);
-                        float backGlow = pow(clamp(dot(V, backDir), 0.0, 1.0), 2.8);
+                        float bg = clamp(dot(V, backDir), 0.0, 1.0);
+                        float backGlow = (bg * bg) * sqrt(bg * sqrt(bg));
                         sss = albedo * vec3(1.25, 1.12, 0.58) * (backGlow * translu * 0.72 * (1.0 - wOvercast * 0.72));
                     }
                 } else {
@@ -4340,44 +4704,61 @@ class WorldExpansionRenderer {
                         + vec3(0.15, 0.10, 0.05) * sAutumn
                         + vec3(0.22, 0.26, 0.33) * sWinter;
                 }
-                vec3 overcastSkyFill = mix(vec3(0.30, 0.35, 0.42), vec3(0.46, 0.52, 0.60), wSnowFall * 0.75 + wFogBoost * 0.35);
-                vec3 skyFill = mix(baseSkyFill, overcastSkyFill, effOvercast);
-                vec3 overcastGroundB = mix(vec3(0.11, 0.12, 0.14), vec3(0.26, 0.30, 0.36), effSnow * 0.85);
-                vec3 groundBounce = mix(baseGroundB, overcastGroundB, max(effOvercast, effSnow * (1.0 - orbitalClear * 0.65)));
+                vec3 skyFill = baseSkyFill;
+                vec3 envCol = vec3(0.32, 0.40, 0.52);
+                if (effOvercast > 0.001) {
+                    vec3 overcastSkyFill = mix(vec3(0.30, 0.35, 0.42), vec3(0.46, 0.52, 0.60), wSnowFall * 0.75 + wFogBoost * 0.35);
+                    skyFill = mix(baseSkyFill, overcastSkyFill, effOvercast);
+                    envCol = mix(envCol, vec3(0.42, 0.48, 0.56), effOvercast);
+                }
+                vec3 groundBounce = baseGroundB;
+                float gbMix = max(effOvercast, effSnow * (1.0 - orbitalClear * 0.65));
+                if (gbMix > 0.001) {
+                    vec3 overcastGroundB = mix(vec3(0.11, 0.12, 0.14), vec3(0.26, 0.30, 0.36), effSnow * 0.85);
+                    groundBounce = mix(baseGroundB, overcastGroundB, gbMix);
+                }
                 vec3 hemiAmbient = mix(groundBounce, skyFill, hemiT) * albedo;
                 float nv1 = clamp(1.0 - ndotv, 0.0, 1.0);
                 float nv2 = nv1 * nv1;
                 float skyFresnel = (nv2 * nv2) * (1.0 - roughness) * 0.28 * (1.0 + wWet * 1.15);
-                vec3 envCol = mix(vec3(0.32, 0.40, 0.52), vec3(0.42, 0.48, 0.56), effOvercast);
                 vec3 envGlaze = envCol * skyFresnel * (0.45 + 0.55 * hemiT);
                 vec3 rim = albedo * vec3(0.11, 0.13, 0.17) * max(dot(N, vec3(0.648, 0.432, 0.627)), 0.0);
-                vec3 grassSheenTint = (uSeason.y < 0.999)
-                    ? (vec3(0.28, 0.36, 0.14) * sSpring + vec3(0.26, 0.32, 0.14) * uSeason.y + vec3(0.36, 0.24, 0.08) * sAutumn + vec3(0.18, 0.22, 0.26) * sWinter)
-                    : vec3(0.26, 0.32, 0.14);
-                vec3 grassSheen = albedo * grassSheenTint * (nv2 * nv1) * grassSheenMask * (0.30 + 0.70 * ndotl);
-                vec3 lightningLight = vec3(0.85, 0.94, 1.25) * wFlash * (0.42 + 0.58 * hemiT) * albedo;
-
-                vec3 hdr = hemiAmbient + envGlaze + diffuse + specular + sss + rim + grassSheen + lavaEmit + lightningLight;
+                vec3 hdr = hemiAmbient + envGlaze + diffuse + specular + sss + rim + lavaEmit;
+                if (grassSheenMask > 0.001) {
+                    vec3 grassSheenTint = (uSeason.y < 0.999)
+                        ? (vec3(0.28, 0.36, 0.14) * sSpring + vec3(0.26, 0.32, 0.14) * uSeason.y + vec3(0.36, 0.24, 0.08) * sAutumn + vec3(0.18, 0.22, 0.26) * sWinter)
+                        : vec3(0.26, 0.32, 0.14);
+                    hdr += albedo * grassSheenTint * (nv2 * nv1) * grassSheenMask * (0.30 + 0.70 * ndotl);
+                }
+                if (wFlash > 0.001) {
+                    hdr += vec3(0.85, 0.94, 1.25) * wFlash * (0.42 + 0.58 * hemiT) * albedo;
+                }
 
                 // Warm sunlit European aerial perspective haze matching MAIN_FS & sky horizon (lifts smoothly into crystal-clear planetary orbit)
                 float baseFogScale = 0.0021 / (1.0 + max(uCamPos.y - 90.0, 0.0) * 0.0045);
-                float fogScale = baseFogScale * (1.0 + wFogBoost * 2.55);
-                float fogDist = dist * fogScale;
+                float fogDist = dist * baseFogScale * (1.0 + wFogBoost * 2.55);
                 float maxFog = mix(0.36, 0.86, wFogBoost) * (1.0 - orbitalClear * 0.94);
-                float fogAmt = clamp(1.0 - exp(-(fogDist * fogDist)), 0.0, maxFog);
-                vec3 weatherFog = mix(vec3(0.64, 0.68, 0.72), vec3(0.34, 0.39, 0.46), clamp(wRain * 1.15, 0.0, 1.0));
-                weatherFog = mix(weatherFog, vec3(0.70, 0.75, 0.82), clamp(wSnowFall * 1.15, 0.0, 1.0));
-                weatherFog += vec3(0.34, 0.40, 0.54) * wFlash;
-                vec3 baseFogCol = vec3(0.60, 0.58, 0.50);
-                if (uSeason.y < 0.999) {
-                    baseFogCol = vec3(0.62, 0.65, 0.70) * sSpring
-                        + vec3(0.60, 0.58, 0.50) * uSeason.y
-                        + vec3(0.68, 0.54, 0.40) * sAutumn
-                        + vec3(0.66, 0.73, 0.82) * sWinter;
+                if (maxFog > 0.001 && fogDist > 0.01) {
+                    float fogAmt = clamp(1.0 - exp(-(fogDist * fogDist)), 0.0, maxFog);
+                    vec3 fogCol = vec3(0.60, 0.58, 0.50);
+                    if (uSeason.y < 0.999) {
+                        fogCol = vec3(0.62, 0.65, 0.70) * sSpring
+                            + vec3(0.60, 0.58, 0.50) * uSeason.y
+                            + vec3(0.68, 0.54, 0.40) * sAutumn
+                            + vec3(0.66, 0.73, 0.82) * sWinter;
+                    }
+                    float wfBlend = clamp(max(effOvercast, wFogBoost), 0.0, 1.0);
+                    if (wfBlend > 0.001) {
+                        vec3 weatherFog = mix(vec3(0.64, 0.68, 0.72), vec3(0.34, 0.39, 0.46), clamp(wRain * 1.15, 0.0, 1.0));
+                        weatherFog = mix(weatherFog, vec3(0.70, 0.75, 0.82), clamp(wSnowFall * 1.15, 0.0, 1.0));
+                        weatherFog += vec3(0.34, 0.40, 0.54) * wFlash;
+                        fogCol = mix(fogCol, weatherFog, wfBlend);
+                    }
+                    if (orbitalClear > 0.001) {
+                        fogCol = mix(fogCol, vec3(0.36, 0.52, 0.76), orbitalClear * 0.65);
+                    }
+                    hdr = mix(hdr, fogCol, fogAmt);
                 }
-                vec3 fogCol = mix(baseFogCol, weatherFog, clamp(max(effOvercast, wFogBoost), 0.0, 1.0));
-                fogCol = mix(fogCol, vec3(0.36, 0.52, 0.76), orbitalClear * 0.65);
-                hdr = mix(hdr, fogCol, fogAmt);
 
                 vec3 mapped = acesFilm(hdr * 0.96);
                 float luma = dot(mapped, vec3(0.299, 0.587, 0.114));
@@ -4467,6 +4848,7 @@ class WorldExpansionRenderer {
             uniform vec4 uWeatherB;
             uniform vec4 uSeason;
             uniform vec2 uWrapClipX;
+            uniform vec4 uAmazonBounds;
             varying vec3 vWorldPos;
             varying vec2 vUv;
             varying float vWaveLift;
@@ -4717,14 +5099,31 @@ class WorldExpansionRenderer {
                     }
 
                     // Beer-Lambert optical absorption through clear sunlit riverbed & alpine emerald water
+                    float inAmazonWater = step(uAmazonBounds.x, vWorldPos.x) * step(vWorldPos.x, uAmazonBounds.y)
+                        * step(uAmazonBounds.z, vWorldPos.z) * step(vWorldPos.z, uAmazonBounds.w);
                     float opticalDepth = depth * mix(2.85, 2.35, riverFlow);
                     vec3 transmittance = exp(-opticalDepth * vec3(1.92, 0.74, 0.54));
                     vec3 bedColor = mix(vec3(0.44, 0.39, 0.28), vec3(0.32, 0.31, 0.24), riverFlow * 0.55);
                     vec3 deepFresh = mix(vec3(0.014, 0.125, 0.185), vec3(0.024, 0.182, 0.235), riverFlow * 0.55);
+                    if (inAmazonWater > 0.5) {
+                        // Authentic Amazon River Optics:
+                        // Western/central Solimões & Tapajós = warm café-au-lait golden-ochre silt current;
+                        // Eastern Rio Negro, Xingu & calm oxbow lakes = dark tannin blackwater-emerald!
+                        float amNormX = clamp((vWorldPos.x - uAmazonBounds.x) / max(1.0, uAmazonBounds.y - uAmazonBounds.x), 0.0, 1.0);
+                        float siltFactor = smoothstep(0.66, 0.34, amNormX) * smoothstep(0.16, 0.52, riverFlow);
+                        float siltSwirl = 0.5 + 0.5 * sin(vWorldPos.x * 0.014 + vWorldPos.z * 0.011 + crestH * 2.6);
+                        vec3 solimoesShallow = vec3(0.315, 0.235, 0.115) + vec3(0.035, 0.024, 0.010) * siltSwirl;
+                        vec3 solimoesDeep = vec3(0.195, 0.138, 0.064) + vec3(0.026, 0.018, 0.008) * siltSwirl;
+                        vec3 rioNegroShallow = vec3(0.072, 0.132, 0.074);
+                        vec3 rioNegroDeep = vec3(0.022, 0.062, 0.040);
+                        bedColor = mix(rioNegroShallow, solimoesShallow, siltFactor);
+                        deepFresh = mix(rioNegroDeep, solimoesDeep, siltFactor);
+                        transmittance = exp(-opticalDepth * mix(vec3(2.4, 1.4, 1.7), vec3(1.15, 1.35, 2.25), siltFactor));
+                    }
                     deepFresh = mix(deepFresh, vec3(0.025, 0.052, 0.072), effOvercast * 0.55);
 
                     // Dual-layer refracted Voronoi underwater caustics with subtle chromatic prism dispersion
-                    float caustVis = smoothstep(0.008, 0.075, depth) * (1.0 - smoothstep(0.24, 0.92, depth)) * sunVis * (1.0 - farFade * 0.85) * (1.0 - orbitFade);
+                    float caustVis = smoothstep(0.008, 0.075, depth) * (1.0 - smoothstep(0.24, 0.92, depth)) * sunVis * (1.0 - farFade * 0.85) * (1.0 - orbitFade) * (1.0 - inAmazonWater * 0.65);
                     vec3 caustGlow = vec3(0.0);
                     if (caustVis > 0.01) {
                         vec2 refr = N.xz * 0.11;
@@ -4756,7 +5155,7 @@ class WorldExpansionRenderer {
                     }
 
                     float closeClearFresh = 1.0 - smoothstep(260.0, 520.0, dist);
-                    float maxFreshAlpha = mix(0.93, 0.56, closeClearFresh);
+                    float maxFreshAlpha = mix(0.93, mix(0.56, 0.84, inAmazonWater), closeClearFresh);
                     alpha = smoothstep(0.004, 0.085, depth) * mix(0.36, maxFreshAlpha, smoothstep(0.04, 0.58, depth));
                 } else {
                     // --- HYPER-DETAILED OPEN OCEAN, CORAL REEFS, TURQUOISE LAGOONS & POLAR FJORDS ---
@@ -4949,10 +5348,14 @@ class WorldExpansionRenderer {
                 float reflWeight = clamp(fresnel * reflScale * (1.0 - iceCov * 0.48), 0.0, reflMax);
                 vec3 hdr = mix(waterLit, skyRefl, reflWeight) + sunGlint;
 
-                // Blend matte sunlit frothy sea-foam cleanly over specular water surface
-                vec3 foamBase = mix(vec3(0.92, 0.94, 0.93), vec3(0.54, 0.58, 0.62), effOvercast * 0.78);
-                vec3 foamLit = foamBase * (0.48 + 0.64 * ndotl * (1.0 - effOvercast * 0.45));
-                hdr = mix(hdr, foamLit, foamMask);
+                // Blend matte sunlit frothy sea-foam cleanly over specular water surface (skip ALU on foam-free open ocean!)
+                if (foamMask > 0.001) {
+                    vec3 foamBase = (effOvercast > 0.001)
+                        ? mix(vec3(0.92, 0.94, 0.93), vec3(0.54, 0.58, 0.62), effOvercast * 0.78)
+                        : vec3(0.92, 0.94, 0.93);
+                    vec3 foamLit = foamBase * (0.48 + 0.64 * ndotl * (1.0 - effOvercast * 0.45));
+                    hdr = mix(hdr, foamLit, foamMask);
+                }
                 if (iceCov > 0.01) {
                     vec3 frostGlaze = vec3(0.76, 0.84, 0.93) * (0.52 + 0.48 * ndotl);
                     hdr = mix(hdr, frostGlaze, iceCov * 0.46);
@@ -4965,23 +5368,29 @@ class WorldExpansionRenderer {
 
                 // Atmospheric distance haze (1:1 matched to terrain & lifts smoothly into crystal-clear planetary orbit)
                 float baseFogScale = 0.0021 / (1.0 + max(uCamPos.y - 90.0, 0.0) * 0.0045);
-                float fogScale = baseFogScale * (1.0 + wFogBoost * 2.55);
-                float fogDist = dist * fogScale;
+                float fogDist = dist * baseFogScale * (1.0 + wFogBoost * 2.55);
                 float maxFog = mix(0.36, 0.86, wFogBoost) * (1.0 - orbitalClear * 0.94);
-                float fogAmt = clamp(1.0 - exp(-(fogDist * fogDist)), 0.0, maxFog);
-                vec3 weatherFog = mix(vec3(0.64, 0.68, 0.72), vec3(0.34, 0.39, 0.46), clamp(wRain * 1.15, 0.0, 1.0));
-                weatherFog = mix(weatherFog, vec3(0.70, 0.75, 0.82), clamp(wSnowFall * 1.15, 0.0, 1.0));
-                weatherFog += vec3(0.34, 0.40, 0.54) * wFlash;
-                vec3 baseFogCol = vec3(0.60, 0.58, 0.50);
-                if (uSeason.y < 0.999) {
-                    baseFogCol = vec3(0.62, 0.65, 0.70) * sSpring
-                        + baseFogCol * uSeason.y
-                        + vec3(0.68, 0.54, 0.40) * sAutumn
-                        + vec3(0.66, 0.73, 0.82) * sWinter;
+                if (maxFog > 0.001 && fogDist > 0.01) {
+                    float fogAmt = clamp(1.0 - exp(-(fogDist * fogDist)), 0.0, maxFog);
+                    vec3 fogCol = vec3(0.60, 0.58, 0.50);
+                    if (uSeason.y < 0.999) {
+                        fogCol = vec3(0.62, 0.65, 0.70) * sSpring
+                            + fogCol * uSeason.y
+                            + vec3(0.68, 0.54, 0.40) * sAutumn
+                            + vec3(0.66, 0.73, 0.82) * sWinter;
+                    }
+                    float wfBlend = clamp(max(effOvercast, wFogBoost), 0.0, 1.0);
+                    if (wfBlend > 0.001) {
+                        vec3 weatherFog = mix(vec3(0.64, 0.68, 0.72), vec3(0.34, 0.39, 0.46), clamp(wRain * 1.15, 0.0, 1.0));
+                        weatherFog = mix(weatherFog, vec3(0.70, 0.75, 0.82), clamp(wSnowFall * 1.15, 0.0, 1.0));
+                        weatherFog += vec3(0.34, 0.40, 0.54) * wFlash;
+                        fogCol = mix(fogCol, weatherFog, wfBlend);
+                    }
+                    if (orbitalClear > 0.001) {
+                        fogCol = mix(fogCol, vec3(0.36, 0.52, 0.76), orbitalClear * 0.65);
+                    }
+                    hdr = mix(hdr, fogCol, fogAmt);
                 }
-                vec3 fogCol = mix(baseFogCol, weatherFog, clamp(max(effOvercast, wFogBoost), 0.0, 1.0));
-                fogCol = mix(fogCol, vec3(0.36, 0.52, 0.76), orbitalClear * 0.65);
-                hdr = mix(hdr, fogCol, fogAmt);
 
                 vec3 mapped = acesFilm(hdr * 0.96);
                 gl_FragColor = vec4(fastGamma(clamp(mapped, 0.0, 1.0)), alpha);

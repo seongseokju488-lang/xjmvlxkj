@@ -55,14 +55,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -73,6 +76,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.example.R
 import com.example.anno3d.WorldGeography
 import com.example.ui.theme.EmeraldProsperity
@@ -113,63 +118,102 @@ fun GameCoverScreen(
     modifier: Modifier = Modifier
 ) {
     var worldReady by remember { mutableStateOf(false) }
-    var contentVisible by remember { mutableStateOf(false) }
+    var ambientActive by remember { mutableStateOf(false) }
 
-    // Reveal title choreography smoothly and pre-warm 3D world geography caches in background
+    // Defer ambient motion & heavy WorldGeography warm-up until AFTER Frame #0/#1 commit so
+    // Android's 1000ms SurfaceSyncGroup (wmsSync-VRI[MainActivity]#0 & VRI[MainActivity]#1) resolves instantly.
     LaunchedEffect(Unit) {
-        contentVisible = true
-        withContext(Dispatchers.Default) {
-            WorldGeography.warmUpCaches()
+        androidx.compose.runtime.withFrameNanos { }
+        delay(120L)
+        ambientActive = true
+        delay(180L)
+        withContext(Dispatchers.IO) {
+            val prevPrio = try {
+                android.os.Process.getThreadPriority(android.os.Process.myTid())
+            } catch (_: Throwable) {
+                android.os.Process.THREAD_PRIORITY_DEFAULT
+            }
+            try {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            } catch (_: Throwable) {
+            }
+            try {
+                WorldGeography.warmUpCaches()
+            } finally {
+                try {
+                    android.os.Process.setThreadPriority(prevPrio)
+                } catch (_: Throwable) {
+                }
+            }
         }
         worldReady = true
     }
 
-    val infinite = rememberInfiniteTransition(label = "cover_atmosphere")
-    val kenBurnsScaleState = infinite.animateFloat(
-        initialValue = 1.02f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 18000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "ken_burns_scale"
-    )
-    val kenBurnsDriftXState = infinite.animateFloat(
-        initialValue = -14f,
-        targetValue = 14f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 22000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "ken_burns_drift"
-    )
-    val motePhaseState = infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 14000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "golden_mote_phase"
-    )
-    val ctaSheenState = infinite.animateFloat(
-        initialValue = -0.35f,
-        targetValue = 1.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "cta_sheen"
-    )
-    val pulseAlphaState = infinite.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "ready_dot_pulse"
-    )
+    val staticScale = remember { mutableStateOf(1.02f) }
+    val staticDrift = remember { mutableStateOf(0f) }
+    val staticMote = remember { mutableStateOf(0f) }
+    val staticSheen = remember { mutableStateOf(-0.35f) }
+    val staticPulse = remember { mutableStateOf(0.85f) }
+
+    val kenBurnsScaleState: State<Float>
+    val kenBurnsDriftXState: State<Float>
+    val motePhaseState: State<Float>
+    val ctaSheenState: State<Float>
+    val pulseAlphaState: State<Float>
+    if (ambientActive) {
+        val infinite = rememberInfiniteTransition(label = "cover_atmosphere")
+        kenBurnsScaleState = infinite.animateFloat(
+            initialValue = 1.02f,
+            targetValue = 1.07f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 18000, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "ken_burns_scale"
+        )
+        kenBurnsDriftXState = infinite.animateFloat(
+            initialValue = -12f,
+            targetValue = 12f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 22000, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "ken_burns_drift"
+        )
+        motePhaseState = infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 14000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "golden_mote_phase"
+        )
+        ctaSheenState = infinite.animateFloat(
+            initialValue = -0.35f,
+            targetValue = 1.35f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "cta_sheen"
+        )
+        pulseAlphaState = infinite.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "ready_dot_pulse"
+        )
+    } else {
+        kenBurnsScaleState = staticScale
+        kenBurnsDriftXState = staticDrift
+        motePhaseState = staticMote
+        ctaSheenState = staticSheen
+        pulseAlphaState = staticPulse
+    }
 
     val horizVignette = remember {
         Brush.horizontalGradient(
@@ -241,21 +285,36 @@ fun GameCoverScreen(
             else -> 52.sp
         }
 
-        // 1. Full-bleed Painterly Key Art with subtle cinematic Ken Burns motion (read ONLY in graphicsLayer -> zero recompositions!)
+        // 1. Full-bleed Painterly Key Art with bounded decode size & deferred Ken Burns motion
+        val coverContext = LocalContext.current
+        val coverImageRequest = remember(coverContext) {
+            ImageRequest.Builder(coverContext)
+                .data(R.drawable.img_game_cover_art_1798286468232)
+                .size(1280, 720)
+                .precision(Precision.INEXACT)
+                .crossfade(false)
+                .build()
+        }
         AsyncImage(
-            model = R.drawable.img_game_cover_art_1798286468232,
+            model = coverImageRequest,
             contentDescription = stringResource(R.string.cover_art_content_description),
             placeholder = previewPainter,
             error = previewPainter,
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    val s = kenBurnsScaleState.value
-                    scaleX = s
-                    scaleY = s
-                    translationX = kenBurnsDriftXState.value
-                }
+                .then(
+                    if (ambientActive) {
+                        Modifier.graphicsLayer {
+                            val s = kenBurnsScaleState.value
+                            scaleX = s
+                            scaleY = s
+                            translationX = kenBurnsDriftXState.value
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
         )
 
         // 2. Painterly directional vignettes (cached brushes, zero per-frame allocations)
@@ -397,12 +456,7 @@ fun GameCoverScreen(
             }
 
             // Left-aligned Monumental Title & Action Block
-            AnimatedVisibility(
-                visible = contentVisible,
-                enter = fadeIn(tween(650)) + slideInVertically(
-                    animationSpec = tween(650, easing = FastOutSlowInEasing),
-                    initialOffsetY = { it / 8 }
-                ),
+            Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .widthIn(max = if (isWideTablet) 450.dp else 370.dp)
@@ -443,7 +497,7 @@ fun GameCoverScreen(
 
                     Spacer(modifier = Modifier.height(if (isCompactHeight) 4.dp else 8.dp))
 
-                    // Monumental Korean Title ("왕좌의 무게") with embossed metallic gold finish
+                    // Monumental Korean Title ("왕좌의 무게") with crisp embossed metallic gold finish (zero blur mask pass)
                     Box {
                         Text(
                             text = stringResource(R.string.app_name),
@@ -453,14 +507,10 @@ fun GameCoverScreen(
                                 fontSize = titleFontSize,
                                 lineHeight = titleLineHeight,
                                 letterSpacing = 1.5.sp,
-                                color = ObsidianDeep.copy(alpha = 0.82f),
-                                shadow = Shadow(
-                                    color = ObsidianDeep.copy(alpha = 0.92f),
-                                    offset = Offset(0f, 6f),
-                                    blurRadius = 18f
-                                )
+                                color = ObsidianDeep.copy(alpha = 0.88f)
                             ),
-                            maxLines = 1
+                            maxLines = 1,
+                            modifier = Modifier.padding(start = 1.dp, top = 3.dp)
                         )
                         Text(
                             text = stringResource(R.string.app_name),
@@ -686,15 +736,20 @@ private fun ImperialPrimaryStartButton(
                     val rimStroke = Stroke(width = 1.2.dp.toPx())
                     val rimCorner = CornerRadius(14.dp.toPx())
                     val band = size.width * 0.28f
+                    val sheenBrush = Brush.linearGradient(
+                        colors = sheenColors,
+                        start = Offset(0f, 0f),
+                        end = Offset(band * 2f, size.height)
+                    )
                     onDrawBehind {
                         val sx = sheenProgressState.value * size.width
-                        drawRect(
-                            brush = Brush.linearGradient(
-                                colors = sheenColors,
-                                start = Offset(sx - band, 0f),
-                                end = Offset(sx + band, size.height)
+                        translate(left = sx - band) {
+                            drawRect(
+                                brush = sheenBrush,
+                                topLeft = Offset.Zero,
+                                size = Size(band * 2f, size.height)
                             )
-                        )
+                        }
                         drawRoundRect(
                             color = rimColor,
                             style = rimStroke,

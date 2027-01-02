@@ -1421,11 +1421,17 @@ object WorldTerrainZonesBuilder {
         val fossilRuinsF = pool.submit(Callable {
             WorldFossilRuinsBuilder.buildFossilAndRuins(includeAurelia, includeOuter)
         })
+        val rabbitRegionsF = pool.submit(Callable {
+            WorldRabbitRegionBuilder.buildRabbitRegions(includeAurelia, includeOuter)
+        })
         val volcanoesF = if (includeOuter) pool.submit(Callable {
             WorldVolcanoBuilder.buildActiveVolcanoes()
         }) else null
         val citadelWallF = if (buildAureliaCore) pool.submit(Callable {
             WorldFortressWallBuilder.buildCitadelWall()
+        }) else null
+        val centralMountainF = if (buildAureliaCore) pool.submit(Callable {
+            WorldCentralMountainBuilder.buildCentralMountainDetails()
         }) else null
         val baseWaterF = pool.submit(Callable { buildInlandFreshwaterMesh(includeAurelia, includeOuter) })
 
@@ -1487,8 +1493,10 @@ object WorldTerrainZonesBuilder {
             val coralReefs = coralReefsF.get()
             val mudflats = mudflatsF.get()
             val fossilRuins = fossilRuinsF.get()
+            val rabbitRegions = rabbitRegionsF.get()
             val volcanoes = volcanoesF?.get()
             val citadelWall = citadelWallF?.get()
+            val centralMountain = centralMountainF?.get()
             val baseWater = baseWaterF.get()
 
             val allChunks = ArrayList<WorldMatChunk>(parts.size * 12 + 240)
@@ -1544,8 +1552,10 @@ object WorldTerrainZonesBuilder {
             allChunks.addAll(coralReefs.matChunks)
             allChunks.addAll(mudflats.matChunks)
             allChunks.addAll(fossilRuins.matChunks)
+            allChunks.addAll(rabbitRegions.matChunks)
             volcanoes?.let { allChunks.addAll(it.matChunks) }
             citadelWall?.let { allChunks.addAll(it.matChunks) }
+            centralMountain?.let { allChunks.addAll(it.matChunks) }
 
             val combinedShadows = FloatArray(
                 totalShadowFloats +
@@ -1598,8 +1608,10 @@ object WorldTerrainZonesBuilder {
                     flowerMeadows.shadowVerts.size +
                     mudflats.shadowVerts.size +
                     fossilRuins.shadowVerts.size +
+                    rabbitRegions.shadowVerts.size +
                     (volcanoes?.shadowVerts?.size ?: 0) +
-                    (citadelWall?.shadowVerts?.size ?: 0)
+                    (citadelWall?.shadowVerts?.size ?: 0) +
+                    (centralMountain?.shadowVerts?.size ?: 0)
             )
             var sOff = 0
             for (p in parts) {
@@ -1667,6 +1679,10 @@ object WorldTerrainZonesBuilder {
                 System.arraycopy(fossilRuins.shadowVerts, 0, combinedShadows, sOff, fossilRuins.shadowVerts.size)
                 sOff += fossilRuins.shadowVerts.size
             }
+            if (rabbitRegions.shadowVerts.isNotEmpty()) {
+                System.arraycopy(rabbitRegions.shadowVerts, 0, combinedShadows, sOff, rabbitRegions.shadowVerts.size)
+                sOff += rabbitRegions.shadowVerts.size
+            }
             volcanoes?.shadowVerts?.let {
                 if (it.isNotEmpty()) {
                     System.arraycopy(it, 0, combinedShadows, sOff, it.size)
@@ -1674,6 +1690,12 @@ object WorldTerrainZonesBuilder {
                 }
             }
             citadelWall?.shadowVerts?.let {
+                if (it.isNotEmpty()) {
+                    System.arraycopy(it, 0, combinedShadows, sOff, it.size)
+                    sOff += it.size
+                }
+            }
+            centralMountain?.shadowVerts?.let {
                 if (it.isNotEmpty()) {
                     System.arraycopy(it, 0, combinedShadows, sOff, it.size)
                     sOff += it.size
@@ -1721,7 +1743,8 @@ object WorldTerrainZonesBuilder {
                     (tavern?.waterVerts?.size ?: 0) +
                     (archaeologyAcademy?.waterVerts?.size ?: 0) +
                     mudflats.waterVerts.size +
-                    fossilRuins.waterVerts.size
+                    fossilRuins.waterVerts.size +
+                    rabbitRegions.waterVerts.size
             )
             var wOff = 0
             System.arraycopy(baseWater, 0, combinedWater, wOff, baseWater.size); wOff += baseWater.size
@@ -1770,6 +1793,10 @@ object WorldTerrainZonesBuilder {
             if (fossilRuins.waterVerts.isNotEmpty()) {
                 System.arraycopy(fossilRuins.waterVerts, 0, combinedWater, wOff, fossilRuins.waterVerts.size)
                 wOff += fossilRuins.waterVerts.size
+            }
+            if (rabbitRegions.waterVerts.isNotEmpty()) {
+                System.arraycopy(rabbitRegions.waterVerts, 0, combinedWater, wOff, rabbitRegions.waterVerts.size)
+                wOff += rabbitRegions.waterVerts.size
             }
 
             WorldTerrainZonesData(allChunks, combinedShadows, combinedWater)
@@ -1967,18 +1994,29 @@ object WorldTerrainZonesBuilder {
                     }
                 }
                 ForestBiomeStyle.TROPICAL -> {
-                    if (rng.nextFloat() < 0.80f) {
-                        forest.addJungleTree(
-                            tx, ty - yOff, tz, sc * 1.12f, rot, seed++,
-                            0.74f + rng.nextFloat() * 0.16f,
-                            0.98f + rng.nextFloat() * 0.14f,
-                            0.70f + rng.nextFloat() * 0.12f
-                        )
-                        shadows.addShadow(tx, tz, 2.55f * sc, 1.36f)
-                    } else {
-                        val pal = deepOakPal[rng.nextInt(deepOakPal.size)]
-                        forest.addOakTree(tx, ty - yOff, tz, sc * 1.04f, rot, seed++, pal[0] * 0.86f, pal[1] * 1.04f, pal[2] * 0.84f, detailed = isHero)
-                        shadows.addShadow(tx, tz, 2.35f * sc, 1.38f)
+                    val roll = rng.nextFloat()
+                    when {
+                        roll < 0.24f -> {
+                            forest.addAmazonKapokGiant(tx, ty - yOff, tz, sc * 1.18f, rot, seed++)
+                            shadows.addShadow(tx, tz, 3.05f * sc, 1.30f)
+                        }
+                        roll < 0.68f -> {
+                            forest.addAmazonCanopyTree(
+                                tx, ty - yOff, tz, sc * 1.12f, rot, seed++,
+                                0.68f + rng.nextFloat() * 0.16f,
+                                1.00f + rng.nextFloat() * 0.14f,
+                                0.62f + rng.nextFloat() * 0.12f
+                            )
+                            shadows.addShadow(tx, tz, 2.55f * sc, 1.36f)
+                        }
+                        roll < 0.86f -> {
+                            forest.addAmazonAcaiPalm(tx, ty - yOff, tz, sc * 1.10f, rot, seed++)
+                            shadows.addShadow(tx, tz, 1.75f * sc, 1.44f)
+                        }
+                        else -> {
+                            forest.addAmazonGiantFern(tx, ty - yOff, tz, sc * 0.96f, rot, seed++)
+                            shadows.addShadow(tx, tz, 1.38f * sc, 1.30f)
+                        }
                     }
                 }
             }
@@ -3360,8 +3398,21 @@ object WorldTerrainZonesBuilder {
                                 }
                             }
                             ForestBiomeStyle.TROPICAL -> {
-                                forest.addJungleTree(tx, ty - 0.22f, tz, sc * 1.10f, rot, seed++, 0.78f, 1.02f, 0.74f)
-                                shadows.addShadow(tx, tz, 2.45f * sc, 1.36f)
+                                val roll = rng.nextFloat()
+                                when {
+                                    roll < 0.48f -> {
+                                        forest.addAmazonStiltMangrove(tx, ty - 0.28f, tz, sc * 1.08f, rot, seed++)
+                                        shadows.addShadow(tx, tz, 2.25f * sc, 1.36f)
+                                    }
+                                    roll < 0.78f -> {
+                                        forest.addAmazonCanopyTree(tx, ty - 0.22f, tz, sc * 1.10f, rot, seed++, 0.70f, 1.04f, 0.64f)
+                                        shadows.addShadow(tx, tz, 2.50f * sc, 1.36f)
+                                    }
+                                    else -> {
+                                        forest.addAmazonAcaiPalm(tx, ty - 0.22f, tz, sc * 1.10f, rot, seed++)
+                                        shadows.addShadow(tx, tz, 1.75f * sc, 1.44f)
+                                    }
+                                }
                             }
                             ForestBiomeStyle.CANYON -> {
                                 if (rng.nextFloat() < 0.38f) {
@@ -3604,8 +3655,24 @@ object WorldTerrainZonesBuilder {
                     }
                 }
                 ForestBiomeStyle.TROPICAL -> {
-                    forest.addJungleTree(tx, ty - 0.22f, tz, sc * 1.12f, rot, seed++, 0.78f, 1.02f, 0.74f)
-                    shadows.addShadow(tx, tz, 2.45f * sc, 1.36f)
+                    when (i % 4) {
+                        0 -> {
+                            forest.addAmazonKapokGiant(tx, ty - 0.28f, tz, sc * 1.16f, rot, seed++)
+                            shadows.addShadow(tx, tz, 3.00f * sc, 1.30f)
+                        }
+                        1 -> {
+                            forest.addAmazonStiltMangrove(tx, ty - 0.28f, tz, sc * 1.08f, rot, seed++)
+                            shadows.addShadow(tx, tz, 2.25f * sc, 1.36f)
+                        }
+                        2 -> {
+                            forest.addAmazonAcaiPalm(tx, ty - 0.22f, tz, sc * 1.12f, rot, seed++)
+                            shadows.addShadow(tx, tz, 1.75f * sc, 1.44f)
+                        }
+                        else -> {
+                            forest.addAmazonCanopyTree(tx, ty - 0.22f, tz, sc * 1.12f, rot, seed++, 0.70f, 1.04f, 0.64f)
+                            shadows.addShadow(tx, tz, 2.50f * sc, 1.36f)
+                        }
+                    }
                 }
                 ForestBiomeStyle.CANYON -> {
                     if (i % 3 == 0) {

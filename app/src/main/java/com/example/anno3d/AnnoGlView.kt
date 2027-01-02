@@ -14,7 +14,10 @@ import kotlin.math.atan2
 import kotlin.math.hypot
 
 @SuppressLint("ViewConstructor")
-class AnnoGlView(context: Context) : GLSurfaceView(context) {
+class AnnoGlView(
+    context: Context,
+    targetMapMode: WorldMapMode = WorldGeography.currentMapMode
+) : GLSurfaceView(context) {
 
     val renderer: AnnoGlRenderer
 
@@ -32,7 +35,7 @@ class AnnoGlView(context: Context) : GLSurfaceView(context) {
         holder.setFormat(PixelFormat.OPAQUE)
         setEGLConfigChooser(DepthMsaaConfigChooser())
         preserveEGLContextOnPause = true
-        renderer = AnnoGlRenderer(context.applicationContext)
+        renderer = AnnoGlRenderer(context.applicationContext, targetMapMode)
         setRenderer(renderer)
         renderMode = RENDERMODE_CONTINUOUSLY
     }

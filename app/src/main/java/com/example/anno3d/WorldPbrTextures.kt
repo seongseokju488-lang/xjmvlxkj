@@ -15,6 +15,7 @@ import android.opengl.GLES20
 import android.opengl.GLUtils
 import com.example.R
 import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 import kotlin.math.PI
 import kotlin.math.abs
@@ -75,6 +76,36 @@ data class WorldPbrBitmaps(
     val vineyardTerracottaTileBr: Bitmap,
     val vineyardGrapeFoliageDiff: Bitmap,
     val vineyardGrapeFoliageBr: Bitmap,
+    val wineryOakStaveDiff: Bitmap,
+    val wineryOakStaveBr: Bitmap,
+    val wineryCopperStillDiff: Bitmap,
+    val wineryCopperStillBr: Bitmap,
+    val wineryChateauStoneDiff: Bitmap,
+    val wineryChateauStoneBr: Bitmap,
+    val rabbitFurDiff: Bitmap,
+    val rabbitFurBr: Bitmap,
+    val bearFurDiff: Bitmap,
+    val bearFurBr: Bitmap,
+    val fishScalesDiff: Bitmap,
+    val fishScalesBr: Bitmap,
+    val amazonCanopyDiff: Bitmap,
+    val amazonCanopyBr: Bitmap,
+    val amazonBarkDiff: Bitmap,
+    val amazonBarkBr: Bitmap,
+    val shipyardOakHullDiff: Bitmap,
+    val shipyardOakHullBr: Bitmap,
+    val shipyardGraniteQuayDiff: Bitmap,
+    val shipyardGraniteQuayBr: Bitmap,
+    val shipyardSailclothDiff: Bitmap,
+    val shipyardSailclothBr: Bitmap,
+    val harborVerdigrisCopperDiff: Bitmap,
+    val harborVerdigrisCopperBr: Bitmap,
+    val harborLighthouseStoneDiff: Bitmap,
+    val harborLighthouseStoneBr: Bitmap,
+    val kontorGuildStoneDiff: Bitmap,
+    val kontorGuildStoneBr: Bitmap,
+    val kontorMosaicPlazaDiff: Bitmap,
+    val kontorMosaicPlazaBr: Bitmap,
     val waterNormal: Bitmap,
     val waterOptics: Bitmap
 )
@@ -112,7 +143,23 @@ data class WorldPbrGl(
     val rallyBronzeReliefMat: MaterialGl,
     val vineyardTuscanStoneMat: MaterialGl,
     val vineyardTerracottaTileMat: MaterialGl,
-    val vineyardGrapeFoliageMat: MaterialGl
+    val vineyardGrapeFoliageMat: MaterialGl,
+    val wineryOakStaveMat: MaterialGl,
+    val wineryCopperStillMat: MaterialGl,
+    val wineryChateauStoneMat: MaterialGl,
+    val rabbitFurMat: MaterialGl,
+    val bearFurMat: MaterialGl,
+    val fishScalesMat: MaterialGl,
+    val amazonCanopyMat: MaterialGl,
+    val amazonBarkMat: MaterialGl,
+    val shipyardOakHullMat: MaterialGl,
+    val shipyardGraniteQuayMat: MaterialGl,
+    val shipyardSailclothMat: MaterialGl,
+    val harborVerdigrisCopperMat: MaterialGl,
+    val harborLighthouseStoneMat: MaterialGl,
+    val kontorGuildStoneMat: MaterialGl,
+    val kontorMosaicPlazaMat: MaterialGl,
+    val naturalRockMat: MaterialGl
 )
 
 /**
@@ -130,104 +177,339 @@ object WorldPbrTextures {
         return UltraTerrainPbrTextures.createUltraMeadowPbr1024()
     }
 
+    private class PbrScratch512 {
+        val px = IntArray(512 * 512)
+        val lum = ByteArray(512 * 512)
+    }
+
+    private inline fun <T> withScratch(
+        pool: ConcurrentLinkedQueue<PbrScratch512>,
+        block: (PbrScratch512) -> T
+    ): T {
+        val scratch = pool.poll() ?: PbrScratch512()
+        return try {
+            block(scratch)
+        } finally {
+            pool.offer(scratch)
+        }
+    }
+
     fun submitBitmaps(
         resources: Resources? = null,
         pool: java.util.concurrent.ExecutorService
     ): () -> WorldPbrBitmaps {
+        // Local per-load scratch pool reuses at most N worker buffers (~1.25 MB each) across all 37 512x512 PBR pairs
+        // instead of allocating ~80+ MB of transient IntArray/ByteArray garbage, and is GC'd immediately once loading finishes.
+        val scratchPool = ConcurrentLinkedQueue<PbrScratch512>()
+
         val grassF = pool.submit(Callable { createAnnoMeadowBitmaps() })
         val rockF = pool.submit(Callable { UltraTerrainPbrTextures.createUltraRockPbr1024() })
         val sandF = pool.submit(Callable { UltraTerrainPbrTextures.createUltraSandSnowPbr1024() })
         val folF = pool.submit(Callable {
-            val d = drawBotanicalFoliageTile512(resources)
-            d to deriveSobelBumpRough(d, baseRough = 0.68f, bumpScale = 3.4f)
+            withScratch(scratchPool) { sc -> buildBotanicalFoliagePbrPair512(resources, sc) }
         })
         val soilF = pool.submit(Callable {
-            val d = drawPlowedCropSoilTile512()
-            d to deriveSobelBumpRough(d, baseRough = 0.90f, bumpScale = 3.2f)
+            withScratch(scratchPool) { sc ->
+                val d = drawPlowedCropSoilTile512()
+                d to deriveSobelBumpRough(d, baseRough = 0.90f, bumpScale = 3.2f, scratch = sc)
+            }
         })
         val pLimeF = pool.submit(Callable {
-            val d = drawPalaceLimestoneTile512()
-            d to deriveSobelBumpRough(d, baseRough = 0.78f, bumpScale = 3.2f)
+            withScratch(scratchPool) { sc ->
+                val d = drawPalaceLimestoneTile512()
+                d to deriveSobelBumpRough(d, baseRough = 0.78f, bumpScale = 3.2f, scratch = sc)
+            }
         })
         val pFacF = pool.submit(Callable {
-            val d = drawPalaceFacadeTile512()
-            d to deriveSobelBumpRough(d, baseRough = 0.74f, bumpScale = 3.5f)
+            withScratch(scratchPool) { sc ->
+                val d = drawPalaceFacadeTile512()
+                d to deriveSobelBumpRough(d, baseRough = 0.74f, bumpScale = 3.5f, scratch = sc)
+            }
         })
         val pGoldF = pool.submit(Callable {
-            val d = drawPalaceGoldTile512()
-            d to deriveSobelBumpRough(d, baseRough = 0.30f, bumpScale = 2.4f)
+            withScratch(scratchPool) { sc ->
+                val d = drawPalaceGoldTile512()
+                d to deriveSobelBumpRough(d, baseRough = 0.30f, bumpScale = 2.4f, scratch = sc)
+            }
         })
         val pMansF = pool.submit(Callable {
-            val d = drawPalaceMansardTile512()
-            d to deriveSobelBumpRough(d, baseRough = 0.66f, bumpScale = 3.6f)
+            withScratch(scratchPool) { sc ->
+                val d = drawPalaceMansardTile512()
+                d to deriveSobelBumpRough(d, baseRough = 0.66f, bumpScale = 3.6f, scratch = sc)
+            }
         })
         val pigMudF = pool.submit(Callable {
-            val d = drawPigMudGroundTile512()
-            d to deriveSobelBumpRough(d, baseRough = 0.44f, bumpScale = 4.4f)
+            withScratch(scratchPool) { sc ->
+                val d = drawPigMudGroundTile512()
+                d to deriveSobelBumpRough(d, baseRough = 0.44f, bumpScale = 4.4f, scratch = sc)
+            }
         })
         val pigSkinF = pool.submit(Callable {
-            val d = drawPigSkinTile512()
-            d to deriveSobelBumpRough(d, baseRough = 0.60f, bumpScale = 2.2f)
+            withScratch(scratchPool) { sc ->
+                val d = drawPigSkinTile512()
+                d to deriveSobelBumpRough(d, baseRough = 0.60f, bumpScale = 2.2f, scratch = sc)
+            }
         })
         val cowHideF = pool.submit(Callable {
-            val d = drawCowHideTile512()
-            d to deriveSobelBumpRough(d, baseRough = 0.50f, bumpScale = 2.8f)
+            withScratch(scratchPool) { sc ->
+                val d = drawCowHideTile512()
+                d to deriveSobelBumpRough(d, baseRough = 0.50f, bumpScale = 2.8f, scratch = sc)
+            }
         })
         val mktCobbleF = pool.submit(Callable {
-            val d = drawMarketCobbleTile512(resources)
-            d to deriveSobelBumpRough(d, baseRough = 0.64f, bumpScale = 4.2f)
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_market_cobble_albedo_1798196778916,
+                    1.06f, 8f, 32, 248, 1.05f, 7f, 32, 246, 1.03f, 5f, 28, 242,
+                    baseRough = 0.64f, bumpScale = 4.2f, scratch = sc
+                ) { drawMarketCobbleFallback512() }
+            }
         })
         val mktBrickF = pool.submit(Callable {
-            val d = drawMarketBrickTile512(resources)
-            d to deriveSobelBumpRough(d, baseRough = 0.78f, bumpScale = 4.0f)
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_market_brick_albedo_1798196780480,
+                    1.08f, 10f, 36, 250, 1.05f, 7f, 28, 244, 1.03f, 5f, 24, 238,
+                    baseRough = 0.78f, bumpScale = 4.0f, scratch = sc
+                ) { drawMarketBrickFallback512() }
+            }
         })
         val mktAwningF = pool.submit(Callable {
-            val d = drawMarketAwningTile512(resources)
-            d to deriveSobelBumpRough(d, baseRough = 0.84f, bumpScale = 3.0f)
+            withScratch(scratchPool) { sc -> buildMarketAwningPbrPair512(resources, sc) }
         })
         val smBrickF = pool.submit(Callable {
-            val d = drawSmelterBrickTile512(resources)
-            d to deriveSobelBumpRough(d, baseRough = 0.82f, bumpScale = 4.6f)
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_smelter_brick_albedo_1798198810563,
+                    1.28f, 16f, 22, 245, 1.24f, 12f, 18, 232, 1.22f, 10f, 16, 224,
+                    baseRough = 0.82f, bumpScale = 4.6f, scratch = sc
+                ) { drawSmelterBrickFallback512() }
+            }
         })
         val smIronF = pool.submit(Callable {
-            val d = drawSmelterIronTile512(resources)
-            d to deriveSobelBumpRough(d, baseRough = 0.36f, bumpScale = 4.4f)
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_smelter_iron_albedo_1798198811520,
+                    1.32f, 18f, 24, 242, 1.34f, 20f, 26, 244, 1.38f, 22f, 30, 248,
+                    baseRough = 0.36f, bumpScale = 4.4f, scratch = sc
+                ) { drawSmelterIronFallback512() }
+            }
         })
         val smMoltenF = pool.submit(Callable {
-            val d = drawSmelterMoltenTile512(resources)
-            d to deriveSobelBumpRough(d, baseRough = 0.22f, bumpScale = 3.8f)
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_smelter_molten_albedo_1798198814255,
+                    1.18f, 16f, 28, 255, 1.10f, 6f, 14, 248, 0.96f, 0f, 6, 180,
+                    baseRough = 0.22f, bumpScale = 3.8f, scratch = sc
+                ) { drawSolidFallback512(Color.rgb(255, 132, 22)) }
+            }
         })
         val fortAshlarF = pool.submit(Callable {
-            val d = drawFortressAshlarTile512(resources)
-            d to deriveSobelBumpRough(d, baseRough = 0.78f, bumpScale = 4.6f)
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_fortress_ashlar_albedo_1798371753533,
+                    1.10f, 8f, 28, 246, 1.09f, 7f, 26, 242, 1.06f, 5f, 22, 234,
+                    baseRough = 0.78f, bumpScale = 4.6f, scratch = sc
+                ) { drawFortressAshlarFallback512() }
+            }
         })
         val fortPlinthF = pool.submit(Callable {
-            val d = drawFortressPlinthTile512(resources)
-            d to deriveSobelBumpRough(d, baseRough = 0.74f, bumpScale = 5.0f)
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_fortress_plinth_albedo_1798371754917,
+                    1.18f, 16f, 22, 228, 1.18f, 16f, 22, 226, 1.16f, 14f, 20, 220,
+                    baseRough = 0.74f, bumpScale = 5.0f, scratch = sc
+                ) { drawFortressPlinthFallback512() }
+            }
         })
         val rallyMosaicF = pool.submit(Callable {
-            val d = drawRallyParadeMosaicTile512(resources)
-            d to deriveSobelBumpRough(d, baseRough = 0.56f, bumpScale = 4.6f)
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_rally_parade_mosaic_albedo_1798448360635,
+                    1.07f, 5f, 28, 248, 1.06f, 5f, 28, 244, 1.04f, 4f, 26, 238,
+                    baseRough = 0.56f, bumpScale = 4.6f, scratch = sc
+                ) { drawRallyParadeMosaicFallback512() }
+            }
         })
         val rallyVelvetF = pool.submit(Callable {
-            val d = drawRallyVelvetDamaskTile512(resources)
-            d to deriveSobelBumpRough(d, baseRough = 0.78f, bumpScale = 3.6f)
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_rally_velvet_damask_albedo_1798448362412,
+                    1.05f, 6f, 96, 252, 1.05f, 6f, 94, 250, 1.04f, 5f, 88, 246,
+                    baseRough = 0.78f, bumpScale = 3.6f, scratch = sc
+                ) { drawRallyVelvetDamaskFallback512() }
+            }
         })
         val rallyBronzeF = pool.submit(Callable {
-            val d = drawRallyBronzeReliefTile512(resources)
-            d to deriveSobelBumpRough(d, baseRough = 0.28f, bumpScale = 4.8f)
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_rally_bronze_relief_albedo_1798448361883,
+                    1.18f, 14f, 36, 250, 1.14f, 10f, 28, 232, 1.06f, 4f, 16, 178,
+                    baseRough = 0.28f, bumpScale = 4.8f, scratch = sc
+                ) { drawRallyBronzeReliefFallback512() }
+            }
         })
         val vineStoneF = pool.submit(Callable {
-            val d = drawVineyardTuscanStoneTile512(resources)
-            d to deriveSobelBumpRough(d, baseRough = 0.78f, bumpScale = 4.8f)
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_vineyard_tuscan_stone_albedo_1798465037504,
+                    1.04f, 4f, 36, 250, 1.03f, 3f, 32, 242, 1.01f, 2f, 26, 224,
+                    baseRough = 0.78f, bumpScale = 4.8f, scratch = sc
+                ) { drawVineyardTuscanStoneFallback512() }
+            }
         })
         val vineTileF = pool.submit(Callable {
-            val d = drawVineyardTerracottaTile512(resources)
-            d to deriveSobelBumpRough(d, baseRough = 0.68f, bumpScale = 5.2f)
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_vineyard_terracotta_tile_albedo_1798465035703,
+                    1.07f, 6f, 30, 248, 1.03f, 3f, 22, 206, 0.99f, 2f, 16, 164,
+                    baseRough = 0.68f, bumpScale = 5.2f, scratch = sc
+                ) { drawVineyardTerracottaFallback512() }
+            }
         })
         val vineFoliageF = pool.submit(Callable {
-            val d = drawVineyardGrapeFoliageTile512(resources)
-            d to deriveSobelBumpRough(d, baseRough = 0.64f, bumpScale = 4.2f)
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_vineyard_grape_foliage_albedo_1798465038085,
+                    1.10f, 6f, 22, 224, 1.12f, 10f, 44, 244, 1.04f, 4f, 16, 176,
+                    baseRough = 0.64f, bumpScale = 4.2f, scratch = sc
+                ) { drawVineyardGrapeFoliageFallback512() }
+            }
+        })
+        val wineryOakF = pool.submit(Callable {
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_winery_oak_barrel_albedo_1798881788411,
+                    1.09f, 6f, 28, 246, 1.05f, 4f, 18, 212, 1.01f, 2f, 12, 168,
+                    baseRough = 0.72f, bumpScale = 5.0f, scratch = sc
+                ) { drawWineryOakStaveFallback512() }
+            }
+        })
+        val wineryCopperF = pool.submit(Callable {
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_winery_copper_still_albedo_1798881786662,
+                    1.08f, 8f, 32, 252, 1.03f, 4f, 22, 220, 1.00f, 2f, 16, 188,
+                    baseRough = 0.26f, bumpScale = 4.8f, scratch = sc
+                ) { drawWineryCopperStillFallback512() }
+            }
+        })
+        val wineryStoneF = pool.submit(Callable {
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_winery_chateau_stone_albedo_1798881789439,
+                    1.03f, 4f, 38, 250, 1.02f, 3f, 34, 244, 1.01f, 2f, 28, 230,
+                    baseRough = 0.76f, bumpScale = 4.8f, scratch = sc
+                ) { drawWineryChateauStoneFallback512() }
+            }
+        })
+        val rabbitFurF = pool.submit(Callable {
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_rabbit_fur_albedo_1798882725648,
+                    1.10f, 22f, 92, 254, 1.11f, 22f, 90, 254, 1.13f, 24f, 88, 254,
+                    baseRough = 0.84f, bumpScale = 3.2f, scratch = sc
+                ) { drawRabbitFurFallback512() }
+            }
+        })
+        val bearFurF = pool.submit(Callable {
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_bear_fur_albedo_1798888011075,
+                    1.12f, 22f, 72, 254, 1.13f, 22f, 70, 254, 1.16f, 24f, 68, 254,
+                    baseRough = 0.86f, bumpScale = 4.6f, scratch = sc
+                ) { drawBearFurFallback512() }
+            }
+        })
+        val fishScalesF = pool.submit(Callable {
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_fish_scales_albedo_1798888916159,
+                    1.08f, 16f, 78, 255, 1.09f, 16f, 78, 255, 1.10f, 18f, 80, 255,
+                    baseRough = 0.24f, bumpScale = 4.2f, scratch = sc
+                ) { drawFishScalesFallback512() }
+            }
+        })
+        val amazonCanopyF = pool.submit(Callable {
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_amazon_canopy_foliage_albedo_1798891308094,
+                    1.12f, 10f, 22, 248, 1.15f, 14f, 48, 254, 1.08f, 8f, 18, 232,
+                    baseRough = 0.56f, bumpScale = 4.8f, scratch = sc
+                ) { drawAmazonCanopyFallback512() }
+            }
+        })
+        val amazonBarkF = pool.submit(Callable {
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_amazon_kapok_bark_albedo_1798891308162,
+                    1.06f, 8f, 28, 245, 1.08f, 10f, 32, 248, 1.04f, 6f, 24, 236,
+                    baseRough = 0.86f, bumpScale = 5.4f, scratch = sc
+                ) { drawAmazonBarkFallback512() }
+            }
+        })
+        val shipyardOakF = pool.submit(Callable {
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_shipyard_oak_hull_albedo_1798893081735,
+                    1.08f, 10f, 26, 248, 1.06f, 8f, 20, 242, 1.04f, 6f, 14, 232,
+                    baseRough = 0.66f, bumpScale = 5.2f, scratch = sc
+                ) { drawShipyardOakHullFallback512() }
+            }
+        })
+        val shipyardGraniteF = pool.submit(Callable {
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_shipyard_granite_quay_albedo_1798893084308,
+                    1.07f, 10f, 32, 248, 1.07f, 10f, 32, 248, 1.06f, 10f, 30, 246,
+                    baseRough = 0.78f, bumpScale = 5.4f, scratch = sc
+                ) { drawSolidFallback512(Color.rgb(154, 152, 144)) }
+            }
+        })
+        val shipyardSailF = pool.submit(Callable {
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_shipyard_sailcloth_albedo_1798893083964,
+                    1.06f, 12f, 48, 254, 1.06f, 12f, 46, 252, 1.05f, 10f, 40, 248,
+                    baseRough = 0.82f, bumpScale = 3.8f, scratch = sc
+                ) { drawSolidFallback512(Color.rgb(228, 218, 194)) }
+            }
+        })
+        val harborCopperF = pool.submit(Callable {
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_harbor_verdigris_copper_albedo_1798894799256,
+                    1.04f, 6f, 24, 245, 1.08f, 10f, 36, 250, 1.07f, 8f, 34, 248,
+                    baseRough = 0.42f, bumpScale = 4.8f, scratch = sc
+                ) { drawSolidFallback512(Color.rgb(78, 156, 138)) }
+            }
+        })
+        val harborLighthouseF = pool.submit(Callable {
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_harbor_lighthouse_masonry_albedo_1798894799808,
+                    1.06f, 10f, 40, 252, 1.06f, 10f, 38, 250, 1.05f, 9f, 34, 246,
+                    baseRough = 0.76f, bumpScale = 5.0f, scratch = sc
+                ) { drawSolidFallback512(Color.rgb(220, 214, 202)) }
+            }
+        })
+        val kontorGuildStoneF = pool.submit(Callable {
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_kontor_guild_facade_albedo_1798895487722,
+                    1.07f, 10f, 38, 252, 1.06f, 9f, 34, 248, 1.04f, 8f, 28, 240,
+                    baseRough = 0.74f, bumpScale = 5.2f, scratch = sc
+                ) { drawSolidFallback512(Color.rgb(218, 192, 148)) }
+            }
+        })
+        val kontorMosaicPlazaF = pool.submit(Callable {
+            withScratch(scratchPool) { sc ->
+                buildPhotoLutPbrPair512(
+                    resources, R.drawable.img_kontor_mosaic_plaza_albedo_1798895486951,
+                    1.06f, 10f, 36, 250, 1.06f, 10f, 34, 248, 1.05f, 9f, 30, 244,
+                    baseRough = 0.72f, bumpScale = 4.8f, scratch = sc
+                ) { drawSolidFallback512(Color.rgb(198, 182, 152)) }
+            }
         })
         val waterF = pool.submit(Callable {
             UltraWaterTextures.createUltraWaterPbr512()
@@ -259,6 +541,21 @@ object WorldPbrTextures {
             val (vineStoneDiff, vineStoneBr) = vineStoneF.get()
             val (vineTileDiff, vineTileBr) = vineTileF.get()
             val (vineFoliageDiff, vineFoliageBr) = vineFoliageF.get()
+            val (wineryOakDiff, wineryOakBr) = wineryOakF.get()
+            val (wineryCopperDiff, wineryCopperBr) = wineryCopperF.get()
+            val (wineryStoneDiff, wineryStoneBr) = wineryStoneF.get()
+            val (rabbitFurDiff, rabbitFurBr) = rabbitFurF.get()
+            val (bearFurDiff, bearFurBr) = bearFurF.get()
+            val (fishScalesDiff, fishScalesBr) = fishScalesF.get()
+            val (amazonCanopyDiff, amazonCanopyBr) = amazonCanopyF.get()
+            val (amazonBarkDiff, amazonBarkBr) = amazonBarkF.get()
+            val (shipyardOakHullDiff, shipyardOakHullBr) = shipyardOakF.get()
+            val (shipyardGraniteQuayDiff, shipyardGraniteQuayBr) = shipyardGraniteF.get()
+            val (shipyardSailclothDiff, shipyardSailclothBr) = shipyardSailF.get()
+            val (harborVerdigrisCopperDiff, harborVerdigrisCopperBr) = harborCopperF.get()
+            val (harborLighthouseStoneDiff, harborLighthouseStoneBr) = harborLighthouseF.get()
+            val (kontorGuildStoneDiff, kontorGuildStoneBr) = kontorGuildStoneF.get()
+            val (kontorMosaicPlazaDiff, kontorMosaicPlazaBr) = kontorMosaicPlazaF.get()
             val (waterNormal, waterOptics) = waterF.get()
             WorldPbrBitmaps(
                 grassDiff = grassDiff,
@@ -313,6 +610,36 @@ object WorldPbrTextures {
                 vineyardTerracottaTileBr = vineTileBr,
                 vineyardGrapeFoliageDiff = vineFoliageDiff,
                 vineyardGrapeFoliageBr = vineFoliageBr,
+                wineryOakStaveDiff = wineryOakDiff,
+                wineryOakStaveBr = wineryOakBr,
+                wineryCopperStillDiff = wineryCopperDiff,
+                wineryCopperStillBr = wineryCopperBr,
+                wineryChateauStoneDiff = wineryStoneDiff,
+                wineryChateauStoneBr = wineryStoneBr,
+                rabbitFurDiff = rabbitFurDiff,
+                rabbitFurBr = rabbitFurBr,
+                bearFurDiff = bearFurDiff,
+                bearFurBr = bearFurBr,
+                fishScalesDiff = fishScalesDiff,
+                fishScalesBr = fishScalesBr,
+                amazonCanopyDiff = amazonCanopyDiff,
+                amazonCanopyBr = amazonCanopyBr,
+                amazonBarkDiff = amazonBarkDiff,
+                amazonBarkBr = amazonBarkBr,
+                shipyardOakHullDiff = shipyardOakHullDiff,
+                shipyardOakHullBr = shipyardOakHullBr,
+                shipyardGraniteQuayDiff = shipyardGraniteQuayDiff,
+                shipyardGraniteQuayBr = shipyardGraniteQuayBr,
+                shipyardSailclothDiff = shipyardSailclothDiff,
+                shipyardSailclothBr = shipyardSailclothBr,
+                harborVerdigrisCopperDiff = harborVerdigrisCopperDiff,
+                harborVerdigrisCopperBr = harborVerdigrisCopperBr,
+                harborLighthouseStoneDiff = harborLighthouseStoneDiff,
+                harborLighthouseStoneBr = harborLighthouseStoneBr,
+                kontorGuildStoneDiff = kontorGuildStoneDiff,
+                kontorGuildStoneBr = kontorGuildStoneBr,
+                kontorMosaicPlazaDiff = kontorMosaicPlazaDiff,
+                kontorMosaicPlazaBr = kontorMosaicPlazaBr,
                 waterNormal = waterNormal,
                 waterOptics = waterOptics
             )
@@ -375,12 +702,29 @@ object WorldPbrTextures {
         private var vineyardTuscanStoneMat: MaterialGl? = null
         private var vineyardTerracottaTileMat: MaterialGl? = null
         private var vineyardGrapeFoliageMat: MaterialGl? = null
+        private var wineryOakStaveMat: MaterialGl? = null
+        private var wineryCopperStillMat: MaterialGl? = null
+        private var wineryChateauStoneMat: MaterialGl? = null
+        private var rabbitFurMat: MaterialGl? = null
+        private var bearFurMat: MaterialGl? = null
+        private var fishScalesMat: MaterialGl? = null
+        private var amazonCanopyMat: MaterialGl? = null
+        private var amazonBarkMat: MaterialGl? = null
+        private var shipyardOakHullMat: MaterialGl? = null
+        private var shipyardGraniteQuayMat: MaterialGl? = null
+        private var shipyardSailclothMat: MaterialGl? = null
+        private var harborVerdigrisCopperMat: MaterialGl? = null
+        private var harborLighthouseStoneMat: MaterialGl? = null
+        private var kontorGuildStoneMat: MaterialGl? = null
+        private var kontorMosaicPlazaMat: MaterialGl? = null
+
+        private val texIdScratch = IntArray(1)
 
         var result: WorldPbrGl? = null
             private set
 
         private fun uploadAndFree(bmp: Bitmap): Int {
-            val id = uploadSeamlessTexture(bmp, maxAniso)
+            val id = uploadSeamlessTexture(bmp, maxAniso, idScratch = texIdScratch)
             if (!bmp.isRecycled) bmp.recycle()
             return id
         }
@@ -559,6 +903,111 @@ object WorldPbrTextures {
                         roughnessBase = 0.64f, bumpStrength = 0.56f, metalness = 0.01f, translucency = 0.24f
                     )
                 }
+                26 -> {
+                    wineryOakStaveMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.wineryOakStaveDiff),
+                        bumpRoughTex = uploadAndFree(bmps.wineryOakStaveBr),
+                        roughnessBase = 0.72f, bumpStrength = 0.68f, metalness = 0.04f, translucency = 0f
+                    )
+                }
+                27 -> {
+                    wineryCopperStillMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.wineryCopperStillDiff),
+                        bumpRoughTex = uploadAndFree(bmps.wineryCopperStillBr),
+                        roughnessBase = 0.26f, bumpStrength = 0.62f, metalness = 0.88f, translucency = 0f
+                    )
+                }
+                28 -> {
+                    wineryChateauStoneMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.wineryChateauStoneDiff),
+                        bumpRoughTex = uploadAndFree(bmps.wineryChateauStoneBr),
+                        roughnessBase = 0.76f, bumpStrength = 0.66f, metalness = 0.02f, translucency = 0f
+                    )
+                }
+                29 -> {
+                    rabbitFurMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.rabbitFurDiff),
+                        bumpRoughTex = uploadAndFree(bmps.rabbitFurBr),
+                        roughnessBase = 0.84f, bumpStrength = 0.42f, metalness = 0.0f, translucency = 0.22f
+                    )
+                }
+                30 -> {
+                    bearFurMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.bearFurDiff),
+                        bumpRoughTex = uploadAndFree(bmps.bearFurBr),
+                        roughnessBase = 0.86f, bumpStrength = 0.56f, metalness = 0.0f, translucency = 0.08f
+                    )
+                }
+                31 -> {
+                    fishScalesMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.fishScalesDiff),
+                        bumpRoughTex = uploadAndFree(bmps.fishScalesBr),
+                        roughnessBase = 0.24f, bumpStrength = 0.48f, metalness = 0.16f, translucency = 0.16f
+                    )
+                }
+                32 -> {
+                    amazonCanopyMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.amazonCanopyDiff),
+                        bumpRoughTex = uploadAndFree(bmps.amazonCanopyBr),
+                        roughnessBase = 0.56f, bumpStrength = 0.58f, metalness = 0.0f, translucency = 0.28f
+                    )
+                }
+                33 -> {
+                    amazonBarkMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.amazonBarkDiff),
+                        bumpRoughTex = uploadAndFree(bmps.amazonBarkBr),
+                        roughnessBase = 0.86f, bumpStrength = 0.68f, metalness = 0.0f, translucency = 0.0f
+                    )
+                }
+                34 -> {
+                    shipyardOakHullMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.shipyardOakHullDiff),
+                        bumpRoughTex = uploadAndFree(bmps.shipyardOakHullBr),
+                        roughnessBase = 0.64f, bumpStrength = 0.66f, metalness = 0.06f, translucency = 0.0f
+                    )
+                }
+                35 -> {
+                    shipyardGraniteQuayMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.shipyardGraniteQuayDiff),
+                        bumpRoughTex = uploadAndFree(bmps.shipyardGraniteQuayBr),
+                        roughnessBase = 0.78f, bumpStrength = 0.70f, metalness = 0.0f, translucency = 0.0f
+                    )
+                }
+                36 -> {
+                    shipyardSailclothMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.shipyardSailclothDiff),
+                        bumpRoughTex = uploadAndFree(bmps.shipyardSailclothBr),
+                        roughnessBase = 0.82f, bumpStrength = 0.46f, metalness = 0.0f, translucency = 0.22f
+                    )
+                }
+                37 -> {
+                    harborVerdigrisCopperMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.harborVerdigrisCopperDiff),
+                        bumpRoughTex = uploadAndFree(bmps.harborVerdigrisCopperBr),
+                        roughnessBase = 0.42f, bumpStrength = 0.62f, metalness = 0.58f, translucency = 0.0f
+                    )
+                }
+                38 -> {
+                    harborLighthouseStoneMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.harborLighthouseStoneDiff),
+                        bumpRoughTex = uploadAndFree(bmps.harborLighthouseStoneBr),
+                        roughnessBase = 0.76f, bumpStrength = 0.64f, metalness = 0.0f, translucency = 0.0f
+                    )
+                }
+                39 -> {
+                    kontorGuildStoneMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.kontorGuildStoneDiff),
+                        bumpRoughTex = uploadAndFree(bmps.kontorGuildStoneBr),
+                        roughnessBase = 0.74f, bumpStrength = 0.66f, metalness = 0.0f, translucency = 0.0f
+                    )
+                }
+                40 -> {
+                    kontorMosaicPlazaMat = MaterialGl(
+                        diffuseTex = uploadAndFree(bmps.kontorMosaicPlazaDiff),
+                        bumpRoughTex = uploadAndFree(bmps.kontorMosaicPlazaBr),
+                        roughnessBase = 0.72f, bumpStrength = 0.62f, metalness = 0.0f, translucency = 0.0f
+                    )
+                }
                 else -> {
                     waterNormalTex = uploadAndFree(bmps.waterNormal)
                     waterOpticsTex = uploadAndFree(bmps.waterOptics)
@@ -566,6 +1015,11 @@ object WorldPbrTextures {
                         diffuseTex = sandSnowDiffTex,
                         bumpRoughTex = sandSnowBrTex,
                         roughnessBase = 0.80f, bumpStrength = 0.52f, metalness = 0.0f, translucency = 0f
+                    )
+                    val naturalRockMat = MaterialGl(
+                        diffuseTex = rockDiffTex,
+                        bumpRoughTex = rockBrTex,
+                        roughnessBase = 0.84f, bumpStrength = 0.70f, metalness = 0.02f, translucency = 0f
                     )
                     result = WorldPbrGl(
                         grassDiffTex = grassDiffTex,
@@ -600,7 +1054,23 @@ object WorldPbrTextures {
                         rallyBronzeReliefMat = rallyBronzeReliefMat!!,
                         vineyardTuscanStoneMat = vineyardTuscanStoneMat!!,
                         vineyardTerracottaTileMat = vineyardTerracottaTileMat!!,
-                        vineyardGrapeFoliageMat = vineyardGrapeFoliageMat!!
+                        vineyardGrapeFoliageMat = vineyardGrapeFoliageMat!!,
+                        wineryOakStaveMat = wineryOakStaveMat!!,
+                        wineryCopperStillMat = wineryCopperStillMat!!,
+                        wineryChateauStoneMat = wineryChateauStoneMat!!,
+                        rabbitFurMat = rabbitFurMat!!,
+                        bearFurMat = bearFurMat!!,
+                        fishScalesMat = fishScalesMat!!,
+                        amazonCanopyMat = amazonCanopyMat!!,
+                        amazonBarkMat = amazonBarkMat!!,
+                        shipyardOakHullMat = shipyardOakHullMat!!,
+                        shipyardGraniteQuayMat = shipyardGraniteQuayMat!!,
+                        shipyardSailclothMat = shipyardSailclothMat!!,
+                        harborVerdigrisCopperMat = harborVerdigrisCopperMat!!,
+                        harborLighthouseStoneMat = harborLighthouseStoneMat!!,
+                        kontorGuildStoneMat = kontorGuildStoneMat!!,
+                        kontorMosaicPlazaMat = kontorMosaicPlazaMat!!,
+                        naturalRockMat = naturalRockMat
                     )
                     return true
                 }
@@ -633,6 +1103,21 @@ object WorldPbrTextures {
             bmps.vineyardTuscanStoneDiff, bmps.vineyardTuscanStoneBr,
             bmps.vineyardTerracottaTileDiff, bmps.vineyardTerracottaTileBr,
             bmps.vineyardGrapeFoliageDiff, bmps.vineyardGrapeFoliageBr,
+            bmps.wineryOakStaveDiff, bmps.wineryOakStaveBr,
+            bmps.wineryCopperStillDiff, bmps.wineryCopperStillBr,
+            bmps.wineryChateauStoneDiff, bmps.wineryChateauStoneBr,
+            bmps.rabbitFurDiff, bmps.rabbitFurBr,
+            bmps.bearFurDiff, bmps.bearFurBr,
+            bmps.fishScalesDiff, bmps.fishScalesBr,
+            bmps.amazonCanopyDiff, bmps.amazonCanopyBr,
+            bmps.amazonBarkDiff, bmps.amazonBarkBr,
+            bmps.shipyardOakHullDiff, bmps.shipyardOakHullBr,
+            bmps.shipyardGraniteQuayDiff, bmps.shipyardGraniteQuayBr,
+            bmps.shipyardSailclothDiff, bmps.shipyardSailclothBr,
+            bmps.harborVerdigrisCopperDiff, bmps.harborVerdigrisCopperBr,
+            bmps.harborLighthouseStoneDiff, bmps.harborLighthouseStoneBr,
+            bmps.kontorGuildStoneDiff, bmps.kontorGuildStoneBr,
+            bmps.kontorMosaicPlazaDiff, bmps.kontorMosaicPlazaBr,
             bmps.waterNormal, bmps.waterOptics
         )
         for (b in all) {
@@ -658,10 +1143,14 @@ object WorldPbrTextures {
         return min(8f, buf[0].coerceAtLeast(1f))
     }
 
-    private fun uploadSeamlessTexture(bmp: Bitmap, maxAniso: Float, clampV: Boolean = false): Int {
-        val ids = IntArray(1)
-        GLES20.glGenTextures(1, ids, 0)
-        val id = ids[0]
+    private fun uploadSeamlessTexture(
+        bmp: Bitmap,
+        maxAniso: Float,
+        clampV: Boolean = false,
+        idScratch: IntArray = IntArray(1)
+    ): Int {
+        GLES20.glGenTextures(1, idScratch, 0)
+        val id = idScratch[0]
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, id)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR_MIPMAP_LINEAR)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
@@ -729,37 +1218,39 @@ object WorldPbrTextures {
 
     // Photorealistic 512x512 seamless oak leaf cluster albedo (luminance-balanced around high-key botanical
     // target so biome vertex tinting preserves exact Anno oak, boreal conifer, jungle, savanna & palm palettes!)
-    private fun drawBotanicalFoliageTile512(resources: Resources?): Bitmap {
+    private fun buildBotanicalFoliagePbrPair512(resources: Resources?, scratch: PbrScratch512): Pair<Bitmap, Bitmap> {
         val s = 512
-        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
         val photo = decodeSeamlessDrawable512(resources, R.drawable.img_tree_canopy_albedo_1797693490939)
         if (photo != null) {
-            val c = Canvas(bmp)
-            c.drawBitmap(photo, null, Rect(0, 0, s, s), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-            photo.recycle()
-            val px = IntArray(s * s)
-            bmp.getPixels(px, 0, s, 0, 0, s, s)
-            for (i in px.indices) {
+            val px = scratch.px
+            val lumArr = scratch.lum
+            photo.getPixels(px, 0, s, 0, 0, s, s)
+            for (i in 0 until s * s) {
                 val col = px[i]
-                val r = (col shr 16) and 0xFF
-                val g = (col shr 8) and 0xFF
+                val r = (col ushr 16) and 0xFF
+                val g = (col ushr 8) and 0xFF
                 val b = col and 0xFF
                 // Preserve crisp individual leaf contrast, veins & dark inner crevices while lifting to high-key albedo
-                val lum = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
-                val nr = (lum * 0.52f + (r / 255f) * 0.48f) * 1.48f + 0.24f
-                val ng = (lum * 0.44f + (g / 255f) * 0.56f) * 1.42f + 0.27f
-                val nb = (lum * 0.58f + (b / 255f) * 0.42f) * 1.44f + 0.21f
-                px[i] = Color.argb(
-                    255,
-                    (nr * 255f).toInt().coerceIn(48, 248),
-                    (ng * 255f).toInt().coerceIn(58, 252),
-                    (nb * 255f).toInt().coerceIn(40, 238)
-                )
+                val lum = (0.299f * r + 0.587f * g + 0.114f * b) * (1f / 255f)
+                val nr = (lum * 0.52f + (r * (1f / 255f)) * 0.48f) * 1.48f + 0.24f
+                val ng = (lum * 0.44f + (g * (1f / 255f)) * 0.56f) * 1.42f + 0.27f
+                val nb = (lum * 0.58f + (b * (1f / 255f)) * 0.42f) * 1.44f + 0.21f
+                val or = (nr * 255f).toInt().coerceIn(48, 248)
+                val og = (ng * 255f).toInt().coerceIn(58, 252)
+                val ob = (nb * 255f).toInt().coerceIn(40, 238)
+                px[i] = (0xFF shl 24) or (or shl 16) or (og shl 8) or ob
+                lumArr[i] = ((or * 77 + og * 150 + ob * 29) ushr 8).toByte()
             }
-            bmp.setPixels(px, 0, s, 0, 0, s, s)
-            return bmp
+            photo.setPixels(px, 0, s, 0, 0, s, s)
+            return photo to deriveSobelFromLum(s, s, lumArr, px, baseRough = 0.68f, bumpScale = 3.4f)
         }
+        val fb = drawBotanicalFoliageFallback512()
+        return fb to deriveSobelBumpRough(fb, baseRough = 0.68f, bumpScale = 3.4f, scratch = scratch)
+    }
 
+    private fun drawBotanicalFoliageFallback512(): Bitmap {
+        val s = 512
+        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         val rng = FastRng(1212)
@@ -1504,14 +1995,20 @@ object WorldPbrTextures {
         roadBmp.recycle()
     }
 
-    // Smooth 3x3 Sobel normal/bump (R,G) + micro-roughness (B) — in-place buffer reuse & bitmask wrap
-    private fun deriveSobelBumpRough(src: Bitmap, baseRough: Float, bumpScale: Float): Bitmap {
+    // Smooth 3x3 Sobel normal/bump (R,G) + micro-roughness (B) — in-place pooled buffer reuse & bitmask wrap
+    private fun deriveSobelBumpRough(
+        src: Bitmap,
+        baseRough: Float,
+        bumpScale: Float,
+        scratch: PbrScratch512? = null
+    ): Bitmap {
         val w = src.width
         val h = src.height
         val count = w * h
-        val px = IntArray(count)
+        val useScratch = scratch != null && count == 512 * 512
+        val px = if (useScratch) scratch!!.px else IntArray(count)
+        val lum = if (useScratch) scratch!!.lum else ByteArray(count)
         src.getPixels(px, 0, w, 0, 0, w, h)
-        val lum = ByteArray(count)
         for (i in 0 until count) {
             val c = px[i]
             val r = (c ushr 16) and 255
@@ -1519,6 +2016,17 @@ object WorldPbrTextures {
             val b = c and 255
             lum[i] = ((r * 77 + g * 150 + b * 29) ushr 8).toByte()
         }
+        return deriveSobelFromLum(w, h, lum, px, baseRough, bumpScale)
+    }
+
+    private fun deriveSobelFromLum(
+        w: Int,
+        h: Int,
+        lum: ByteArray,
+        px: IntArray,
+        baseRough: Float,
+        bumpScale: Float
+    ): Bitmap {
         val rghLut = IntArray(256) { v ->
             ((baseRough + (1f - v * (1f / 255f)) * 0.20f).coerceIn(0.22f, 0.98f) * 255f).toInt()
         }
@@ -2295,21 +2803,51 @@ object WorldPbrTextures {
         }
     }
 
-    // Photorealistic 512x512 European fan-laid basalt & travertine market square cobblestone albedo
-    private fun drawMarketCobbleTile512(resources: Resources?): Bitmap {
-        decodeSeamlessDrawable512(resources, R.drawable.img_market_cobble_albedo_1798196778916)?.let { bmp ->
-            val px = IntArray(512 * 512)
+    /**
+     * Fused 512x512 photo-backed PBR pair generator:
+     * Precomputes 256-entry RGB tone-curve LUTs, color-grades pixels + extracts Sobel luminance in a single pass
+     * using pooled scratch buffers (eliminating ~80 MB of startup GC churn and halving JNI getPixels copies).
+     */
+    private inline fun buildPhotoLutPbrPair512(
+        resources: Resources?,
+        resId: Int,
+        rScale: Float, rBias: Float, rMin: Int, rMax: Int,
+        gScale: Float, gBias: Float, gMin: Int, gMax: Int,
+        bScale: Float, bBias: Float, bMin: Int, bMax: Int,
+        baseRough: Float,
+        bumpScale: Float,
+        scratch: PbrScratch512,
+        fallback: () -> Bitmap
+    ): Pair<Bitmap, Bitmap> {
+        decodeSeamlessDrawable512(resources, resId)?.let { bmp ->
+            val rLut = IntArray(256) { (it * rScale + rBias).toInt().coerceIn(rMin, rMax) }
+            val gLut = IntArray(256) { (it * gScale + gBias).toInt().coerceIn(gMin, gMax) }
+            val bLut = IntArray(256) { (it * bScale + bBias).toInt().coerceIn(bMin, bMax) }
+            val px = scratch.px
+            val lum = scratch.lum
             bmp.getPixels(px, 0, 512, 0, 0, 512, 512)
-            for (i in px.indices) {
+            for (i in 0 until 512 * 512) {
                 val col = px[i]
-                val r = ((col shr 16) and 0xFF) * 1.06f + 8f
-                val g = ((col shr 8) and 0xFF) * 1.05f + 7f
-                val b = (col and 0xFF) * 1.03f + 5f
-                px[i] = Color.argb(255, r.toInt().coerceIn(32, 248), g.toInt().coerceIn(32, 246), b.toInt().coerceIn(28, 242))
+                val r = rLut[(col ushr 16) and 0xFF]
+                val g = gLut[(col ushr 8) and 0xFF]
+                val b = bLut[col and 0xFF]
+                px[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                lum[i] = ((r * 77 + g * 150 + b * 29) ushr 8).toByte()
             }
             bmp.setPixels(px, 0, 512, 0, 0, 512, 512)
-            return bmp
+            return bmp to deriveSobelFromLum(512, 512, lum, px, baseRough, bumpScale)
         }
+        val fb = fallback()
+        return fb to deriveSobelBumpRough(fb, baseRough = baseRough, bumpScale = bumpScale, scratch = scratch)
+    }
+
+    private fun drawSolidFallback512(color: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        Canvas(bmp).drawColor(color)
+        return bmp
+    }
+
+    private fun drawMarketCobbleFallback512(): Bitmap {
         val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(Color.rgb(168, 160, 146))
@@ -2326,21 +2864,7 @@ object WorldPbrTextures {
         return bmp
     }
 
-    // Photorealistic 512x512 Old World Flemish bond red-terracotta brick masonry albedo for the Grand Market Hall
-    private fun drawMarketBrickTile512(resources: Resources?): Bitmap {
-        decodeSeamlessDrawable512(resources, R.drawable.img_market_brick_albedo_1798196780480)?.let { bmp ->
-            val px = IntArray(512 * 512)
-            bmp.getPixels(px, 0, 512, 0, 0, 512, 512)
-            for (i in px.indices) {
-                val col = px[i]
-                val r = ((col shr 16) and 0xFF) * 1.08f + 10f
-                val g = ((col shr 8) and 0xFF) * 1.05f + 7f
-                val b = (col and 0xFF) * 1.03f + 5f
-                px[i] = Color.argb(255, r.toInt().coerceIn(36, 250), g.toInt().coerceIn(28, 244), b.toInt().coerceIn(24, 238))
-            }
-            bmp.setPixels(px, 0, 512, 0, 0, 512, 512)
-            return bmp
-        }
+    private fun drawMarketBrickFallback512(): Bitmap {
         val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(Color.rgb(218, 206, 184))
@@ -2359,23 +2883,25 @@ object WorldPbrTextures {
     }
 
     // Photorealistic 512x512 heavy woven ivory linen canvas albedo (high-key neutral for vibrant stall stripe tinting!)
-    private fun drawMarketAwningTile512(resources: Resources?): Bitmap {
+    private fun buildMarketAwningPbrPair512(resources: Resources?, scratch: PbrScratch512): Pair<Bitmap, Bitmap> {
         decodeSeamlessDrawable512(resources, R.drawable.img_market_awning_albedo_1798196780210)?.let { bmp ->
-            val px = IntArray(512 * 512)
+            val px = scratch.px
+            val lumArr = scratch.lum
             bmp.getPixels(px, 0, 512, 0, 0, 512, 512)
-            for (i in px.indices) {
+            for (i in 0 until 512 * 512) {
                 val col = px[i]
-                val r = (col shr 16) and 0xFF
-                val g = (col shr 8) and 0xFF
+                val r = (col ushr 16) and 0xFF
+                val g = (col ushr 8) and 0xFF
                 val b = col and 0xFF
-                // Keep crisp thread weave & seam contrast while normalizing to clean neutral high-key white for vertex colors
-                val lum = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
+                val lum = (0.299f * r + 0.587f * g + 0.114f * b) * (1f / 255f)
                 val hi = ((lum - 0.80f) * 1.35f + 0.92f).coerceIn(0.62f, 1.0f)
                 val v = (hi * 255f).toInt()
-                px[i] = Color.argb(255, v, v, (v * 0.985f).toInt())
+                val vb = (v * 0.985f).toInt()
+                px[i] = (0xFF shl 24) or (v shl 16) or (v shl 8) or vb
+                lumArr[i] = ((v * 227 + vb * 29) ushr 8).toByte()
             }
             bmp.setPixels(px, 0, 512, 0, 0, 512, 512)
-            return bmp
+            return bmp to deriveSobelFromLum(512, 512, lumArr, px, baseRough = 0.84f, bumpScale = 3.0f)
         }
         val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
@@ -2386,25 +2912,10 @@ object WorldPbrTextures {
             c.drawLine(i.toFloat(), 0f, i.toFloat(), 512f, p)
             c.drawLine(0f, i.toFloat(), 512f, i.toFloat(), p)
         }
-        return bmp
+        return bmp to deriveSobelBumpRough(bmp, baseRough = 0.84f, bumpScale = 3.0f, scratch = scratch)
     }
 
-    // Photorealistic 512x512 soot-stained Victorian industrial iron-foundry brickwork albedo
-    private fun drawSmelterBrickTile512(resources: Resources?): Bitmap {
-        decodeSeamlessDrawable512(resources, R.drawable.img_smelter_brick_albedo_1798198810563)?.let { bmp ->
-            val px = IntArray(512 * 512)
-            bmp.getPixels(px, 0, 512, 0, 0, 512, 512)
-            for (i in px.indices) {
-                val col = px[i]
-                // Gentle midtone lift so aged crimson firebricks & soot mortar read crisply in sunlit 3D!
-                val r = ((col shr 16) and 0xFF) * 1.28f + 16f
-                val g = ((col shr 8) and 0xFF) * 1.24f + 12f
-                val b = (col and 0xFF) * 1.22f + 10f
-                px[i] = Color.argb(255, r.toInt().coerceIn(22, 245), g.toInt().coerceIn(18, 232), b.toInt().coerceIn(16, 224))
-            }
-            bmp.setPixels(px, 0, 512, 0, 0, 512, 512)
-            return bmp
-        }
+    private fun drawSmelterBrickFallback512(): Bitmap {
         val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(Color.rgb(52, 46, 42))
@@ -2422,22 +2933,7 @@ object WorldPbrTextures {
         return bmp
     }
 
-    // Photorealistic 512x512 heavy riveted cast-iron & forged steel blast-furnace boiler plates
-    private fun drawSmelterIronTile512(resources: Resources?): Bitmap {
-        decodeSeamlessDrawable512(resources, R.drawable.img_smelter_iron_albedo_1798198811520)?.let { bmp ->
-            val px = IntArray(512 * 512)
-            bmp.getPixels(px, 0, 512, 0, 0, 512, 512)
-            for (i in px.indices) {
-                val col = px[i]
-                // Lift dark steel plates slightly so rivets & brushed grain shine under metallic specular!
-                val r = ((col shr 16) and 0xFF) * 1.32f + 18f
-                val g = ((col shr 8) and 0xFF) * 1.34f + 20f
-                val b = (col and 0xFF) * 1.38f + 22f
-                px[i] = Color.argb(255, r.toInt().coerceIn(24, 242), g.toInt().coerceIn(26, 244), b.toInt().coerceIn(30, 248))
-            }
-            bmp.setPixels(px, 0, 512, 0, 0, 512, 512)
-            return bmp
-        }
+    private fun drawSmelterIronFallback512(): Bitmap {
         val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(Color.rgb(74, 78, 84))
@@ -2458,49 +2954,7 @@ object WorldPbrTextures {
         return bmp
     }
 
-    // Photorealistic 512x512 incandescent molten iron & dark cooling slag crust albedo
-    private fun drawSmelterMoltenTile512(resources: Resources?): Bitmap {
-        decodeSeamlessDrawable512(resources, R.drawable.img_smelter_molten_albedo_1798198814255)?.let { bmp ->
-            val px = IntArray(512 * 512)
-            bmp.getPixels(px, 0, 512, 0, 0, 512, 512)
-            for (i in px.indices) {
-                val col = px[i]
-                // Boost fiery orange-gold glow saturation so molten channels blaze vividly in daylight!
-                val r = ((col shr 16) and 0xFF) * 1.18f + 16f
-                val g = ((col shr 8) and 0xFF) * 1.10f + 6f
-                val b = (col and 0xFF) * 0.96f
-                px[i] = Color.argb(255, r.toInt().coerceIn(28, 255), g.toInt().coerceIn(14, 248), b.toInt().coerceIn(6, 180))
-            }
-            bmp.setPixels(px, 0, 512, 0, 0, 512, 512)
-            return bmp
-        }
-        val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        c.drawColor(Color.rgb(255, 132, 22))
-        return bmp
-    }
-
-    // Photorealistic 512x512 hand-chiseled European dressed ashlar limestone & warm buff sandstone masonry
-    private fun drawFortressAshlarTile512(resources: Resources?): Bitmap {
-        decodeSeamlessDrawable512(resources, R.drawable.img_fortress_ashlar_albedo_1798371753533)?.let { bmp ->
-            val px = IntArray(512 * 512)
-            bmp.getPixels(px, 0, 512, 0, 0, 512, 512)
-            for (i in px.indices) {
-                val col = px[i]
-                // Gentle sunlit limestone lift & subtle mortar crispness for high-relief Sobel normals
-                val r = ((col shr 16) and 0xFF) * 1.10f + 8f
-                val g = ((col shr 8) and 0xFF) * 1.09f + 7f
-                val b = (col and 0xFF) * 1.06f + 5f
-                px[i] = Color.argb(
-                    255,
-                    r.toInt().coerceIn(28, 246),
-                    g.toInt().coerceIn(26, 242),
-                    b.toInt().coerceIn(22, 234)
-                )
-            }
-            bmp.setPixels(px, 0, 512, 0, 0, 512, 512)
-            return bmp
-        }
+    private fun drawFortressAshlarFallback512(): Bitmap {
         val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(Color.rgb(122, 117, 108))
@@ -2523,27 +2977,7 @@ object WorldPbrTextures {
         return bmp
     }
 
-    // Photorealistic 512x512 weathered dark granite & basalt cyclopean fortress foundation plinth
-    private fun drawFortressPlinthTile512(resources: Resources?): Bitmap {
-        decodeSeamlessDrawable512(resources, R.drawable.img_fortress_plinth_albedo_1798371754917)?.let { bmp ->
-            val px = IntArray(512 * 512)
-            bmp.getPixels(px, 0, 512, 0, 0, 512, 512)
-            for (i in px.indices) {
-                val col = px[i]
-                // Lift dark granite midtones so rough stone cleavage & subtle moss read clearly in 3D
-                val r = ((col shr 16) and 0xFF) * 1.18f + 16f
-                val g = ((col shr 8) and 0xFF) * 1.18f + 16f
-                val b = (col and 0xFF) * 1.16f + 14f
-                px[i] = Color.argb(
-                    255,
-                    r.toInt().coerceIn(22, 228),
-                    g.toInt().coerceIn(22, 226),
-                    b.toInt().coerceIn(20, 220)
-                )
-            }
-            bmp.setPixels(px, 0, 512, 0, 0, 512, 512)
-            return bmp
-        }
+    private fun drawFortressPlinthFallback512(): Bitmap {
         val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(Color.rgb(66, 65, 60))
@@ -2565,26 +2999,7 @@ object WorldPbrTextures {
         return bmp
     }
 
-    // Photorealistic 512x512 Renaissance Imperial travertine, dark basalt & antique brass parade plaza mosaic
-    private fun drawRallyParadeMosaicTile512(resources: Resources?): Bitmap {
-        decodeSeamlessDrawable512(resources, R.drawable.img_rally_parade_mosaic_albedo_1798448360635)?.let { bmp ->
-            val px = IntArray(512 * 512)
-            bmp.getPixels(px, 0, 512, 0, 0, 512, 512)
-            for (i in px.indices) {
-                val col = px[i]
-                val r = ((col shr 16) and 0xFF) * 1.07f + 5f
-                val g = ((col shr 8) and 0xFF) * 1.06f + 5f
-                val b = (col and 0xFF) * 1.04f + 4f
-                px[i] = Color.argb(
-                    255,
-                    r.toInt().coerceIn(28, 248),
-                    g.toInt().coerceIn(28, 244),
-                    b.toInt().coerceIn(26, 238)
-                )
-            }
-            bmp.setPixels(px, 0, 512, 0, 0, 512, 512)
-            return bmp
-        }
+    private fun drawRallyParadeMosaicFallback512(): Bitmap {
         val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(Color.rgb(92, 98, 106))
@@ -2605,27 +3020,7 @@ object WorldPbrTextures {
         return bmp
     }
 
-    // Photorealistic 512x512 high-key ivory Renaissance woven silk-velvet damask brocade (vertex-color tintable!)
-    private fun drawRallyVelvetDamaskTile512(resources: Resources?): Bitmap {
-        decodeSeamlessDrawable512(resources, R.drawable.img_rally_velvet_damask_albedo_1798448362412)?.let { bmp ->
-            val px = IntArray(512 * 512)
-            bmp.getPixels(px, 0, 512, 0, 0, 512, 512)
-            for (i in px.indices) {
-                val col = px[i]
-                // Preserve high-key neutral ivory & subtle relief contrast so crimson/sapphire/emerald tints stay luminous
-                val r = ((col shr 16) and 0xFF) * 1.05f + 6f
-                val g = ((col shr 8) and 0xFF) * 1.05f + 6f
-                val b = (col and 0xFF) * 1.04f + 5f
-                px[i] = Color.argb(
-                    255,
-                    r.toInt().coerceIn(96, 252),
-                    g.toInt().coerceIn(94, 250),
-                    b.toInt().coerceIn(88, 246)
-                )
-            }
-            bmp.setPixels(px, 0, 512, 0, 0, 512, 512)
-            return bmp
-        }
+    private fun drawRallyVelvetDamaskFallback512(): Bitmap {
         val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(Color.rgb(228, 224, 214))
@@ -2641,27 +3036,7 @@ object WorldPbrTextures {
         return bmp
     }
 
-    // Photorealistic 512x512 hammered antique imperial gilded bronze & chased baroque scrollwork metalwork
-    private fun drawRallyBronzeReliefTile512(resources: Resources?): Bitmap {
-        decodeSeamlessDrawable512(resources, R.drawable.img_rally_bronze_relief_albedo_1798448361883)?.let { bmp ->
-            val px = IntArray(512 * 512)
-            bmp.getPixels(px, 0, 512, 0, 0, 512, 512)
-            for (i in px.indices) {
-                val col = px[i]
-                // Warm antique gilded bronze lift so chased relief gleams under golden-hour sunlight
-                val r = ((col shr 16) and 0xFF) * 1.18f + 14f
-                val g = ((col shr 8) and 0xFF) * 1.14f + 10f
-                val b = (col and 0xFF) * 1.06f + 4f
-                px[i] = Color.argb(
-                    255,
-                    r.toInt().coerceIn(36, 250),
-                    g.toInt().coerceIn(28, 232),
-                    b.toInt().coerceIn(16, 178)
-                )
-            }
-            bmp.setPixels(px, 0, 512, 0, 0, 512, 512)
-            return bmp
-        }
+    private fun drawRallyBronzeReliefFallback512(): Bitmap {
         val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(Color.rgb(172, 134, 58))
@@ -2677,26 +3052,7 @@ object WorldPbrTextures {
         return bmp
     }
 
-    // Photorealistic 512x512 sunlit warm honey-ochre Tuscan limestone & rustic rubble-ashlar vineyard masonry
-    private fun drawVineyardTuscanStoneTile512(resources: Resources?): Bitmap {
-        decodeSeamlessDrawable512(resources, R.drawable.img_vineyard_tuscan_stone_albedo_1798465037504)?.let { bmp ->
-            val px = IntArray(512 * 512)
-            bmp.getPixels(px, 0, 512, 0, 0, 512, 512)
-            for (i in px.indices) {
-                val col = px[i]
-                val r = ((col shr 16) and 0xFF) * 1.04f + 4f
-                val g = ((col shr 8) and 0xFF) * 1.03f + 3f
-                val b = (col and 0xFF) * 1.01f + 2f
-                px[i] = Color.argb(
-                    255,
-                    r.toInt().coerceIn(36, 250),
-                    g.toInt().coerceIn(32, 242),
-                    b.toInt().coerceIn(26, 224)
-                )
-            }
-            bmp.setPixels(px, 0, 512, 0, 0, 512, 512)
-            return bmp
-        }
+    private fun drawVineyardTuscanStoneFallback512(): Bitmap {
         val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(Color.rgb(184, 166, 132))
@@ -2718,26 +3074,7 @@ object WorldPbrTextures {
         return bmp
     }
 
-    // Photorealistic 512x512 sunlit Mediterranean curved clay barrel terracotta pantile roof tiles
-    private fun drawVineyardTerracottaTile512(resources: Resources?): Bitmap {
-        decodeSeamlessDrawable512(resources, R.drawable.img_vineyard_terracotta_tile_albedo_1798465035703)?.let { bmp ->
-            val px = IntArray(512 * 512)
-            bmp.getPixels(px, 0, 512, 0, 0, 512, 512)
-            for (i in px.indices) {
-                val col = px[i]
-                val r = ((col shr 16) and 0xFF) * 1.07f + 6f
-                val g = ((col shr 8) and 0xFF) * 1.03f + 3f
-                val b = (col and 0xFF) * 0.99f + 2f
-                px[i] = Color.argb(
-                    255,
-                    r.toInt().coerceIn(30, 248),
-                    g.toInt().coerceIn(22, 206),
-                    b.toInt().coerceIn(16, 164)
-                )
-            }
-            bmp.setPixels(px, 0, 512, 0, 0, 512, 512)
-            return bmp
-        }
+    private fun drawVineyardTerracottaFallback512(): Bitmap {
         val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(Color.rgb(92, 42, 24))
@@ -2758,27 +3095,7 @@ object WorldPbrTextures {
         return bmp
     }
 
-    // Photorealistic 512x512 lush sunlit serrated European grapevine leaf canopy foliage
-    private fun drawVineyardGrapeFoliageTile512(resources: Resources?): Bitmap {
-        decodeSeamlessDrawable512(resources, R.drawable.img_vineyard_grape_foliage_albedo_1798465038085)?.let { bmp ->
-            val px = IntArray(512 * 512)
-            bmp.getPixels(px, 0, 512, 0, 0, 512, 512)
-            for (i in px.indices) {
-                val col = px[i]
-                // Gentle sunlit emerald-olive lift so grapevine canopies glow vibrantly in Mediterranean sun
-                val r = ((col shr 16) and 0xFF) * 1.10f + 6f
-                val g = ((col shr 8) and 0xFF) * 1.12f + 10f
-                val b = (col and 0xFF) * 1.04f + 4f
-                px[i] = Color.argb(
-                    255,
-                    r.toInt().coerceIn(22, 224),
-                    g.toInt().coerceIn(44, 244),
-                    b.toInt().coerceIn(16, 176)
-                )
-            }
-            bmp.setPixels(px, 0, 512, 0, 0, 512, 512)
-            return bmp
-        }
+    private fun drawVineyardGrapeFoliageFallback512(): Bitmap {
         val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(Color.rgb(34, 72, 26))
@@ -2789,6 +3106,172 @@ object WorldPbrTextures {
             val v = (i * 19) % 44
             p.color = Color.rgb(66 + v, 118 + v, 38 + v / 2)
             c.drawCircle(cx, cy, 34f, p)
+        }
+        return bmp
+    }
+
+    private fun drawWineryOakStaveFallback512(): Bitmap {
+        val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(74, 44, 22))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        for (col in 0 until 12) {
+            val x = col * (512f / 12f)
+            val v = ((col * 29) % 24) - 12
+            p.color = Color.rgb((152 + v).coerceIn(120, 186), (98 + v / 2).coerceIn(74, 126), (52 + v / 3).coerceIn(34, 74))
+            c.drawRect(x + 2f, 0f, x + (512f / 12f) - 2f, 512f, p)
+        }
+        return bmp
+    }
+
+    private fun drawWineryCopperStillFallback512(): Bitmap {
+        val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(184, 102, 64))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = Color.rgb(112, 56, 36)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 4f
+        for (i in 0 until 4) {
+            c.drawLine(0f, i * 128f, 512f, i * 128f, p)
+            c.drawLine(i * 128f, 0f, i * 128f, 512f, p)
+        }
+        return bmp
+    }
+
+    private fun drawWineryChateauStoneFallback512(): Bitmap {
+        val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(198, 184, 152))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        for (row in 0 until 8) {
+            val y = row * 64f
+            val off = if (row % 2 == 1) 48f else 0f
+            for (col in 0 until 6) {
+                val x = (col * 96f + off) % 512f
+                val v = ((row * 31 + col * 47) % 20) - 10
+                p.color = Color.rgb((222 + v).coerceIn(186, 244), (206 + v).coerceIn(170, 230), (168 + v).coerceIn(136, 198))
+                c.drawRoundRect(RectF(x + 2f, y + 2f, x + 92f, y + 61f), 4f, 4f, p)
+            }
+        }
+        return bmp
+    }
+
+    private fun drawRabbitFurFallback512(): Bitmap {
+        val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(228, 224, 218))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.style = Paint.Style.STROKE
+        p.strokeCap = Paint.Cap.ROUND
+        val rng = FastRng(7711)
+        for (i in 0 until 2400) {
+            val x = rng.nextFloat() * 512f
+            val y = rng.nextFloat() * 512f
+            val len = 18f + rng.nextFloat() * 26f
+            val drift = (rng.nextFloat() - 0.5f) * 6f
+            val v = 196 + rng.nextInt(54)
+            p.strokeWidth = 1.1f + rng.nextFloat() * 1.4f
+            p.color = Color.argb(150, v, (v - 2).coerceAtLeast(0), (v - 6).coerceAtLeast(0))
+            c.drawLine(x, y, x + drift, y + len, p)
+        }
+        return bmp
+    }
+
+    private fun drawBearFurFallback512(): Bitmap {
+        val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(214, 208, 198))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.style = Paint.Style.STROKE
+        p.strokeCap = Paint.Cap.ROUND
+        val rng = FastRng(8821)
+        for (i in 0 until 2800) {
+            val x = rng.nextFloat() * 512f
+            val y = rng.nextFloat() * 512f
+            val len = 20f + rng.nextFloat() * 32f
+            val drift = (rng.nextFloat() - 0.5f) * 11f
+            val v = 165 + rng.nextInt(80)
+            p.strokeWidth = 1.6f + rng.nextFloat() * 2.1f
+            p.color = Color.argb(165, v, (v - 4).coerceAtLeast(0), (v - 10).coerceAtLeast(0))
+            c.drawLine(x, y, x + drift, y + len, p)
+        }
+        return bmp
+    }
+
+    private fun drawFishScalesFallback512(): Bitmap {
+        val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(218, 222, 226))
+        val fillP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        val rimP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.2f
+            color = Color.argb(135, 118, 122, 128)
+        }
+        val stepX = 32f
+        val stepY = 24f
+        var row = 0
+        var y = -stepY
+        while (y < 512f + stepY) {
+            val offsetX = if (row % 2 == 0) 0f else stepX * 0.5f
+            var x = -stepX + offsetX
+            while (x < 512f + stepX) {
+                fillP.color = Color.rgb(232 + (row and 1) * 8, 234 + (row and 1) * 8, 238)
+                c.drawCircle(x, y, 16.5f, fillP)
+                c.drawCircle(x, y, 16.5f, rimP)
+                x += stepX
+            }
+            y += stepY
+            row++
+        }
+        return bmp
+    }
+
+    private fun drawAmazonCanopyFallback512(): Bitmap {
+        val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(28, 86, 36))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        val rng = FastRng(9411)
+        for (i in 0 until 420) {
+            val x = rng.nextFloat() * 512f
+            val y = rng.nextFloat() * 512f
+            val rx = 18f + rng.nextFloat() * 28f
+            val ry = 10f + rng.nextFloat() * 18f
+            p.color = Color.rgb(34 + rng.nextInt(44), 104 + rng.nextInt(64), 32 + rng.nextInt(32))
+            c.save()
+            c.rotate(rng.nextFloat() * 360f, x, y)
+            c.drawOval(RectF(x - rx, y - ry, x + rx, y + ry), p)
+            c.restore()
+        }
+        return bmp
+    }
+
+    private fun drawAmazonBarkFallback512(): Bitmap {
+        val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(92, 84, 68))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rng = FastRng(9412)
+        for (i in 0 until 600) {
+            val x = rng.nextFloat() * 512f
+            val y = rng.nextFloat() * 512f
+            p.color = if (i % 3 == 0) Color.argb(145, 58, 118, 46) else Color.argb(150, 74, 64, 52)
+            c.drawRect(x, y, x + 5f + rng.nextFloat() * 8f, y + 36f + rng.nextFloat() * 64f, p)
+        }
+        return bmp
+    }
+
+    private fun drawShipyardOakHullFallback512(): Bitmap {
+        val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(138, 92, 52))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        for (row in 0 until 10) {
+            val y = row * 51.2f
+            p.color = Color.rgb(34, 24, 18)
+            c.drawRect(0f, y, 512f, y + 4f, p)
         }
         return bmp
     }

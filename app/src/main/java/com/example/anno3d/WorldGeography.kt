@@ -6,6 +6,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorService
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
@@ -101,7 +102,7 @@ enum class WildlifeHotspotType(
     val defaultViewDistance: Float
 ) {
     BEAR_TERRITORY("곰 출몰", 0xFFC47A3C, 138f),
-    RABBIT_WARREN("토끼 구역", 0xFFF29EC4, 118f)
+    RABBIT_WARREN("토끼 지역", 0xFFF29EC4, 96f)
 }
 
 data class WildlifeHotspotZone(
@@ -675,6 +676,26 @@ object WorldGeography {
     }
 
     /**
+     * Non-blocking variant for UI-thread callers: switches [activeMapMode] immediately if no
+     * background worker holds the read-lock, returning false without stalling the UI thread otherwise.
+     */
+    fun trySetMapModeNonBlocking(mode: WorldMapMode): Boolean {
+        if (activeMapMode == mode) return true
+        val wLock = modeBuildRwLock.writeLock()
+        if (!wLock.tryLock()) return false
+        try {
+            synchronized(mapModeLock) {
+                if (activeMapMode == mode) return true
+                activeMapMode = mode
+                clearTierHeightCaches()
+            }
+            return true
+        } finally {
+            wLock.unlock()
+        }
+    }
+
+    /**
      * Executes [block] while holding a shared read-lock guaranteeing that [activeMapMode]
      * and the tier height caches cannot be mutated or cleared mid-build by another thread.
      * Multiple workers building the SAME [mode] run concurrently with zero contention.
@@ -1138,6 +1159,18 @@ object WorldGeography {
     const val MEADOW_X = 215f
     const val MEADOW_Z = 315f
     const val MEADOW_R = 92f
+
+    // Dedicated Flagship Rabbit Region ("아노 토끼 지역") — wide-open sunny clover meadow south of Aurelia,
+    // cleanly separated from ALL Flower Meadows, Wildflower Meadow, Mudflat, Ruins, Rivers, and Towns
+    const val HERO_RABBIT_X = 60f
+    const val HERO_RABBIT_Z = 560f
+    const val HERO_RABBIT_R = 54f
+
+    // Dedicated Flagship Bear Territory ("아노 불곰 구역") — wide-open western Aurelia foothill clearing,
+    // strictly separated from ALL Forests, Flower Meadows, Wildflower Meadow, Iron Mine, Ruins, Rabbit Region, Rivers, and Towns
+    const val HERO_BEAR_X = -660f
+    const val HERO_BEAR_Z = 180f
+    const val HERO_BEAR_R = 60f
 
     // Placed on the gentle eastern Aurelia valley bench where natural terrain is smoothly level across the rim
     const val LAKE_X = 425f
@@ -2747,64 +2780,112 @@ object WorldGeography {
         val mudflats = mudflatSites
         val lakes = expandedLakes
         val freshZones = freshwaterHotspotZones
-        val forestZones = allExpandedZones.filter { it.kind == ExpandedZoneKind.FOREST }
+        val expandedZones = allExpandedZones
+        val sandbars = riverSandbarSites
+        val volcanoes = activeVolcanoPatches
         val hw = activeHalfW - 400f
         val hd = activeHalfD - 400f
+        val innerAureliaTowns = arrayOf(
+            floatArrayOf(-420f, -680f),
+            floatArrayOf(780f, 340f),
+            floatArrayOf(-1120f, -280f),
+            floatArrayOf(560f, -720f),
+            floatArrayOf(-640f, 560f)
+        )
 
-        fun isClearDryWildlifeSpot(px: Float, pz: Float, allowNearAureliaForestMeadow: Boolean = false): Boolean {
+        // --- A. 5 BEAR TERRITORIES ("곰 구역") — STRICT ZERO-OVERLAP WITH FORESTS & ALL OTHER REGIONS ---
+        fun isClearBearTerritorySpot(px: Float, pz: Float, myRadius: Float): Boolean {
             if (abs(px) >= hw || abs(pz) >= hd) return false
-            if (continentMask(px, pz) < 0.12f) return false
+            if (continentMask(px, pz) < 0.16f) return false
             val s = sampleTerrain(px, pz)
-            if (s.waterDepth > 0f || s.height < 1.8f || s.height > 170f) return false
-            if (hasLockedCentralVillage && !allowNearAureliaForestMeadow) {
-                if (abs(px) < 420f && abs(pz) < 420f) return false
-                if (isNearHarborOrShipyard(px, pz, 110f)) return false
-                if (isNearCitadelWall(px, pz, 40f)) return false
+            if (s.waterDepth > 0f || s.height < 2.0f || s.height > 155f) return false
+            // Verify entire bear territory footprint stays on dry land (no shoreline overhang)
+            val probeR = myRadius * 0.88f
+            val probeDirs = arrayOf(
+                floatArrayOf(probeR, 0f), floatArrayOf(-probeR, 0f),
+                floatArrayOf(0f, probeR), floatArrayOf(0f, -probeR)
+            )
+            for (pd in probeDirs) {
+                val tx = px + pd[0]
+                val tz = pz + pd[1]
+                if (continentMask(tx, tz) < 0.08f) return false
+                val ts = sampleTerrain(tx, tz)
+                if (ts.waterDepth > 0f || ts.height < 1.2f || ts.height > 170f) return false
             }
-            if (isNearAnyExpandedRiver(px, pz, extraMargin = 78f)) return false
+            if (hasLockedCentralVillage) {
+                // Keep outer bear territories completely outside inner Aurelia core, forests, towns, citadel, and terrain zones
+                if (abs(px) < 620f && abs(pz) < 620f) return false
+                if (isOnCentralAureliaMountain(px, pz, margin = 140f)) return false
+                if (isNearHarborOrShipyard(px, pz, 140f)) return false
+                if (isNearCitadelWall(px, pz, 90f)) return false
+                if (emeraldLakeNormDist(px, pz) < 1.65f) return false
+                if (hypot(px - FOREST_X, pz - FOREST_Z) < FOREST_R + myRadius + 105f) return false
+                if (hypot(px - IRON_MINE_X, pz - IRON_MINE_Z) < IRON_MINE_R + myRadius + 85f) return false
+                if (hypot(px - MEADOW_X, pz - MEADOW_Z) < MEADOW_R + myRadius + 95f) return false
+                if (hypot(px - QUARRY_X, pz - QUARRY_Z) < QUARRY_R + myRadius + 85f) return false
+                if (hypot(px - HERO_MUDFLAT_X, pz - HERO_MUDFLAT_Z) < max(HERO_MUDFLAT_RX, HERO_MUDFLAT_RZ) + myRadius + 85f) return false
+                if (hypot(px - HERO_RABBIT_X, pz - HERO_RABBIT_Z) < HERO_RABBIT_R + myRadius + 180f) return false
+                for (t in innerAureliaTowns) {
+                    if (hypot(px - t[0], pz - t[1]) < 240f + myRadius) return false
+                }
+            }
+            if (isNearCoastalEstate(px, pz, extraPad = myRadius + 65f)) return false
+            if (isNearAnyExpandedRiver(px, pz, extraMargin = myRadius + 85f)) return false
             for (l in lakes) {
-                if (hypot(px - l.x, pz - l.z) < max(l.rx, l.rz) + 75f) return false
+                if (hypot(px - l.x, pz - l.z) < max(l.rx, l.rz) + myRadius + 85f) return false
             }
-            if (hasLockedCentralVillage && emeraldLakeNormDist(px, pz) < 1.55f) return false
             for (fm in flowers) {
-                if (hypot(px - fm.x, pz - fm.z) < fm.radius + 36f) return false
+                if (hypot(px - fm.x, pz - fm.z) < fm.radius + myRadius + 95f) return false
             }
             for (mf in mudflats) {
-                if (hypot(px - mf.x, pz - mf.z) < max(mf.rx, mf.rz) + 42f) return false
+                if (hypot(px - mf.x, pz - mf.z) < max(mf.rx, mf.rz) + myRadius + 75f) return false
             }
             for (fs in fossilSites) {
-                if (hypot(px - fs.x, pz - fs.z) < max(fs.rx, fs.rz) + 46f) return false
+                if (hypot(px - fs.x, pz - fs.z) < max(fs.rx, fs.rz) + myRadius + 75f) return false
             }
             for (rs in ruinsSites) {
-                if (hypot(px - rs.x, pz - rs.z) < max(rs.rx, rs.rz) + 46f) return false
+                if (hypot(px - rs.x, pz - rs.z) < max(rs.rx, rs.rz) + myRadius + 75f) return false
+            }
+            // STRICT SEPARATION FROM EVERY FOREST, MINE & QUARRY ZONE (sum of radii + 105m forest buffer!)
+            for (ez in expandedZones) {
+                val pad = if (ez.kind == ExpandedZoneKind.FOREST) 105f else 85f
+                if (hypot(px - ez.x, pz - ez.z) < ez.radius + myRadius + pad) return false
+            }
+            for (vp in volcanoes) {
+                if (hypot(px - vp.cx, pz - vp.cz) < vp.radius + myRadius + 160f) return false
+            }
+            for (sb in sandbars) {
+                if (hypot(px - sb.x, pz - sb.z) < sb.boundR + myRadius + 70f) return false
             }
             for (fz in freshZones) {
-                if (hypot(px - fz.x, pz - fz.z) < fz.radius + 110f) return false
+                if (hypot(px - fz.x, pz - fz.z) < fz.radius + myRadius + 100f) return false
             }
             for (wz in zones) {
-                if (hypot(px - wz.x, pz - wz.z) < 240f) return false
+                if (hypot(px - wz.x, pz - wz.z) < wz.radius + myRadius + 180f) return false
             }
             return true
         }
 
-        fun resolveWildlifeSpot(prefX: Float, prefZ: Float, startOffset: Float = 0f): FloatArray? {
-            if (startOffset <= 0f && isClearDryWildlifeSpot(prefX, prefZ)) {
+        fun resolveBearTerritorySpot(prefX: Float, prefZ: Float, myRadius: Float, startOffset: Float = 0f): FloatArray? {
+            if (startOffset <= 0f && isClearBearTerritorySpot(prefX, prefZ, myRadius)) {
                 return floatArrayOf(prefX, prefZ)
             }
             val rings = floatArrayOf(
-                max(startOffset, 125f),
-                max(startOffset + 85f, 210f),
-                max(startOffset + 170f, 320f),
-                max(startOffset + 280f, 460f),
-                max(startOffset + 420f, 640f),
-                max(startOffset + 620f, 880f)
+                max(startOffset, 180f),
+                max(startOffset + 160f, 340f),
+                max(startOffset + 320f, 520f),
+                max(startOffset + 520f, 760f),
+                max(startOffset + 760f, 1080f),
+                max(startOffset + 1080f, 1480f),
+                max(startOffset + 1480f, 1960f),
+                max(startOffset + 1960f, 2560f)
             )
             for ((ri, rad) in rings.withIndex()) {
-                for (k in 0 until 12) {
-                    val a = k * (PI.toFloat() * 2f / 12f) + ri * 0.28f
+                for (k in 0 until 16) {
+                    val a = k * (PI.toFloat() * 2f / 16f) + ri * 0.19f
                     val cx = prefX + cos(a) * rad
                     val cz = prefZ + sin(a) * rad
-                    if (isClearDryWildlifeSpot(cx, cz)) {
+                    if (isClearBearTerritorySpot(cx, cz, myRadius)) {
                         return floatArrayOf(cx, cz)
                     }
                 }
@@ -2812,46 +2893,99 @@ object WorldGeography {
             return null
         }
 
-        // --- A. 5 BEAR TERRITORIES ("곰 출몰 구역") ---
-        val usedForestIds = HashSet<String>()
         if (hasLockedCentralVillage) {
             zones.add(
                 WildlifeHotspotZone(
                     id = "wildlife_bear_hero",
                     type = WildlifeHotspotType.BEAR_TERRITORY,
-                    nameKo = "깊은 숲 불곰 출몰 구역",
-                    subtitleKo = "곰 집중 구역 · 거대 갈색 불곰·반달가슴곰·아기 곰 24마리 원시림 배회",
-                    x = FOREST_X,
-                    z = FOREST_Z,
-                    radius = 56f,
+                    nameKo = "아노 불곰 구역",
+                    subtitleKo = "곰 집중 구역 · 야생 바위 언덕·갈색 불곰·시나몬곰·반달가슴곰·아기 곰 24마리 전용 서식지",
+                    x = HERO_BEAR_X,
+                    z = HERO_BEAR_Z,
+                    radius = HERO_BEAR_R,
                     isColdBiome = false,
+                    viewDistance = 104f,
                     seed = 9701
                 )
             )
         }
 
         val targetBearCount = 5
-        val bearStride = max(1, forestZones.size / 5)
+        val outerBearRadius = 66f
+        val bearRegionNames = arrayOf(
+            "황갈 바위 언덕",
+            "북부 설원 능선",
+            "서부 고원 지대",
+            "동부 야생 협곡",
+            "남부 황야 구릉",
+            "바람 바위 평원",
+            "붉은 대지 언덕",
+            "높은 고개 초원"
+        )
+        // Build broad open-terrain bear sanctuary anchor candidates across active continents (NEVER anchoring on forests!)
+        val bearAnchorSeeds = ArrayList<FloatArray>(20)
+        when {
+            isDonutContinentMode -> {
+                bearAnchorSeeds.add(floatArrayOf(DonutContinentSpec.SPAWN_X - 1650f, DonutContinentSpec.SPAWN_Z + 1650f))
+                bearAnchorSeeds.add(floatArrayOf(DonutContinentSpec.SPAWN_X + 5200f, DonutContinentSpec.SPAWN_Z + 1950f))
+                bearAnchorSeeds.add(floatArrayOf(DonutContinentSpec.SPAWN_X - 5400f, DonutContinentSpec.SPAWN_Z - 2600f))
+                bearAnchorSeeds.add(floatArrayOf(DonutContinentSpec.SPAWN_X + 2600f, DonutContinentSpec.SPAWN_Z - 5900f))
+                bearAnchorSeeds.add(floatArrayOf(DonutContinentSpec.SPAWN_X - 2400f, DonutContinentSpec.SPAWN_Z - 6600f))
+                bearAnchorSeeds.add(floatArrayOf(DonutContinentSpec.SPAWN_X + 7400f, DonutContinentSpec.SPAWN_Z - 2800f))
+            }
+            isFourContinentsMode -> {
+                bearAnchorSeeds.add(floatArrayOf(FourContinentsSpec.SPAWN_X - 950f, FourContinentsSpec.SPAWN_Z + 1150f))
+                bearAnchorSeeds.add(floatArrayOf(10800f, -9400f))
+                bearAnchorSeeds.add(floatArrayOf(-10800f, 9600f))
+                bearAnchorSeeds.add(floatArrayOf(11800f, 7400f))
+                bearAnchorSeeds.add(floatArrayOf(-11800f, -8800f))
+                bearAnchorSeeds.add(floatArrayOf(FourContinentsSpec.SPAWN_X + 1850f, FourContinentsSpec.SPAWN_Z - 1400f))
+            }
+            isCentralSeaMode -> {
+                bearAnchorSeeds.add(floatArrayOf(CentralSeaSpec.SPAWN_X - 1400f, CentralSeaSpec.SPAWN_Z + 1350f))
+                bearAnchorSeeds.add(floatArrayOf(CentralSeaSpec.SPAWN_X + 4600f, CentralSeaSpec.SPAWN_Z + 1400f))
+                bearAnchorSeeds.add(floatArrayOf(CentralSeaSpec.SPAWN_X - 4200f, CentralSeaSpec.SPAWN_Z - 2200f))
+                bearAnchorSeeds.add(floatArrayOf(CentralSeaSpec.SPAWN_X + 2200f, CentralSeaSpec.SPAWN_Z - 5200f))
+                bearAnchorSeeds.add(floatArrayOf(CentralSeaSpec.SPAWN_X - 1800f, CentralSeaSpec.SPAWN_Z - 6000f))
+            }
+            else -> {
+                // Spread widely across open highland/plain regions across all continents (strictly clear of forests!)
+                bearAnchorSeeds.add(floatArrayOf(-2450f, -1450f))
+                bearAnchorSeeds.add(floatArrayOf(2650f, -980f))
+                bearAnchorSeeds.add(floatArrayOf(-1750f, 2250f))
+                bearAnchorSeeds.add(floatArrayOf(2450f, 1850f))
+                bearAnchorSeeds.add(floatArrayOf(640f, -2450f))
+                bearAnchorSeeds.add(floatArrayOf(-3350f, -250f))
+                bearAnchorSeeds.add(floatArrayOf(3420f, 680f))
+                bearAnchorSeeds.add(floatArrayOf(-820f, 2680f))
+            }
+        }
+        // Supplement with wide offset probes far away from expanded zones so every mode (incl. Real Earth) gets 5 clean spots
+        for (i in expandedZones.indices step max(1, expandedZones.size / 10)) {
+            val ez = expandedZones[i]
+            bearAnchorSeeds.add(floatArrayOf(ez.x - 540f, ez.z + 480f))
+        }
+        for (i in expandedZones.indices step max(1, expandedZones.size / 8)) {
+            val ez = expandedZones[i]
+            bearAnchorSeeds.add(floatArrayOf(ez.x + 560f, ez.z + 520f))
+        }
+
         var bearSeq = if (hasLockedCentralVillage) 1 else 0
-        var fIdx = 0
-        while (bearSeq < targetBearCount && fIdx < forestZones.size) {
-            val pickIdx = (fIdx * bearStride + bearSeq * 2) % forestZones.size
-            val fz = forestZones[pickIdx]
-            fIdx++
-            if (fz.id in usedForestIds) continue
-            val pos = resolveWildlifeSpot(fz.x, fz.z, startOffset = 0f) ?: continue
-            usedForestIds.add(fz.id)
+        var bearSeedIdx = 0
+        while (bearSeq < targetBearCount && bearSeedIdx < bearAnchorSeeds.size) {
+            val anchor = bearAnchorSeeds[bearSeedIdx++]
+            val pos = resolveBearTerritorySpot(anchor[0], anchor[1], outerBearRadius, startOffset = 0f) ?: continue
             val terrainSample = sampleTerrain(pos[0], pos[1])
             val isCold = terrainSample.biome == WorldBiome.BOREAL_TAIGA ||
                 terrainSample.biome == WorldBiome.ARCTIC_TUNDRA ||
                 terrainSample.biome == WorldBiome.GLACIER_ICE ||
-                terrainSample.biome == WorldBiome.ALPINE_MOUNTAIN ||
-                fz.id.contains("nordheim") || fz.nameKo.contains("빙하") || fz.nameKo.contains("설원")
-            val bearTitle = if (isCold) "${fz.nameKo} 백곰·불곰 구역" else "${fz.nameKo} 곰 출몰 구역"
+                terrainSample.biome == WorldBiome.ALPINE_MOUNTAIN
+            val regionLabel = bearRegionNames[bearSeq % bearRegionNames.size]
+            val bearTitle = if (isCold) "$regionLabel 백곰·불곰 구역" else "$regionLabel 불곰 구역"
             val bearSub = if (isCold) {
-                "곰 집중 구역 · 설원 북극곰·거대 불곰 24마리 집중 서식지"
+                "곰 집중 구역 · 설원 북극곰·거대 불곰 24마리 전용 서식지"
             } else {
-                "곰 집중 구역 · 갈색 불곰·반달가슴곰·아기 곰 24마리 숲속 서식지"
+                "곰 집중 구역 · 거대 갈색 불곰·시나몬곰·반달가슴곰·아기 곰 24마리 전용 서식지"
             }
             zones.add(
                 WildlifeHotspotZone(
@@ -2861,57 +2995,210 @@ object WorldGeography {
                     subtitleKo = bearSub,
                     x = pos[0],
                     z = pos[1],
-                    radius = 74f,
+                    radius = outerBearRadius,
                     isColdBiome = isCold,
                     accentHex = if (isCold) 0xFFD9C5A8 else WildlifeHotspotType.BEAR_TERRITORY.accentHex,
+                    viewDistance = 112f,
                     seed = 9701 + bearSeq
                 )
             )
             bearSeq++
         }
 
-        // --- B. 5 RABBIT WARRENS ("토끼 서식 구역") ---
+        // --- B. 5 RABBIT REGIONS ("토끼 지역") — STRICT ZERO-OVERLAP WITH FLOWER MEADOWS, FORESTS & ALL OTHER REGIONS ---
+        fun isClearRabbitRegionSpot(px: Float, pz: Float, myRadius: Float): Boolean {
+            if (abs(px) >= hw || abs(pz) >= hd) return false
+            if (continentMask(px, pz) < 0.16f) return false
+            val s = sampleTerrain(px, pz)
+            if (s.waterDepth > 0f || s.height < 2.0f || s.height > 145f) return false
+            // Verify entire rabbit warren footprint stays on dry land (no shoreline overhang)
+            val probeR = myRadius * 0.88f
+            val probeDirs = arrayOf(
+                floatArrayOf(probeR, 0f), floatArrayOf(-probeR, 0f),
+                floatArrayOf(0f, probeR), floatArrayOf(0f, -probeR)
+            )
+            for (pd in probeDirs) {
+                val tx = px + pd[0]
+                val tz = pz + pd[1]
+                if (continentMask(tx, tz) < 0.08f) return false
+                val ts = sampleTerrain(tx, tz)
+                if (ts.waterDepth > 0f || ts.height < 1.2f || ts.height > 165f) return false
+            }
+            if (hasLockedCentralVillage) {
+                // Keep outer rabbit regions completely outside inner Aurelia core, towns, citadel, and terrain zones
+                if (abs(px) < 620f && abs(pz) < 620f) return false
+                if (isOnCentralAureliaMountain(px, pz, margin = 140f)) return false
+                if (isNearHarborOrShipyard(px, pz, 140f)) return false
+                if (isNearCitadelWall(px, pz, 90f)) return false
+                if (emeraldLakeNormDist(px, pz) < 1.65f) return false
+                if (hypot(px - FOREST_X, pz - FOREST_Z) < FOREST_R + myRadius + 80f) return false
+                if (hypot(px - IRON_MINE_X, pz - IRON_MINE_Z) < IRON_MINE_R + myRadius + 80f) return false
+                if (hypot(px - MEADOW_X, pz - MEADOW_Z) < MEADOW_R + myRadius + 95f) return false
+                if (hypot(px - QUARRY_X, pz - QUARRY_Z) < QUARRY_R + myRadius + 80f) return false
+                if (hypot(px - HERO_MUDFLAT_X, pz - HERO_MUDFLAT_Z) < max(HERO_MUDFLAT_RX, HERO_MUDFLAT_RZ) + myRadius + 80f) return false
+                if (hypot(px - HERO_BEAR_X, pz - HERO_BEAR_Z) < HERO_BEAR_R + myRadius + 180f) return false
+                for (t in innerAureliaTowns) {
+                    if (hypot(px - t[0], pz - t[1]) < 240f + myRadius) return false
+                }
+            }
+            if (isNearCoastalEstate(px, pz, extraPad = myRadius + 65f)) return false
+            if (isNearAnyExpandedRiver(px, pz, extraMargin = myRadius + 85f)) return false
+            for (l in lakes) {
+                if (hypot(px - l.x, pz - l.z) < max(l.rx, l.rz) + myRadius + 85f) return false
+            }
+            // STRICT SEPARATION FROM EVERY FLOWER MEADOW (sum of radii + 100m buffer!)
+            for (fm in flowers) {
+                if (hypot(px - fm.x, pz - fm.z) < fm.radius + myRadius + 100f) return false
+            }
+            for (mf in mudflats) {
+                if (hypot(px - mf.x, pz - mf.z) < max(mf.rx, mf.rz) + myRadius + 75f) return false
+            }
+            for (fs in fossilSites) {
+                if (hypot(px - fs.x, pz - fs.z) < max(fs.rx, fs.rz) + myRadius + 75f) return false
+            }
+            for (rs in ruinsSites) {
+                if (hypot(px - rs.x, pz - rs.z) < max(rs.rx, rs.rz) + myRadius + 75f) return false
+            }
+            for (ez in expandedZones) {
+                if (hypot(px - ez.x, pz - ez.z) < ez.radius + myRadius + 80f) return false
+            }
+            for (vp in volcanoes) {
+                if (hypot(px - vp.cx, pz - vp.cz) < vp.radius + myRadius + 160f) return false
+            }
+            for (sb in sandbars) {
+                if (hypot(px - sb.x, pz - sb.z) < sb.boundR + myRadius + 70f) return false
+            }
+            for (fz in freshZones) {
+                if (hypot(px - fz.x, pz - fz.z) < fz.radius + myRadius + 100f) return false
+            }
+            for (wz in zones) {
+                if (hypot(px - wz.x, pz - wz.z) < wz.radius + myRadius + 180f) return false
+            }
+            return true
+        }
+
+        fun resolveRabbitRegionSpot(prefX: Float, prefZ: Float, myRadius: Float, startOffset: Float = 0f): FloatArray? {
+            if (startOffset <= 0f && isClearRabbitRegionSpot(prefX, prefZ, myRadius)) {
+                return floatArrayOf(prefX, prefZ)
+            }
+            val rings = floatArrayOf(
+                max(startOffset, 180f),
+                max(startOffset + 160f, 340f),
+                max(startOffset + 320f, 520f),
+                max(startOffset + 520f, 760f),
+                max(startOffset + 760f, 1080f),
+                max(startOffset + 1080f, 1480f),
+                max(startOffset + 1480f, 1960f),
+                max(startOffset + 1960f, 2560f)
+            )
+            for ((ri, rad) in rings.withIndex()) {
+                for (k in 0 until 16) {
+                    val a = k * (PI.toFloat() * 2f / 16f) + ri * 0.21f
+                    val cx = prefX + cos(a) * rad
+                    val cz = prefZ + sin(a) * rad
+                    if (isClearRabbitRegionSpot(cx, cz, myRadius)) {
+                        return floatArrayOf(cx, cz)
+                    }
+                }
+            }
+            return null
+        }
+
         if (hasLockedCentralVillage) {
             zones.add(
                 WildlifeHotspotZone(
                     id = "wildlife_rabbit_hero",
                     type = WildlifeHotspotType.RABBIT_WARREN,
-                    nameKo = "야생화 초원 토끼 구역",
-                    subtitleKo = "토끼 집중 구역 · 야생 산토끼·눈토끼·아기 토끼 58마리 초원 깡충 군무",
-                    x = MEADOW_X,
-                    z = MEADOW_Z,
-                    radius = 48f,
+                    nameKo = "아노 토끼 지역",
+                    subtitleKo = "토끼 지역 · 토끼굴 언덕·당근밭·목조 토끼장·샘물 웅덩이·토끼 88마리 깡충 군무",
+                    x = HERO_RABBIT_X,
+                    z = HERO_RABBIT_Z,
+                    radius = HERO_RABBIT_R,
                     isColdBiome = false,
+                    viewDistance = 84f,
                     seed = 9721
                 )
             )
         }
 
-        val usedFlowerIds = HashSet<String>()
         val targetRabbitCount = 5
-        val flowerCandidates = flowers.filter { it.id != "flower_hero" && it.id != "flower_south_grand" }
-        val flowerStride = max(1, flowerCandidates.size / 5)
+        val outerRabbitRadius = 58f
+        val rabbitRegionNames = arrayOf(
+            "클로버 초원",
+            "당근 언덕",
+            "버드나무 평원",
+            "은빛 구릉",
+            "햇살 들판",
+            "푸른 목초지",
+            "산들바람 언덕",
+            "새벽 이슬 들판"
+        )
+        // Build broad open-terrain anchor candidates across active continents (never anchoring on flower meadows!)
+        val rabbitAnchorSeeds = ArrayList<FloatArray>(16)
+        when {
+            isDonutContinentMode -> {
+                rabbitAnchorSeeds.add(floatArrayOf(DonutContinentSpec.SPAWN_X + 950f, DonutContinentSpec.SPAWN_Z + 1850f))
+                rabbitAnchorSeeds.add(floatArrayOf(DonutContinentSpec.SPAWN_X - 4200f, DonutContinentSpec.SPAWN_Z + 650f))
+                rabbitAnchorSeeds.add(floatArrayOf(DonutContinentSpec.SPAWN_X + 4600f, DonutContinentSpec.SPAWN_Z - 1400f))
+                rabbitAnchorSeeds.add(floatArrayOf(DonutContinentSpec.SPAWN_X + 1800f, DonutContinentSpec.SPAWN_Z - 6400f))
+                rabbitAnchorSeeds.add(floatArrayOf(DonutContinentSpec.SPAWN_X - 5800f, DonutContinentSpec.SPAWN_Z - 4800f))
+                rabbitAnchorSeeds.add(floatArrayOf(DonutContinentSpec.SPAWN_X + 6800f, DonutContinentSpec.SPAWN_Z + 3200f))
+            }
+            isFourContinentsMode -> {
+                rabbitAnchorSeeds.add(floatArrayOf(FourContinentsSpec.SPAWN_X + 650f, FourContinentsSpec.SPAWN_Z + 950f))
+                rabbitAnchorSeeds.add(floatArrayOf(FourContinentsSpec.SPAWN_X - 1800f, FourContinentsSpec.SPAWN_Z - 1200f))
+                rabbitAnchorSeeds.add(floatArrayOf(11500f, -8200f))
+                rabbitAnchorSeeds.add(floatArrayOf(-11200f, 8400f))
+                rabbitAnchorSeeds.add(floatArrayOf(11200f, 8800f))
+                rabbitAnchorSeeds.add(floatArrayOf(-12400f, -7600f))
+            }
+            isCentralSeaMode -> {
+                rabbitAnchorSeeds.add(floatArrayOf(CentralSeaSpec.SPAWN_X + 850f, CentralSeaSpec.SPAWN_Z + 1400f))
+                rabbitAnchorSeeds.add(floatArrayOf(CentralSeaSpec.SPAWN_X - 3600f, CentralSeaSpec.SPAWN_Z + 400f))
+                rabbitAnchorSeeds.add(floatArrayOf(CentralSeaSpec.SPAWN_X + 4200f, CentralSeaSpec.SPAWN_Z - 1200f))
+                rabbitAnchorSeeds.add(floatArrayOf(CentralSeaSpec.SPAWN_X + 1600f, CentralSeaSpec.SPAWN_Z - 5800f))
+                rabbitAnchorSeeds.add(floatArrayOf(CentralSeaSpec.SPAWN_X - 4800f, CentralSeaSpec.SPAWN_Z - 4200f))
+            }
+            else -> {
+                // Spread widely across Aurelia open plains & outer continents/regions, away from flower hubs
+                rabbitAnchorSeeds.add(floatArrayOf(-1950f, -680f))
+                rabbitAnchorSeeds.add(floatArrayOf(2250f, 380f))
+                rabbitAnchorSeeds.add(floatArrayOf(980f, 2150f))
+                rabbitAnchorSeeds.add(floatArrayOf(-2450f, 1650f))
+                rabbitAnchorSeeds.add(floatArrayOf(1950f, -1520f))
+                rabbitAnchorSeeds.add(floatArrayOf(-1420f, -2150f))
+                rabbitAnchorSeeds.add(floatArrayOf(3120f, -1620f))
+                rabbitAnchorSeeds.add(floatArrayOf(-3180f, 420f))
+            }
+        }
+        // Supplement with wide offset probes around non-flower expanded zones & fallback landmarks if any mode needs more
+        for (i in expandedZones.indices step max(1, expandedZones.size / 10)) {
+            val ez = expandedZones[i]
+            rabbitAnchorSeeds.add(floatArrayOf(ez.x + 420f, ez.z - 380f))
+        }
+        for (i in flowers.indices step max(1, flowers.size / 8)) {
+            val fm = flowers[i]
+            // Start at least 480m away from any flower meadow center so we land cleanly in open grassland
+            rabbitAnchorSeeds.add(floatArrayOf(fm.x + 520f, fm.z + 460f))
+        }
+
         var rabbitSeq = if (hasLockedCentralVillage) 1 else 0
-        var mIdx = 0
-        while (rabbitSeq < targetRabbitCount && mIdx < flowerCandidates.size) {
-            val pickIdx = (mIdx * flowerStride + rabbitSeq * 3) % flowerCandidates.size
-            val fm = flowerCandidates[pickIdx]
-            mIdx++
-            if (fm.id in usedFlowerIds) continue
-            val pos = resolveWildlifeSpot(fm.x, fm.z, startOffset = fm.radius + 115f) ?: continue
-            usedFlowerIds.add(fm.id)
+        var seedIdx = 0
+        while (rabbitSeq < targetRabbitCount && seedIdx < rabbitAnchorSeeds.size) {
+            val anchor = rabbitAnchorSeeds[seedIdx++]
+            val pos = resolveRabbitRegionSpot(anchor[0], anchor[1], outerRabbitRadius, startOffset = 0f) ?: continue
             val terrainSample = sampleTerrain(pos[0], pos[1])
             val isCold = terrainSample.biome == WorldBiome.BOREAL_TAIGA ||
                 terrainSample.biome == WorldBiome.ARCTIC_TUNDRA ||
                 terrainSample.biome == WorldBiome.GLACIER_ICE ||
-                terrainSample.biome == WorldBiome.ALPINE_MOUNTAIN ||
-                fm.style == FlowerMeadowStyle.ALPINE_BLOOM
-            val baseRegionLabel = fm.nameKo.replace(" 꽃지대", "").replace(" 대꽃지대", "").replace(" 야생화 지대", "").trim()
-            val rabbitTitle = if (isCold) "$baseRegionLabel 눈토끼 구역" else "$baseRegionLabel 토끼 구역"
+                terrainSample.biome == WorldBiome.ALPINE_MOUNTAIN
+            val regionLabel = rabbitRegionNames[rabbitSeq % rabbitRegionNames.size]
+            val rabbitTitle = if (isCold) "$regionLabel 눈토끼 지역" else "$regionLabel 토끼 지역"
+            val rabbitCountLabel = if (rabbitSeq == 0) "88마리" else "64마리"
             val rabbitSub = if (isCold) {
-                "토끼 집중 구역 · 하얀 눈토끼·은빛 산토끼 58마리 고원 서식지"
+                "눈토끼 지역 · 설원 토끼굴·당근 상자·목조 토끼장·하얀 눈토끼 $rabbitCountLabel 서식지"
             } else {
-                "토끼 집중 구역 · 갈색 산토끼·크림 토끼·아기 토끼 58마리 초원 깡충 군집"
+                "토끼 지역 · 토끼굴 언덕·당근밭·목조 토끼장·샘물 웅덩이·토끼 $rabbitCountLabel 깡충 군집"
             }
             zones.add(
                 WildlifeHotspotZone(
@@ -2921,7 +3208,7 @@ object WorldGeography {
                     subtitleKo = rabbitSub,
                     x = pos[0],
                     z = pos[1],
-                    radius = 58f,
+                    radius = outerRabbitRadius,
                     isColdBiome = isCold,
                     seed = 9721 + rabbitSeq
                 )
@@ -4626,21 +4913,21 @@ object WorldGeography {
             "엘도리아 남부 환초 강 하류 잔잔한 물가의 백사장 모래톱",
             "river_eldoria_inland", 0.66f, -1f, 285f, 146f, 0.89f, 0.83f, 0.64f, false, 6215
         )
-        // Verdantia (3 sandbars across both Amazon & Emerald rivers)
+        // Amazon (3 warm alluvial ochre-silt sandbars across Amazon Mainstem & Rio Negro)
         addBar(
-            "sandbar_verdantia_a1", "베르단티아 상류 열대 모래톱",
-            "베르단티아 대정글 강변 짙은 우림 사이 트인 밝은 열대 모래톱",
-            "river_verdantia_amazon", 0.36f, 1f, 295f, 150f, 0.87f, 0.80f, 0.59f, false, 6216
+            "sandbar_verdantia_a1", "아마존 본류 상류 황토 모래톱",
+            "아마존 대하 상류 짙은 우림 사이 황토빛 충적 모래톱 · 카이만 일광욕 지대",
+            "river_verdantia_amazon", 0.36f, 1f, 295f, 150f, 0.80f, 0.68f, 0.44f, false, 6216
         )
         addBar(
-            "sandbar_verdantia_a2", "베르단티아 하류 열대 백사장",
-            "베르단티아 대정글 강 하류 삼각주 인근 너른 열대 모래사장",
-            "river_verdantia_amazon", 0.66f, -1f, 295f, 150f, 0.88f, 0.81f, 0.61f, false, 6217
+            "sandbar_verdantia_a2", "아마존 본류 하류 삼각주 모래톱",
+            "아마존 대하 하류 맹그로브 굽이 옆 황금 충적 모래사장",
+            "river_verdantia_amazon", 0.66f, -1f, 295f, 150f, 0.82f, 0.70f, 0.46f, false, 6217
         )
         addBar(
-            "sandbar_verdantia_n1", "베르단티아 에메랄드 강 모래톱",
-            "베르단티아 에메랄드 강 우림 계곡 옆 고운 열대 강변 백사장",
-            "river_verdantia_north", 0.48f, -1f, 275f, 142f, 0.88f, 0.82f, 0.62f, false, 6218
+            "sandbar_verdantia_n1", "리오 네그로 강변 모래톱",
+            "리오 네그로 검은 강물과 열대우림 사이 고운 강변 모래톱",
+            "river_verdantia_north", 0.48f, -1f, 275f, 142f, 0.83f, 0.74f, 0.52f, false, 6218
         )
         // Solaris (4 sandbars across both Grand Rift Canyon & West Red-Rock rivers)
         addBar(
@@ -5141,6 +5428,12 @@ object WorldGeography {
         if (hypot(x - (FOREST_X + 6f), z - (FOREST_Z + 5f)) < 21f) return true
         if (hypot(x - IRON_MINE_X, z - IRON_MINE_Z) < 42f) return true
         if (hypot(x - MEADOW_X, z - MEADOW_Z) < 46f) return true
+        if (hypot(x - HERO_RABBIT_X, z - HERO_RABBIT_Z) < HERO_RABBIT_R + 4f) return true
+        if (hasLockedCentralVillage && hypot(x - HERO_BEAR_X, z - HERO_BEAR_Z) < HERO_BEAR_R + 10f) return true
+        // Keep ALL Bear Territories & Rabbit Regions completely free of random continental forest trees!
+        for (wz in wildlifeHotspotZones) {
+            if (hypot(x - wz.x, z - wz.z) < wz.radius + 10f) return true
+        }
         if (hypot(x - QUARRY_X, z - QUARRY_Z) < 44f) return true
         if (hypot(x - (LAKE_X - 60f), z - (LAKE_Z + 40f)) < 25f) return true
         val s = OUTER_LANDMARK_SCALE
@@ -5731,11 +6024,11 @@ object WorldGeography {
             baseHalfWidth = 104f, bridgeTs = floatArrayOf(), millTs = floatArrayOf(),
             accentHex = 0xFF3EA8CC, rngSeed = 83347, baseSeed = 46601
         ),
-        // 11. VERDANTIA GREAT AMAZON RIVER (SW Borneo Island Rainforest -> Western Delta)
+        // 11. AMAZON GREAT RIVER / SOLIMÕES (SW Rainforest -> Western Mangrove Strait; wide serpentine Amazon course)
         ExpandedRiverSpec(
             id = "river_verdantia_amazon",
-            nameKo = "베르단티아 대정글 강",
-            subtitleKo = "베르단티아 남서 우림 대섬 발원 · 서부 맹그로브 해협으로 흐르는 열대 강",
+            nameKo = "아마존 대하 본류",
+            subtitleKo = "아마존 남서 원시 밀림 발원 · 황토빛 대하가 맹그로브 해협으로 굽이치는 대열대강 · 빅토리아 수련·분홍돌고래",
             waypoints = arrayOf(
                 floatArrayOf(15200f + VERDANTIA_DX, 15300f + VERDANTIA_DZ),
                 floatArrayOf(13900f + VERDANTIA_DX, 14900f + VERDANTIA_DZ),
@@ -5743,24 +6036,55 @@ object WorldGeography {
                 floatArrayOf(11100f + VERDANTIA_DX, 14200f + VERDANTIA_DZ),
                 floatArrayOf(9900f + VERDANTIA_DX, 13800f + VERDANTIA_DZ)
             ),
-            meanderAmp = 82f, meanderFreq = 4.1f, meanderPhase = 0.4f,
-            baseHalfWidth = 118f, bridgeTs = floatArrayOf(), millTs = floatArrayOf(),
-            accentHex = 0xFF2CB6AE, rngSeed = 83401, baseSeed = 46701
+            meanderAmp = 114f, meanderFreq = 4.6f, meanderPhase = 0.4f,
+            baseHalfWidth = 136f, bridgeTs = floatArrayOf(), millTs = floatArrayOf(),
+            accentHex = 0xFFA87D42, rngSeed = 83401, baseSeed = 46701
         ),
-        // 12. VERDANTIA NORTH EMERALD RIVER (NE Luzon Island -> North Coral Sea)
+        // 12. AMAZON RIO NEGRO TRIBUTARY (NE Rainforest -> North Sea; deep tannin blackwater river)
         ExpandedRiverSpec(
             id = "river_verdantia_north",
-            nameKo = "베르단티아 에메랄드 강",
-            subtitleKo = "베르단티아 북동 산악 섬 발원 · 북부 산호 바다로 흐르는 비취 강",
+            nameKo = "리오 네그로 지류",
+            subtitleKo = "아마존 북동 우림 고지 발원 · 짙은 흑수(黑水)가 맹그로브·아사이 야자 숲을 가르는 열대 지류",
             waypoints = arrayOf(
                 floatArrayOf(20100f + VERDANTIA_DX, 10300f + VERDANTIA_DZ),
                 floatArrayOf(19500f + VERDANTIA_DX, 9200f + VERDANTIA_DZ),
                 floatArrayOf(18700f + VERDANTIA_DX, 8100f + VERDANTIA_DZ),
                 floatArrayOf(17900f + VERDANTIA_DX, 7200f + VERDANTIA_DZ)
             ),
-            meanderAmp = 68f, meanderFreq = 3.6f, meanderPhase = 2.4f,
+            meanderAmp = 94f, meanderFreq = 4.3f, meanderPhase = 2.4f,
+            baseHalfWidth = 118f, bridgeTs = floatArrayOf(), millTs = floatArrayOf(),
+            accentHex = 0xFF1E7B68, rngSeed = 83447, baseSeed = 46801
+        ),
+        // 12b. AMAZON TAPAJÓS TRIBUTARY (NW Rainforest Island — winding serpentine canopy corridor)
+        ExpandedRiverSpec(
+            id = "river_verdantia_tapajos",
+            nameKo = "타파조스 아마존 지류",
+            subtitleKo = "아마존 북서 원시 섬을 사선으로 굽이치는 열대 지류 · 수상 팔라피타 마을·빅토리아 수련 군락",
+            waypoints = arrayOf(
+                floatArrayOf(13150f + VERDANTIA_DX, 9950f + VERDANTIA_DZ),
+                floatArrayOf(12150f + VERDANTIA_DX, 9200f + VERDANTIA_DZ),
+                floatArrayOf(11150f + VERDANTIA_DX, 8450f + VERDANTIA_DZ),
+                floatArrayOf(10150f + VERDANTIA_DX, 7750f + VERDANTIA_DZ),
+                floatArrayOf(9150f + VERDANTIA_DX, 7050f + VERDANTIA_DZ)
+            ),
+            meanderAmp = 104f, meanderFreq = 4.5f, meanderPhase = 1.1f,
+            baseHalfWidth = 112f, bridgeTs = floatArrayOf(), millTs = floatArrayOf(),
+            accentHex = 0xFF9E7744, rngSeed = 83471, baseSeed = 46841
+        ),
+        // 12c. AMAZON XINGU TRIBUTARY (SE Rainforest Island — deep jungle emerald river)
+        ExpandedRiverSpec(
+            id = "river_verdantia_xingu",
+            nameKo = "싱구 아마존 지류",
+            subtitleKo = "아마존 남동 밀림 섬을 가로지르는 열대 지류 · 고대 밀림 신전 인근 맹그로브 강변",
+            waypoints = arrayOf(
+                floatArrayOf(20550f + VERDANTIA_DX, 15050f + VERDANTIA_DZ),
+                floatArrayOf(19750f + VERDANTIA_DX, 14500f + VERDANTIA_DZ),
+                floatArrayOf(18950f + VERDANTIA_DX, 14050f + VERDANTIA_DZ),
+                floatArrayOf(18150f + VERDANTIA_DX, 13550f + VERDANTIA_DZ)
+            ),
+            meanderAmp = 92f, meanderFreq = 4.2f, meanderPhase = -0.8f,
             baseHalfWidth = 106f, bridgeTs = floatArrayOf(), millTs = floatArrayOf(),
-            accentHex = 0xFF2EBAB2, rngSeed = 83447, baseSeed = 46801
+            accentHex = 0xFF22846E, rngSeed = 83489, baseSeed = 46871
         ),
         // 13. VALERIA WEST WING RIVER (NW Highlands -> SW Wing Coast)
         ExpandedRiverSpec(
@@ -6016,16 +6340,16 @@ object WorldGeography {
         ),
         ExpandedLakeSpec(
             id = "lake_verdantia_emerald",
-            nameKo = "베르단티아 비취 호수",
-            subtitleKo = "베르단티아 북동 섬 열대우림 호수 · 정글 수림 호반 · 나무 부두",
+            nameKo = "아마존 비취 우각호",
+            subtitleKo = "아마존 북동 우림 우각호 · 거대 빅토리아 수련 · 맹그로브 호반 · 나무 부두",
             x = 18700f + VERDANTIA_DX, z = 8200f + VERDANTIA_DZ, rx = 285f, rz = 205f, rot = -0.28f,
             pierAngle = -1.75f, wobblePhase = 2.3f, accentHex = 0xFF28C0AC,
             rngSeed = 89401, baseSeed = 50701
         ),
         ExpandedLakeSpec(
             id = "lake_verdantia_lagoon",
-            nameKo = "열대우림 에메랄드 석호",
-            subtitleKo = "베르단티아 남서 우림 대섬 맹그로브 호수 · 보트하우스 · 갈대숲 · 나룻배",
+            nameKo = "아마존 빅토리아 수련 호수",
+            subtitleKo = "아마존 남서 바르제아 홍수림 호수 · 거대 빅토리아 수련 · 맹그로브 · 보트하우스",
             x = 12200f + VERDANTIA_DX, z = 14400f + VERDANTIA_DZ, rx = 275f, rz = 195f, rot = 0.36f,
             pierAngle = 0.65f, wobblePhase = 3.9f, accentHex = 0xFF2ABAB0,
             rngSeed = 89447, baseSeed = 50801
@@ -6430,7 +6754,7 @@ object WorldGeography {
                 ContinentBox("nord", "노르드하임", TIER4_MIN_X + 700f, TIER4_MAX_X - 700f, TIER4_MIN_Z + 700f, TIER4_MAX_Z - 700f, "타이가 대수림", "노르드하임 전나무·가문비 원시림 · 나무꾼 오두막", 0xFF3E8A68L),
                 ContinentBox("sol", "솔라리스", TIER5_MIN_X + 700f, TIER5_MAX_X - 700f, TIER5_MIN_Z + 700f, TIER5_MAX_Z - 700f, "고원 삼림", "솔라리스 붉은 고원 계곡 수림 · 나무꾼 오두막", 0xFF6A9446L),
                 ContinentBox("sah", "사하라니아", TIER6_MIN_X + 700f, TIER6_MAX_X - 700f, TIER6_MIN_Z + 700f, TIER6_MAX_Z - 700f, "오아시스 수림", "사하라니아 야자수·아카시아 대수림 · 사막 오두막", 0xFF569E48L),
-                ContinentBox("verd", "베르단티아", TIER7_MIN_X + 700f, TIER7_MAX_X - 700f, TIER7_MIN_Z + 700f, TIER7_MAX_Z - 700f, "열대 대원시림", "베르단티아 울창한 열대우림 거목 군락 · 정글 오두막", 0xFF2D8C4CL),
+                ContinentBox("verd", "아마존 대우림", TIER7_MIN_X + 700f, TIER7_MAX_X - 700f, TIER7_MIN_Z + 700f, TIER7_MAX_Z - 700f, "아마존 대원시림", "아마존 거대 카폭나무·아사이 야자·헬리코니아 원시 밀림 군락 · 정글 오두막", 0xFF1F8A44L),
                 ContinentBox("val", "발레리아", TIER8_MIN_X + 700f, TIER8_MAX_X - 700f, TIER8_MIN_Z + 700f, TIER8_MAX_Z - 700f, "원시 삼림", "발레리아 온대 참나무·전나무 대원시림 · 나무꾼 오두막", 0xFF428848L),
                 ContinentBox("syl", "실바니아", TIER9_MIN_X + 700f, TIER9_MAX_X - 700f, TIER9_MIN_Z + 700f, TIER9_MAX_Z - 700f, "원시 삼림", "실바니아 온대 참나무·전나무 대원시림 · 나무꾼 오두막", 0xFF428848L),
                 ContinentBox("ava", "아발론", TIER10_MIN_X + 700f, TIER10_MAX_X - 700f, TIER10_MIN_Z + 700f, TIER10_MAX_Z - 700f, "원시 삼림", "아발론 온대 참나무·전나무 대원시림 · 나무꾼 오두막", 0xFF428848L),
@@ -6598,19 +6922,19 @@ object WorldGeography {
         ),
         (DonutContinentSpec.OUTER_COLS + 1) * (DonutContinentSpec.OUTER_ROWS + 1)
     )
-    private val tier0HeightCache = FloatArray(145 * 145) { Float.NaN }
-    private val tier1HeightCache = FloatArray(217 * 217) { Float.NaN }
-    private val tier2HeightCache = FloatArray(265 * 217) { Float.NaN }
-    private val tier3LHeightCache = FloatArray(tier3CacheSize) { Float.NaN }
-    private val tier3RHeightCache = FloatArray(tier3CacheSize) { Float.NaN }
-    private val tier4HeightCache = FloatArray(outerTierCacheSize) { Float.NaN }
-    private val tier5HeightCache = FloatArray(outerTierCacheSize) { Float.NaN }
-    private val tier6HeightCache = FloatArray(outerTierCacheSize) { Float.NaN }
-    private val tier7HeightCache = FloatArray(outerTierCacheSize) { Float.NaN }
-    private val tier8HeightCache = FloatArray(outerTierCacheSize) { Float.NaN }
-    private val tier9HeightCache = FloatArray(outerTierCacheSize) { Float.NaN }
-    private val tier10HeightCache = FloatArray(outerTierCacheSize) { Float.NaN }
-    private val tier11HeightCache = FloatArray(outerTierCacheSize) { Float.NaN }
+    private val tier0HeightCache = FloatArray(145 * 145).apply { fill(Float.NaN) }
+    private val tier1HeightCache = FloatArray(217 * 217).apply { fill(Float.NaN) }
+    private val tier2HeightCache = FloatArray(265 * 217).apply { fill(Float.NaN) }
+    private val tier3LHeightCache = FloatArray(tier3CacheSize).apply { fill(Float.NaN) }
+    private val tier3RHeightCache = FloatArray(tier3CacheSize).apply { fill(Float.NaN) }
+    private val tier4HeightCache = FloatArray(outerTierCacheSize).apply { fill(Float.NaN) }
+    private val tier5HeightCache = FloatArray(outerTierCacheSize).apply { fill(Float.NaN) }
+    private val tier6HeightCache = FloatArray(outerTierCacheSize).apply { fill(Float.NaN) }
+    private val tier7HeightCache = FloatArray(outerTierCacheSize).apply { fill(Float.NaN) }
+    private val tier8HeightCache = FloatArray(outerTierCacheSize).apply { fill(Float.NaN) }
+    private val tier9HeightCache = FloatArray(outerTierCacheSize).apply { fill(Float.NaN) }
+    private val tier10HeightCache = FloatArray(outerTierCacheSize).apply { fill(Float.NaN) }
+    private val tier11HeightCache = FloatArray(outerTierCacheSize).apply { fill(Float.NaN) }
 
     /**
      * Ultra-high-resolution 200u-snapped terrain patch covering an active volcanic island on Tier 3
@@ -7044,6 +7368,9 @@ object WorldGeography {
             ruinsSites.firstOrNull()?.let { heroRuins ->
                 dnBase.add(WorldLandmarkPoint("ruins_hero", heroRuins.nameKo, heroRuins.subtitleKo, heroRuins.x, heroRuins.z, 116f, 0xFFA2B8A8))
             }
+            wildlifeHotspotZones.firstOrNull { it.type == WildlifeHotspotType.RABBIT_WARREN }?.let { heroRabbit ->
+                dnBase.add(WorldLandmarkPoint("rabbit_region", heroRabbit.nameKo, heroRabbit.subtitleKo, heroRabbit.x, heroRabbit.z, 92f, 0xFFF29EC4))
+            }
             for (hz in oceanHotspotZones) {
                 dnBase.add(
                     WorldLandmarkPoint(
@@ -7113,6 +7440,9 @@ object WorldGeography {
             }
             ruinsSites.firstOrNull()?.let { heroRuins ->
                 fcBase.add(WorldLandmarkPoint("ruins_hero", heroRuins.nameKo, heroRuins.subtitleKo, heroRuins.x, heroRuins.z, 116f, 0xFFA2B8A8))
+            }
+            wildlifeHotspotZones.firstOrNull { it.type == WildlifeHotspotType.RABBIT_WARREN }?.let { heroRabbit ->
+                fcBase.add(WorldLandmarkPoint("rabbit_region", heroRabbit.nameKo, heroRabbit.subtitleKo, heroRabbit.x, heroRabbit.z, 92f, 0xFFF29EC4))
             }
             for (hz in oceanHotspotZones) {
                 fcBase.add(
@@ -7191,6 +7521,9 @@ object WorldGeography {
             ruinsSites.firstOrNull()?.let { heroRuins ->
                 csBase.add(WorldLandmarkPoint("ruins_hero", heroRuins.nameKo, heroRuins.subtitleKo, heroRuins.x, heroRuins.z, 116f, 0xFFA2B8A8))
             }
+            wildlifeHotspotZones.firstOrNull { it.type == WildlifeHotspotType.RABBIT_WARREN }?.let { heroRabbit ->
+                csBase.add(WorldLandmarkPoint("rabbit_region", heroRabbit.nameKo, heroRabbit.subtitleKo, heroRabbit.x, heroRabbit.z, 92f, 0xFFF29EC4))
+            }
             for (hz in oceanHotspotZones) {
                 csBase.add(
                     WorldLandmarkPoint(
@@ -7252,6 +7585,7 @@ object WorldGeography {
             WorldLandmarkPoint("cattle_ranch", "아노 소 목장", "얼룩 젖소 · 황소 목초지 · 외양간 · 풍차 급수대", CATTLE_RANCH_X, CATTLE_RANCH_Z, 46f, 0xFF9C7648),
             WorldLandmarkPoint("pig_farm", "아노 돼지 농장", "진흙 목장 · 초정밀 분홍·얼룩 돼지 · 진흙 웅덩이 · 테라코타 돈사", PIG_FARM_X, PIG_FARM_Z, 44f, 0xFFD98B84),
             WorldLandmarkPoint("poultry_farm", "아노 양계장", "방목 닭장 · 수탉·암탉·병아리 무리 · 모이통 · 달걀 선별 오두막", POULTRY_FARM_X, POULTRY_FARM_Z, 40f, 0xFFE6B552),
+            WorldLandmarkPoint("rabbit_region", "아노 토끼 지역", "토끼 지역 · 토끼굴 언덕·당근밭·목조 토끼장·샘물 웅덩이·토끼 88마리 깡충 군무", HERO_RABBIT_X, HERO_RABBIT_Z, 84f, 0xFFF29EC4),
             WorldLandmarkPoint("horse_stable", "아노 마구간", "6칸 개방형 목조 마구간 · 건초 도르래 · 편자 대장간 · 마차고 · 급수대 · 방목 말과 망아지", HORSE_STABLE_X, HORSE_STABLE_Z, 45f, 0xFFA66B3C),
             WorldLandmarkPoint("barracks", "아노 보병 병영", "검병 전용 병영 · 2층 병영 본관 · 연병장 · 목인 검술 훈련 · 검 무기고 · 검병대", BARRACKS_X, BARRACKS_Z + 1f, 45f, 0xFFC43B3B),
             WorldLandmarkPoint("archery_barracks", "아노 궁수 훈련소", "궁수 전용 훈련소 · 장궁 사격장 · 8개 과녁 · 화살 비행 사격 훈련 · 궁수대", ARCHERY_BARRACKS_X, ARCHERY_BARRACKS_Z + 1f, 45f, 0xFF2B8A4E),
@@ -7290,7 +7624,7 @@ object WorldGeography {
             WorldLandmarkPoint("weaving_mill", "아노 직조 공장", "톱니 채광창 붉은 벽돌 방직공장 · 대형 굴뚝·증기 플라이휠 · 동력 베틀 3기 · 4색 천연 염색 수조 · 오색 비단 건조대 · 직공", WEAVING_MILL_X, WEAVING_MILL_Z + 1f, 46f, 0xFF3A6FA8),
             WorldLandmarkPoint("garment_workshop", "아노 의류 제작소", "프랑스식 망사르 지붕 양장 본관 · 고급 비단 재단실 · 6기 마네킹 의상 쇼룸 · 의복 행거 · 중앙 정원 분수 · 재단사와 재봉사", GARMENT_WORKSHOP_X, GARMENT_WORKSHOP_Z + 1f, 44f, 0xFFB83E5E),
             WorldLandmarkPoint("vineyard", "아노 포도 재배지", "8열 햇볕 포도 덩굴 시렁 · 주렁주렁 익은 보랏빛 포도송이 · 2층 포도원 관리관·파고라 · 포도 수확 마차 · 포도원 농부", VINEYARD_X, VINEYARD_Z + 1f, 46f, 0xFF7B3B8C),
-            WorldLandmarkPoint("winery", "아노 양조장", "2층 석조·반목조 와인 양조 본관 · 구리 종탑·굴뚝 · 대형 나사 포도 압착기 · 발효조 3기 · 오크통 숙성고 · 양조사", WINERY_X, WINERY_Z + 1f, 46f, 0xFF8C243E),
+            WorldLandmarkPoint("winery", "아노 양조장", "보르도 2층 석조·반목조 샤토 양조 본관 · 청동 종탑·쌍둥이 구리 증류기 · 대형 나사 포도 압착기 · 오크 발효조 3기 · 16기 오크통 숙성고 · 포도 덩굴 병입 파고라 · 4륜 와인 마차 · 양조사", WINERY_X, WINERY_Z + 1f, 46f, 0xFF8C243E),
             WorldLandmarkPoint("salt_pan", "아노 염전", "해안가 바닷물 증발지·결정지 9면 · 하얀 천일염 소금 산 · 해수 양수 풍차 · 소금 창고·잔교 · 염전 인부", saltPanSite.centerX, saltPanSite.centerZ, 68f, 0xFF88D4E8),
             WorldLandmarkPoint("sugarcane_farm", "아노 사탕수수 재배지", "해안가 햇볕 사탕수수 밭 · 관개 수로 · 2층 제당소·압착 물레방아 · 당밀 가마솥 · 사탕수수 농부", sugarcaneSite.centerX, sugarcaneSite.centerZ, 68f, 0xFF56B846),
             WorldLandmarkPoint("sand_quarry", "아노 모래 채굴장", "메인 대륙 황금 해안 모래 채굴장 · 계단식 채사장 · 목조 모래 선별·채사탑 · 쌍둥이 기중기 · 모래 광차 레일 · 모래 세척조 · 선적 잔교·바지선", sandQuarrySite.centerX, sandQuarrySite.centerZ, 72f, 0xFFE6C273),
@@ -7361,7 +7695,7 @@ object WorldGeography {
                     WorldLandmarkPoint("nordheim", "노르드하임 대륙", "대각선 피오르드 척추 & 2개 북극 외섬 대륙 · 빙하 강 · 타이가 숲", -14800f + NORDHEIM_DX, -11400f + NORDHEIM_DZ, 9200f, 0xFFB8DCE8),
                     WorldLandmarkPoint("solaris", "솔라리스 대륙", "쌍괴 지협 평원 대륙 · 붉은 대지 · 강과 호수", 14800f + SOLARIS_DX, -11400f + SOLARIS_DZ, 9200f, 0xFFD98B5A),
                     WorldLandmarkPoint("saharania", "사하라니아 대륙", "쐐기 사막 대륙 & 분리된 남동 섬 · 대사구 · 오아시스 강", -14800f + SAHARANIA_DX, 11400f + SAHARANIA_DZ, 9200f, 0xFFE5C06E),
-                    WorldLandmarkPoint("verdantia", "베르단티아 대륙", "4대 열대섬 & 3개 산호섬 다도해 군도 대륙 · 열대우림 · 대정글 강", 14800f + VERDANTIA_DX, 11400f + VERDANTIA_DZ, 9200f, 0xFF4CA86B),
+                    WorldLandmarkPoint("verdantia", "아마존 대우림 대륙", "초정밀 아마존 열대우림 · 거대 카폭나무 · 바르제아 맹그로브 · 빅토리아 수련 · 아마존 대하", 14800f + VERDANTIA_DX, 11400f + VERDANTIA_DZ, 9200f, 0xFF22A055),
                     WorldLandmarkPoint("river_north_sea", "북부 대하천", "중앙 산맥 발원 · 북부 대양으로 흐르는 구불구불한 강", -480f, -2520f, 520f, 0xFF3E9FD4),
                     WorldLandmarkPoint("river_east_sea", "동부 대하천", "중앙 산맥 발원 · 동부 대양으로 흐르는 구불구불한 강", 3180f, 180f, 520f, 0xFF3C9CD2),
                     WorldLandmarkPoint("river_south_sea", "남부 대하천", "중앙 산맥 발원 · 남부 대양으로 흐르는 구불구불한 강", -580f, 2050f, 520f, 0xFF389BD0),
@@ -8291,7 +8625,7 @@ object WorldGeography {
      * skirt keeping the Aurelia Valley River (z = -340..-168) and Emerald Lake (z = -205) on gentle
      * sunlit green meadow instead of cutting a deep shadowed canyon cliff into the mountain wall.
      */
-    private fun aureliaInnerAlpineBelt(x: Float, z: Float): Float {
+    internal fun aureliaInnerAlpineBelt(x: Float, z: Float): Float {
         val raw = exp(-((z - (-760f)) * (z - (-760f))) / (370f * 370f)) *
             smoothstep(-1350f, -350f, x) * (1f - smoothstep(550f, 1550f, x))
         val valleyClear = smoothstep(-375f, -640f, z)
@@ -8299,10 +8633,240 @@ object WorldGeography {
     }
 
     /**
+     * Reusable zero-allocation geomorphology output for the Central Aurelia Alpine Massif:
+     * - [height]: added mountain elevation (meters), strictly 0.0 outside [aureliaInnerAlpineBelt]
+     * - [arete]: 0..1 knife-edge granite ridge crest intensity
+     * - [cirque]: 0..1 concave glacial cirque bowl & snow couloir shelter intensity
+     * - [strata]: 0..1 stratified granite cliff ledge band signal
+     */
+    internal class CentralMountainOut {
+        var height: Float = 0f
+        var arete: Float = 0f
+        var cirque: Float = 0f
+        var strata: Float = 0f
+        val acScratch: FloatArray = FloatArray(2)
+    }
+
+    private val centralMountainScratch = ThreadLocal.withInitial { CentralMountainOut() }
+
+    /** Smoothly blends two heights (soft-max) so adjoining Alpine peaks form natural saddles/cols. */
+    private fun smoothMax(a: Float, b: Float, k: Float): Float {
+        val h = max(k - abs(a - b), 0f) / k
+        return max(a, b) + h * h * k * 0.25f
+    }
+
+    /** Distance from (px, pz) to segment (ax, az)-(bx, bz) plus parameter t in 0..1. */
+    private fun segDistAndT(px: Float, pz: Float, ax: Float, az: Float, bx: Float, bz: Float): Long {
+        val abx = bx - ax
+        val abz = bz - az
+        val lenSq = (abx * abx + abz * abz).coerceAtLeast(1f)
+        val t = (((px - ax) * abx + (pz - az) * abz) / lenSq).coerceIn(0f, 1f)
+        val cx = ax + abx * t
+        val cz = az + abz * t
+        val d = hypot(px - cx, pz - cz)
+        return (d.toBits().toLong() shl 32) or (t.toBits().toLong() and 0xFFFFFFFFL)
+    }
+
+    /**
+     * Evaluates a single glacial-sculpted Alpine pyramidal horn peak with curved radiating arêtes
+     * and concave glacial cirque bowls carved between the ridges. 100% NaN-safe across all inputs.
+     */
+    private fun evalAlpineHornPeak(
+        wx: Float, wz: Float,
+        px: Float, pz: Float,
+        radX: Float, radZ: Float,
+        maxH: Float,
+        areteCount: Float,
+        phase: Float,
+        twist: Float,
+        outAreteCirque: FloatArray
+    ): Float {
+        val dx = (wx - px) / radX
+        val dz = (wz - pz) / radZ
+        val d = hypot(dx, dz)
+        if (d >= 1.48f) {
+            outAreteCirque[0] = 0f
+            outAreteCirque[1] = 0f
+            return 0f
+        }
+        val ang = atan2(dz, dx)
+        // Curved radiating knife-edge arêtes (strictly non-negative before pow!)
+        val ridgeWave = abs(cos(ang * areteCount * 0.5f + phase + d * twist)).coerceIn(0f, 1f)
+        val sharpArete = ridgeWave * sqrt(ridgeWave) // x^1.5, fast and 100% NaN-free
+        // Secondary sub-ribs between major arêtes
+        val subWave = abs(cos(ang * (areteCount * 1.0f + 1.5f) - phase * 1.3f + d * twist * 1.4f)).coerceIn(0f, 1f)
+        // Concave glacial cirque hollows form strictly between arêtes on mid-to-upper flanks
+        val cirqueBand = smoothstep(0.12f, 0.36f, d) * (1f - smoothstep(0.72f, 1.18f, d))
+        val invArete = (1f - sharpArete).coerceIn(0f, 1f)
+        val cirqueBowl = invArete * sqrt(invArete) * cirqueBand
+
+        // Smooth concave alpine profile: crisp continuous pyramidal summit flaring into curved knife-edge arêtes
+        val radialDecay = fastExpNeg(d * d * 1.44f) * (1f - smoothstep(0.96f, 1.48f, d))
+        val apexSmooth = smoothstep(0.0f, 0.30f, d)
+        val hornApex = fastExpNeg(sqrt(d * d + 0.032f) * 1.65f) * 0.165f * (1f - smoothstep(0.85f, 1.35f, d))
+        val areteLift = sharpArete * (0.24f * apexSmooth) * radialDecay
+        val subRibLift = subWave * 0.050f * smoothstep(0.14f, 0.52f, d) * radialDecay
+        val cirqueCarve = cirqueBowl * 0.13f * radialDecay
+
+        val h = maxH * (radialDecay * 0.87f + hornApex + areteLift + subRibLift - cirqueCarve).coerceAtLeast(0f)
+        outAreteCirque[0] = (sharpArete * smoothstep(0.04f, 0.24f, d) * radialDecay).coerceIn(0f, 1f)
+        outAreteCirque[1] = (cirqueBowl * radialDecay * 1.58f).coerceIn(0f, 1f)
+        return h
+    }
+
+    /**
+     * Sculpted European-Alpine multi-peak central massif strictly bounded inside
+     * [aureliaInnerAlpineBelt] (`x in [-1350..1550]`, `z in [-1580..-375]`).
+     * Uses organic radiating foothill ridges so there is zero rectangular edge wall, zero NaN
+     * cutouts, and exact 0.0 height change outside the belt (preserving locked village, Citadel
+     * Wall, buildings, Emerald Lake, and all 4 river headwaters).
+     */
+    internal fun evalCentralAureliaMountain(
+        x: Float, z: Float,
+        nMacro: Float, nDetail: Float, ridge: Float,
+        belt: Float,
+        out: CentralMountainOut
+    ): Float {
+        if (belt <= 0.0005f) {
+            out.height = 0f; out.arete = 0f; out.cirque = 0f; out.strata = 0f
+            return 0f
+        }
+        // Organic geological domain warp so arêtes, valleys, and foothill skirts curve naturally
+        val warpEnv = smoothstep(0.02f, 0.22f, belt)
+        val warpX = (fbm(x * 0.00145f + 11.7f, z * 0.00145f - 4.3f, 2) - 0.5f) * 135f
+        val warpZ = (fbm(x * 0.00145f - 7.9f, z * 0.00145f + 13.1f, 2) - 0.5f) * 105f
+        val wx = x + warpX * warpEnv
+        val wz = z + warpZ * warpEnv
+
+        val ac = out.acScratch
+        var peakH = 0f
+        var maxArete = 0f
+        var maxCirque = 0f
+
+        // 1. Grand Aurelia Horn (Dominant central Matterhorn-style pyramidal summit)
+        run {
+            val h = evalAlpineHornPeak(wx, wz, 35f, -895f, 495f, 365f, 272f, 4f, 0.35f, 0.52f, ac)
+            peakH = h; maxArete = ac[0]; maxCirque = ac[1]
+        }
+        // 2. West Glacier Peak (Majestic western alpine summit)
+        run {
+            val h = evalAlpineHornPeak(wx, wz, -505f, -845f, 440f, 340f, 218f, 3f, 1.15f, -0.48f, ac)
+            peakH = smoothMax(peakH, h, 44f)
+            if (ac[0] > maxArete) maxArete = ac[0]
+            if (ac[1] > maxCirque) maxCirque = ac[1]
+        }
+        // 3. East Eagle Crag (Sculpted eastern twin summit)
+        run {
+            val h = evalAlpineHornPeak(wx, wz, 590f, -855f, 440f, 345f, 226f, 4f, -0.45f, 0.45f, ac)
+            peakH = smoothMax(peakH, h, 44f)
+            if (ac[0] > maxArete) maxArete = ac[0]
+            if (ac[1] > maxCirque) maxCirque = ac[1]
+        }
+        // 4. North Crown Ridge Peak (Northern alpine shoulder)
+        run {
+            val h = evalAlpineHornPeak(wx, wz, -175f, -1085f, 360f, 275f, 186f, 3f, 2.05f, 0.38f, ac)
+            peakH = smoothMax(peakH, h, 38f)
+            if (ac[0] > maxArete) maxArete = ac[0]
+            if (ac[1] > maxCirque) maxCirque = ac[1]
+        }
+        // 5. Organic Radiating Foothill Spurs (break up perimeter into natural green-forested mountain ridges!)
+        run {
+            val hSw = evalAlpineHornPeak(wx, wz, -285f, -650f, 285f, 205f, 108f, 3f, 0.80f, -0.28f, ac)
+            peakH = smoothMax(peakH, hSw, 34f)
+            maxArete = max(maxArete, ac[0] * 0.65f)
+            val hSe = evalAlpineHornPeak(wx, wz, 335f, -660f, 290f, 205f, 112f, 3f, -0.90f, 0.28f, ac)
+            peakH = smoothMax(peakH, hSe, 34f)
+            maxArete = max(maxArete, ac[0] * 0.65f)
+            val hFarW = evalAlpineHornPeak(wx, wz, -815f, -775f, 305f, 245f, 122f, 3f, 0.45f, 0.26f, ac)
+            peakH = smoothMax(peakH, hFarW, 36f)
+            val hFarE = evalAlpineHornPeak(wx, wz, 905f, -795f, 305f, 245f, 126f, 3f, -0.55f, -0.26f, ac)
+            peakH = smoothMax(peakH, hFarE, 36f)
+            val hNe = evalAlpineHornPeak(wx, wz, 245f, -1065f, 300f, 235f, 138f, 3f, 1.40f, -0.32f, ac)
+            peakH = smoothMax(peakH, hNe, 36f)
+        }
+
+        // 6. High Alpine Connecting Spine Cols (100% NaN-safe concave ridge saddles linking the peaks!)
+        fun addColSpine(ax: Float, az: Float, bx: Float, bz: Float, halfW: Float, crestH: Float, dipFrac: Float) {
+            val packed = segDistAndT(wx, wz, ax, az, bx, bz)
+            val dist = Float.fromBits((packed ushr 32).toInt())
+            if (dist >= halfW * 1.9f) return
+            val t = Float.fromBits((packed and 0xFFFFFFFFL).toInt()).coerceIn(0f, 1f)
+            // CRITICAL: sin(1.0f * PI.toFloat()) is slightly negative (-8.7e-8f) due to Float PI rounding;
+            // clamp >= 0f and use st * sqrt(st) so saddleProfile is strictly finite & NaN-free everywhere!
+            val st = sin(t * PI.toFloat()).coerceIn(0f, 1f)
+            val saddleProfile = 1f - dipFrac * (st * sqrt(st))
+            val u = dist / halfW
+            val ridgeCross = fastExpNeg(u * u * 1.65f) * (1f - smoothstep(1.15f, 1.9f, u))
+            val colH = crestH * saddleProfile * ridgeCross
+            peakH = smoothMax(peakH, colH, 38f)
+            maxArete = max(maxArete, (1f - smoothstep(0f, 0.55f, u)) * ridgeCross * 0.80f)
+        }
+        addColSpine(-505f, -845f, 35f, -895f, 195f, 162f, 0.24f)
+        addColSpine(35f, -895f, 590f, -855f, 195f, 168f, 0.24f)
+        addColSpine(35f, -895f, -175f, -1085f, 175f, 150f, 0.22f)
+        addColSpine(-505f, -845f, -815f, -775f, 155f, 112f, 0.26f)
+        addColSpine(590f, -855f, 905f, -795f, 155f, 116f, 0.26f)
+
+        // 7. Dendritic Alpine Erosion Ribs, Avalanche Couloirs & Subtle Granite Strata
+        val fineRidge = ridgedFbm(wx * 0.0024f - 3.1f, wz * 0.0024f + 5.7f, 3).coerceIn(0f, 1f)
+        val microCrag = ridgedFbm(wx * 0.0052f + 8.4f, wz * 0.0052f - 2.6f, 2).coerceIn(0f, 1f)
+        val slopeMidBand = smoothstep(42f, 125f, peakH) * (1f - smoothstep(220f, 290f, peakH) * 0.35f)
+        val invFine = (1f - fineRidge).coerceIn(0f, 1f)
+        val couloirCut = invFine * invFine * slopeMidBand
+        val ribBoost = (ridge * 0.52f + fineRidge * 0.32f + microCrag * 0.16f - 0.44f) *
+            (14f + 0.10f * peakH)
+        val strataWave = sin(peakH * 0.085f + nMacro * 3.6f + nDetail * 1.3f)
+        val strataStep = strataWave * 2.2f * smoothstep(80f, 175f, peakH)
+
+        // Smooth natural valley skirt — NO rectangular pedestal wall!
+        // Multiply by organic perimeter taper inside belt so foothills feather seamlessly into the plains
+        val beltSmooth = smoothstep(0.0f, 0.26f, belt)
+        val rawSculpted = (peakH + ribBoost - couloirCut * 14f + strataStep).coerceAtLeast(0f)
+        var sculptedH = rawSculpted * beltSmooth
+
+        // Smoothly preserve all 4 cardinal river headwater springs on the perimeter (zero abrupt cliffs)
+        val gentleSpringH = belt * (0.35f + 0.55f * ridge) * 180f
+        var riverSpringBlend = 0f
+        fun checkRiverSpring(sx: Float, sz: Float) {
+            val dSq = (x - sx) * (x - sx) + (z - sz) * (z - sz)
+            if (dSq < 250f * 250f) {
+                val b = 1f - smoothstep(65f, 250f, sqrt(dSq))
+                if (b > riverSpringBlend) riverSpringBlend = b
+            }
+        }
+        checkRiverSpring(180f, -1320f)   // North River headwater
+        checkRiverSpring(1350f, -880f)   // East River headwater
+        checkRiverSpring(660f, -455f)    // South River headwater
+        checkRiverSpring(-1150f, -810f)  // West River headwater
+        if (riverSpringBlend > 0.001f) {
+            sculptedH = lerp(sculptedH, gentleSpringH, riverSpringBlend)
+        }
+
+        // Strict outer envelope & NaN-free guarantee
+        val finalH = if (sculptedH.isFinite()) (sculptedH * smoothstep(0.0f, 0.08f, belt)).coerceAtLeast(0f) else 0f
+        out.height = finalH
+        out.arete = (maxArete * 0.72f + fineRidge * 0.28f * smoothstep(75f, 195f, finalH)).coerceIn(0f, 1f)
+        out.cirque = max(maxCirque, couloirCut * 0.90f).coerceIn(0f, 1f)
+        out.strata = (strataWave * 0.5f + 0.5f).coerceIn(0f, 1f)
+        return finalH
+    }
+
+    internal fun evalCentralAureliaMountainHeight(
+        x: Float, z: Float,
+        nMacro: Float, nDetail: Float, ridge: Float,
+        belt: Float
+    ): Float {
+        if (belt <= 0.0005f) return 0f
+        val out = centralMountainScratch.get()!!
+        return evalCentralAureliaMountain(x, z, nMacro, nDetail, ridge, belt, out)
+    }
+
+    /**
      * Returns true if (x, z) lies anywhere on the central alpine mountain massif of the main
      * continent (Aurelia), including its slopes and foothill skirt.
-     * Keeps the central mountain 100% pure terrain with zero trees, boulders, roads, towns,
-     * rivers, mines, quarries, or forest props.
+     * Keeps the central mountain clear of settlements, roads, towns, rivers, mines, quarries,
+     * and generic lowland forest props (dedicated alpine timberline conifers and granite crags
+     * are placed exclusively by [WorldCentralMountainBuilder]).
      */
     fun isOnCentralAureliaMountain(x: Float, z: Float, margin: Float = 0f): Boolean {
         if (!hasLockedCentralVillage) return false
@@ -8336,7 +8900,9 @@ object WorldGeography {
         val inland = smoothstep(0.0f, 0.42f, mask)
         var elev = mask * 76f + inland * nMacro * 55f + inland * (nDetail - 0.5f) * 18f
         val alpineBeltAurelia = aureliaInnerAlpineBelt(x, z)
-        elev += inland * alpineBeltAurelia * (0.45f + 0.85f * ridge) * 360f
+        if (alpineBeltAurelia > 0.0005f) {
+            elev += inland * evalCentralAureliaMountainHeight(x, z, nMacro, nDetail, ridge, alpineBeltAurelia)
+        }
         if (hasLockedCentralVillage && distOutsideVillage < 360f) {
             val blend = smoothstep(0f, 360f, distOutsideVillage)
             val edgeLift = smoothstep(0f, 14f, distOutsideVillage)
@@ -8380,7 +8946,11 @@ object WorldGeography {
             val northRiverPass = 1f - 0.90f * exp(-((x - (-180f)) * (x - (-180f))) / (1150f * 1150f))
             val alpineOuter = exp(-((z - (-3450f)) * (z - (-3450f))) / (520f * 520f)) *
                 smoothstep(-3400f, -1800f, x) * (1f - smoothstep(1800f, 3400f, x)) * northRiverPass
-            elev += inland * max(alpineInner, alpineOuter * 0.92f) * (0.45f + 0.85f * ridge) * 360f
+            val centralAdd = if (alpineInner > 0.0005f) {
+                evalCentralAureliaMountainHeight(x, z, nMacro, nDetail, ridge, alpineInner)
+            } else 0f
+            val outerAdd = alpineOuter * 0.92f * (0.45f + 0.85f * ridge) * 360f
+            elev += inland * max(centralAdd, outerAdd)
             return elev
         }
 
@@ -8853,6 +9423,11 @@ object WorldGeography {
 
         // Mountain belts (range-guarded per continent so we skip 5 unused exp() calls on every land vertex!)
         var alpineBeltTemperate = 0f
+        var centralMtBelt = 0f
+        var centralMtH = 0f
+        var centralMtArete = 0f
+        var centralMtCirque = 0f
+        var centralMtStrata = 0.5f
         if (isDonutContinentMode) {
             alpineBeltTemperate = DonutContinentSpec.outerAlpineBelt(x, z)
         } else if (isFourContinentsMode) {
@@ -8861,6 +9436,14 @@ object WorldGeography {
             alpineBeltTemperate = CentralSeaSpec.outerAlpineBelt(x, z)
         } else if (abs(x) < 6600f && abs(z) < 5400f) {
             val alpineBeltAureliaInner = if (abs(x) < 2600f && abs(z) < 2600f) aureliaInnerAlpineBelt(x, z) else 0f
+            if (alpineBeltAureliaInner > 0.0005f) {
+                centralMtBelt = alpineBeltAureliaInner
+                val cm = centralMountainScratch.get()!!
+                centralMtH = evalCentralAureliaMountain(x, z, nMacro, nDetail, ridge, alpineBeltAureliaInner, cm)
+                centralMtArete = cm.arete
+                centralMtCirque = cm.cirque
+                centralMtStrata = cm.strata
+            }
             val dzAO = z - (-3450f)
             val alpineBeltAureliaOuter = if (abs(dzAO) < 1600f && abs(x) < 3400f) {
                 val dxPass = x - (-180f)
@@ -8868,7 +9451,7 @@ object WorldGeography {
                 fastExpNeg((dzAO * dzAO) / (520f * 520f)) *
                     smoothstep(-3400f, -1800f, x) * (1f - smoothstep(1800f, 3400f, x)) * northRiverPass
             } else 0f
-            alpineBeltTemperate = max(alpineBeltAureliaInner, alpineBeltAureliaOuter * 0.92f)
+            alpineBeltTemperate = alpineBeltAureliaOuter * 0.92f
         } else if (isRealEarthMode) {
             alpineBeltTemperate = RealEarthSpec.outerAlpineBelt(x, z)
         } else if (isSupercontinentMode) {
@@ -8912,11 +9495,11 @@ object WorldGeography {
             }
         }
         val alpineBeltSouth = polarSouth * smoothstep(0.30f, 0.72f, ridge)
-        val mountainFactor = max(
+        val otherMountainH = max(
             alpineBeltTemperate * (0.45f + 0.85f * ridge),
             alpineBeltSouth * 0.90f
-        )
-        elev += inland * mountainFactor * 360f
+        ) * 360f
+        elev += inland * max(centralMtH, otherMountainH)
 
         // --- MOUNTAIN CANYON GORGES & WATERFALL AMPHITHEATERS ---
         // Carves steep stratified granite canyon walls, sheer waterfall headwall cliffs,
@@ -9428,9 +10011,10 @@ object WorldGeography {
             return
         }
 
-        // 3. Snow-Capped Alpine Mountain Ranges (let river channels cut cleanly through!)
+        // 3. Snow-Capped Alpine Mountain Ranges (let river channels cut cleanly through!
+        //    Central Aurelia massif uses dedicated slope/aspect/couloir Alpine ecological shading below.)
         val snowLine = 185f - polarFactor * 80f + nDetail * 24f
-        if (inNordheim < 0.5f && inVerdantia < 0.5f && inSolaris < 0.5f && elev > snowLine - 48f && zoneWaterDepth <= 0.05f) {
+        if (centralMtBelt <= 0.008f && inNordheim < 0.5f && inVerdantia < 0.5f && inSolaris < 0.5f && elev > snowLine - 48f && zoneWaterDepth <= 0.05f) {
             val rockT = smoothstep(snowLine - 48f, snowLine, elev)
             val snowT = smoothstep(snowLine, snowLine + 55f, elev)
             val baseR = lerp(0.38f, 0.52f, rockT)
@@ -9541,16 +10125,27 @@ object WorldGeography {
                 finalRockW = 0.06f
                 finalSandW = lerp(0.16f, 0.94f, duneT)
             }
-            // 7. Verdantia Tropical Rainforest & Wetlands
+            // 7. Amazon Rainforest & Várzea Floodplain Wetlands (exact landmass silhouette preserved!)
             inVerdantia > 0.30f -> {
-                val marshT = smoothstep(0.24f, 0.58f, wetlandMask)
-                finalBiome = if (marshT > 0.45f) WorldBiome.WETLAND_MARSH else WorldBiome.TROPICAL_RAINFOREST
-                finalR = lerp(0.18f, 0.24f, marshT) + nDetail * 0.07f
-                finalG = lerp(0.43f, 0.37f, marshT) + nDetail * 0.09f
-                finalB = lerp(0.18f, 0.22f, marshT) + nDetail * 0.05f
-                finalRough = lerp(0.86f, 0.58f, marshT)
-                finalRockW = 0.08f
-                finalSandW = 0.04f
+                val marshT = smoothstep(0.18f, 0.52f, wetlandMask)
+                val ridgeT = smoothstep(42f, 96f, elev)
+                val terraRossa = smoothstep(0.64f, 0.86f, nMacro) * (1f - marshT) * 0.28f
+                val canopyDapple = smoothstep(0.28f, 0.74f, nDetail)
+                val microMoss = smoothstep(0.42f, 0.78f, fbm(x * 0.0085f + 19.3f, z * 0.0085f - 11.7f, 2))
+                finalBiome = if (marshT > 0.40f) WorldBiome.WETLAND_MARSH else WorldBiome.TROPICAL_RAINFOREST
+                // Satellite-authentic deep brooding Amazon viridian-emerald canopy floor + rich Terra Rossa red-ochre earth + glossy dark flooded Várzea marsh
+                val forestR = lerp(0.055f, 0.118f, canopyDapple) + ridgeT * 0.025f + terraRossa * 0.25f
+                val forestG = lerp(0.215f, 0.335f, canopyDapple) + microMoss * 0.045f + ridgeT * 0.02f - terraRossa * 0.07f
+                val forestB = lerp(0.062f, 0.108f, canopyDapple) - terraRossa * 0.03f
+                val marshR = 0.075f + nDetail * 0.045f
+                val marshG = 0.195f + nDetail * 0.065f
+                val marshB = 0.105f + nDetail * 0.040f
+                finalR = lerp(forestR, marshR, marshT)
+                finalG = lerp(forestG, marshG, marshT)
+                finalB = lerp(forestB, marshB, marshT)
+                finalRough = lerp(0.76f, 0.38f, marshT)
+                finalRockW = lerp(0.04f, 0.18f, ridgeT)
+                finalSandW = lerp(0.01f, 0.06f, marshT) + terraRossa * 0.16f
             }
             // 8. Nordheim Tundra & Boreal Taiga
             inNordheim > 0.30f -> {
@@ -9591,6 +10186,99 @@ object WorldGeography {
                     hillT > 0.45f -> WorldBiome.ROLLING_HILLS
                     else -> WorldBiome.TEMPERATE_PLAINS
                 }
+            }
+        }
+
+        // 9b. Central Aurelia Alpine Massif — Realistic Ecological Zonation, Stratified Granite Crags,
+        //     Slope-Aware Snow Shedding, Aspect Shading & Sheltered Couloir Snow Veins
+        //     (blends seamlessly from Aurelia's sunlit green plains into forested alpine foothills,
+        //      weathered warm/cool granite ridges, and crisp sunlit snow-capped peaks!)
+        if (centralMtBelt > 0.006f && centralMtH > 1.5f && zoneWaterDepth <= 0.05f && inNordheim < 0.5f && inVerdantia < 0.5f && inSolaris < 0.5f) {
+            val eps = 12f
+            val bx = aureliaInnerAlpineBelt(x + eps, z)
+            val bz = aureliaInnerAlpineBelt(x, z + eps)
+            val hx = evalCentralAureliaMountainHeight(x + eps, z, nMacro, nDetail, ridge, bx)
+            val hz = evalCentralAureliaMountainHeight(x, z + eps, nMacro, nDetail, ridge, bz)
+            val gx = (hx - centralMtH) / eps
+            val gz = (hz - centralMtH) / eps
+            val gradMag = hypot(gx, gz)
+            val slope01 = (gradMag / 0.85f).coerceIn(0f, 1f)
+            // +Z faces south toward the sunlit Aurelia valley; -Z faces cool shaded alpine north
+            val southSun = if (gradMag > 0.02f) ((gz / gradMag) * 0.5f + 0.5f).coerceIn(0f, 1f) else 0.55f
+
+            // Feather blend smoothly by actual mountain rise (centralMtH) so flat perimeter grass stays 100% seamless!
+            val mtBlend = smoothstep(4f, 48f, centralMtH) * smoothstep(0.01f, 0.14f, centralMtBelt)
+
+            // Vertical ecological belts harmonized with Aurelia's sunlit emerald valley
+            val montaneT = smoothstep(82f, 150f, elev)
+            val subalpineHeathT = smoothstep(145f, 200f, elev)
+
+            // 1) Lush valley emerald foothill -> deep pine-forest alpine slope -> warm olive-moss alpine meadow
+            var vegR = lerp(0.335f, 0.195f, montaneT)
+            var vegG = lerp(0.415f, 0.345f, montaneT)
+            var vegB = lerp(0.198f, 0.150f, montaneT)
+            vegR = lerp(vegR, 0.31f + (nDetail - 0.5f) * 0.05f, subalpineHeathT)
+            vegG = lerp(vegG, 0.36f + (nDetail - 0.5f) * 0.05f, subalpineHeathT)
+            vegB = lerp(vegB, 0.185f + (nDetail - 0.5f) * 0.03f, subalpineHeathT)
+            val warmValleySun = southSun * (1f - subalpineHeathT * 0.65f)
+            vegR += warmValleySun * 0.028f
+            vegG += warmValleySun * 0.028f
+
+            // 2) Stratified Alpine granite & talus scree (emerges naturally above timberline & on steep upper faces,
+            //    leaving lower foothills lush green so the mountain roots organically into the valley!)
+            val rockAltT = smoothstep(168f, 238f, elev)
+            val rockSlopeT = smoothstep(0.36f, 0.68f, slope01) * smoothstep(118f, 168f, elev)
+            val rockAreteT = centralMtArete * smoothstep(140f, 208f, elev) * 0.85f
+            val rockExpose = max(rockAltT, max(rockSlopeT, rockAreteT)).coerceIn(0f, 1f)
+
+            val strataShade = 0.86f + 0.22f * centralMtStrata + (nDetail - 0.5f) * 0.10f
+            val creviceDark = 1f - centralMtCirque * 0.14f
+            // Warm earthy Alpine granite on sunlit slopes, natural weathered slate-gray on shaded north faces
+            val southRockR = 0.50f; val southRockG = 0.47f; val southRockB = 0.42f
+            val northRockR = 0.35f; val northRockG = 0.38f; val northRockB = 0.41f
+            val rockR = (lerp(northRockR, southRockR, southSun) * strataShade * creviceDark).coerceIn(0.18f, 0.68f)
+            val rockG = (lerp(northRockG, southRockG, southSun) * strataShade * creviceDark).coerceIn(0.20f, 0.66f)
+            val rockB = (lerp(northRockB, southRockB, southSun) * strataShade * creviceDark).coerceIn(0.21f, 0.64f)
+
+            var mtR = lerp(vegR, rockR, rockExpose)
+            var mtG = lerp(vegG, rockG, rockExpose)
+            var mtB = lerp(vegB, rockB, rockExpose)
+
+            // 3) Slope-aware Alpine snowfields + wind-scoured summit granite arêtes + sheltered couloir snow tongues
+            val localSnowLine = 190f + (southSun - 0.5f) * 26f - centralMtCirque * 42f + (nDetail - 0.5f) * 16f
+            val altSnow = smoothstep(localSnowLine - 16f, localSnowLine + 44f, elev)
+            // Steep cliff faces and wind-scoured knife-edge arêtes shed snow to reveal chiseled dark granite ribs right up to the peaks
+            val windScourArete = centralMtArete * smoothstep(0.24f, 0.58f, slope01) * smoothstep(205f, 285f, elev) * 0.44f
+            val cliffShed = (1f - smoothstep(0.42f, 0.82f, slope01) * (0.78f - smoothstep(275f, 360f, elev) * 0.26f) - windScourArete)
+                .coerceIn(0.14f, 1f)
+            val couloirSnowBoost = centralMtCirque * smoothstep(152f, 210f, elev) * (1f - smoothstep(0.68f, 0.94f, slope01)) * 0.84f
+            val snowT = max(altSnow * cliffShed, couloirSnowBoost).coerceIn(0f, 1f)
+
+            // Crisp luminous sunlit Alpine summit snow vs cool sky-blue glacier shadow snow on shaded north faces
+            val peakSunBoost = smoothstep(235f, 335f, elev) * southSun * 0.03f
+            val glacialTint = ((1f - southSun) * 0.52f + centralMtCirque * 0.34f).coerceIn(0f, 1f)
+            val snowR = (lerp(0.975f, 0.82f, glacialTint) + peakSunBoost).coerceAtMost(0.995f)
+            val snowG = (lerp(0.982f, 0.885f, glacialTint) + peakSunBoost).coerceAtMost(0.995f)
+            val snowB = (lerp(0.995f, 0.955f, glacialTint) + peakSunBoost * 0.5f).coerceAtMost(1.0f)
+
+            mtR = lerp(mtR, snowR, snowT)
+            mtG = lerp(mtG, snowG, snowT)
+            mtB = lerp(mtB, snowB, snowT)
+
+            val mtRough = lerp(lerp(0.88f, 0.83f, rockExpose), 0.38f, snowT)
+            val mtRockW = (rockExpose * (1f - snowT * 0.90f) * 0.94f).coerceIn(0f, 0.95f)
+            val mtSandW = (snowT * 0.96f).coerceIn(0f, 0.96f)
+
+            finalR = lerp(finalR, mtR, mtBlend)
+            finalG = lerp(finalG, mtG, mtBlend)
+            finalB = lerp(finalB, mtB, mtBlend)
+            finalRough = lerp(finalRough, mtRough, mtBlend)
+            finalRockW = lerp(finalRockW, mtRockW, mtBlend)
+            finalSandW = lerp(finalSandW, mtSandW, mtBlend)
+            if (mtBlend > 0.35f && (elev > 175f || snowT > 0.25f || rockExpose > 0.62f)) {
+                finalBiome = WorldBiome.ALPINE_MOUNTAIN
+            } else if (mtBlend > 0.35f && elev > 125f) {
+                finalBiome = WorldBiome.HIGH_PLATEAU
             }
         }
 
@@ -9664,8 +10352,11 @@ object WorldGeography {
                     dryR = 0.35f; dryG = 0.39f; dryB = 0.38f
                 }
                 inVerdantia > 0.30f -> {
-                    // Lush mossy rainforest riverbanks
-                    dryR = 0.22f; dryG = 0.40f; dryB = 0.22f
+                    // Authentic Amazon mossy-laterite alluvial riverbanks (warm ochre-clay mudbank + velvety dark rainforest bank moss)
+                    val mossPatch = smoothstep(0.34f, 0.70f, nDetail)
+                    dryR = lerp(0.44f, 0.09f, mossPatch)
+                    dryG = lerp(0.30f, 0.26f, mossPatch)
+                    dryB = lerp(0.15f, 0.09f, mossPatch)
                 }
                 else -> {
                     dryR = lerp(0.52f, 0.35f, alpineBank)
@@ -9673,9 +10364,12 @@ object WorldGeography {
                     dryB = lerp(0.34f, 0.35f, alpineBank)
                 }
             }
-            val shoreR = lerp(dryR, 0.24f, bedT) + (nDetail - 0.5f) * 0.05f
-            val shoreG = lerp(dryG, 0.34f, bedT) + (nDetail - 0.5f) * 0.05f
-            val shoreB = lerp(dryB, 0.29f, bedT) + (nDetail - 0.5f) * 0.04f
+            val bedR = if (inVerdantia > 0.30f) 0.30f else 0.24f
+            val bedG = if (inVerdantia > 0.30f) 0.22f else 0.34f
+            val bedB = if (inVerdantia > 0.30f) 0.12f else 0.29f
+            val shoreR = lerp(dryR, bedR, bedT) + (nDetail - 0.5f) * 0.05f
+            val shoreG = lerp(dryG, bedG, bedT) + (nDetail - 0.5f) * 0.05f
+            val shoreB = lerp(dryB, bedB, bedT) + (nDetail - 0.5f) * 0.04f
             finalR = lerp(finalR, shoreR, zoneShoreT)
             finalG = lerp(finalG, shoreG, zoneShoreT)
             finalB = lerp(finalB, shoreB, zoneShoreT)
@@ -10766,7 +11460,7 @@ object WorldGeography {
             return "아노 포도 재배지" to "8열 햇볕 포도 덩굴 시렁 · 주렁주렁 익은 보랏빛 포도송이 · 2층 포도원 관리관·파고라 · 포도 수확 마차 · 포도원 농부"
         }
         if (distance < 420f && abs(x - WINERY_X) < WINERY_HALF_W + 20f && abs(z - WINERY_Z) < WINERY_HALF_D + 20f) {
-            return "아노 양조장" to "2층 석조·반목조 와인 양조 본관 · 구리 종탑·굴뚝 · 대형 나사 포도 압착기 · 발효조 3기 · 오크통 숙성고 · 양조사"
+            return "아노 양조장" to "보르도 2층 석조·반목조 샤토 양조 본관 · 청동 종탑·쌍둥이 구리 증류기 · 대형 나사 포도 압착기 · 오크 발효조 3기 · 16기 오크통 숙성고 · 포도 덩굴 병입 파고라 · 4륜 와인 마차 · 양조사"
         }
         }
         if (distance < 520f && hypot(x - saltPanSite.centerX, z - saltPanSite.centerZ) < 62f) {
@@ -10916,7 +11610,7 @@ object WorldGeography {
                 x in TIER4_MIN_X..TIER4_MAX_X && z in TIER4_MIN_Z..TIER4_MAX_Z -> "노르드하임 대륙"
                 x in TIER5_MIN_X..TIER5_MAX_X && z in TIER5_MIN_Z..TIER5_MAX_Z -> "솔라리스 대륙"
                 x in TIER6_MIN_X..TIER6_MAX_X && z in TIER6_MIN_Z..TIER6_MAX_Z -> "사하라니아 대륙"
-                x in TIER7_MIN_X..TIER7_MAX_X && z in TIER7_MIN_Z..TIER7_MAX_Z -> "베르단티아 대륙"
+                x in TIER7_MIN_X..TIER7_MAX_X && z in TIER7_MIN_Z..TIER7_MAX_Z -> "아마존 대우림 대륙"
                 x in TIER8_MIN_X..TIER8_MAX_X && z in TIER8_MIN_Z..TIER8_MAX_Z -> "발레리아 대륙"
                 x in TIER9_MIN_X..TIER9_MAX_X && z in TIER9_MIN_Z..TIER9_MAX_Z -> "실바니아 대륙"
                 x in TIER10_MIN_X..TIER10_MAX_X && z in TIER10_MIN_Z..TIER10_MAX_Z -> "아발론 대륙"

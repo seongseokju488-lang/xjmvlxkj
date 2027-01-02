@@ -89,6 +89,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.example.R
 import com.example.anno3d.AnnoGlRenderer
 import com.example.anno3d.ContinentMarker
@@ -176,9 +178,18 @@ fun MapSelectionScreen(
     ) {
         val isCompactHeight = maxHeight < 460.dp
 
-        // Subtle atmospheric backdrop echoing the cover art
+        // Subtle atmospheric backdrop echoing the cover art (reuses 1280x720 Coil cache entry)
+        val mapBgContext = LocalContext.current
+        val mapBgRequest = remember(mapBgContext) {
+            ImageRequest.Builder(mapBgContext)
+                .data(R.drawable.img_game_cover_art_1798286468232)
+                .size(1280, 720)
+                .precision(Precision.INEXACT)
+                .crossfade(false)
+                .build()
+        }
         AsyncImage(
-            model = R.drawable.img_game_cover_art_1798286468232,
+            model = mapBgRequest,
             contentDescription = null,
             placeholder = previewPainter,
             error = previewPainter,

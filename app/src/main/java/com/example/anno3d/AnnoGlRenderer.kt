@@ -20,7 +20,10 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
 
-class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
+class AnnoGlRenderer(
+    private val appContext: Context,
+    private val targetMapMode: WorldMapMode = WorldGeography.currentMapMode
+) : GLSurfaceView.Renderer {
 
     private data class VboBatch(
         val mat: MatId,
@@ -78,22 +81,32 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private var firstFramePresented = false
     private var skyShadersReady = false
     private var villageShadersReady = false
+    private var expansionTerrainShadersReady = false
     private var expansionShadersReady = false
 
+    @Volatile var isSceneReady: Boolean = false
+        private set
+    @Volatile var loadingProgress: Float = 0f
+        private set
+    @Volatile var loadingStageIndex: Int = 0
+        private set
+
+    private val isEmulatorDevice: Boolean = detectEmulator()
+
     // Anno 1800 elevated 3/4 isometric camera matching original diorama framing
-    private fun defaultSpawnX(): Float = when (WorldGeography.currentMapMode) {
+    private fun defaultSpawnX(): Float = when (targetMapMode) {
         WorldMapMode.CENTRAL_SEA -> CentralSeaSpec.SPAWN_X
         WorldMapMode.FOUR_CONTINENTS -> FourContinentsSpec.SPAWN_X
         WorldMapMode.DONUT_CONTINENT -> DonutContinentSpec.SPAWN_X
         else -> 2.5f
     }
-    private fun defaultSpawnZ(): Float = when (WorldGeography.currentMapMode) {
+    private fun defaultSpawnZ(): Float = when (targetMapMode) {
         WorldMapMode.CENTRAL_SEA -> CentralSeaSpec.SPAWN_Z
         WorldMapMode.FOUR_CONTINENTS -> FourContinentsSpec.SPAWN_Z
         WorldMapMode.DONUT_CONTINENT -> DonutContinentSpec.SPAWN_Z
         else -> 8.5f
     }
-    private fun defaultSpawnDistance(fallback: Float = 102f): Float = when (WorldGeography.currentMapMode) {
+    private fun defaultSpawnDistance(fallback: Float = 102f): Float = when (targetMapMode) {
         WorldMapMode.CENTRAL_SEA -> CentralSeaSpec.SPAWN_DISTANCE
         WorldMapMode.FOUR_CONTINENTS -> FourContinentsSpec.SPAWN_DISTANCE
         WorldMapMode.DONUT_CONTINENT -> DonutContinentSpec.SPAWN_DISTANCE
@@ -161,7 +174,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
 
     @Volatile private var viewWidth = 1280
     @Volatile private var viewHeight = 720
-    private val shadowSize = 2048
+    private val shadowSize = if (isEmulatorDevice) 1024 else 2048
 
     private var skyProgram = 0
     private var mainProgram = 0
@@ -441,6 +454,8 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private var beeVbo = 0; private var beeCount = 0
     private var fishSleekVbo = 0; private var fishSleekCount = 0
     private var fishDeepVbo = 0; private var fishDeepCount = 0
+    private var fishKoiVbo = 0; private var fishKoiCount = 0
+    private var fishSturgeonVbo = 0; private var fishSturgeonCount = 0
     private var fishRayVbo = 0; private var fishRayCount = 0
     private var fishWhaleVbo = 0; private var fishWhaleCount = 0
     private var fishSharkVbo = 0; private var fishSharkCount = 0
@@ -485,9 +500,13 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private var archaeologyActors: List<ArchaeologyActor> = emptyList()
     private var tradingPostWorkerActors: List<TradingPostWorkerActor> = emptyList()
     private var pollinatorSwarms: List<PollinatorSwarm> = emptyList()
+    private var pollinatorSwarmBaseY: FloatArray = FloatArray(0)
     private var fishSchools: List<FishSchool> = emptyList()
     private var oceanMegafaunaSchools: List<FishSchool> = emptyList()
+    private var oceanPodDeepEnough: BooleanArray = BooleanArray(0)
     private var wildlifeGroups: List<WildlifeGroup> = emptyList()
+    private var wildlifeGroupBaseY: FloatArray = FloatArray(0)
+    private var wildlifeVisGroupIdx: IntArray = IntArray(64)
 
     // Dynamic living village actors & zero-allocation organic locomotion simulators
     private var sheepActors: List<SheepActor> = emptyList()
@@ -572,6 +591,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private var actF6 = FloatArray(48); private var actF7 = FloatArray(48); private var actF8 = FloatArray(48)
     private var actF9 = FloatArray(48); private var actF10 = FloatArray(48); private var actF11 = FloatArray(48)
     private var actF12 = FloatArray(48); private var actF13 = FloatArray(48); private var actF14 = FloatArray(48)
+    private var actF15 = FloatArray(48)
     private var actB0 = BooleanArray(48)
 
     private fun ensureActorScratch(n: Int) {
@@ -583,6 +603,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         actF6 = FloatArray(cap); actF7 = FloatArray(cap); actF8 = FloatArray(cap)
         actF9 = FloatArray(cap); actF10 = FloatArray(cap); actF11 = FloatArray(cap)
         actF12 = FloatArray(cap); actF13 = FloatArray(cap); actF14 = FloatArray(cap)
+        actF15 = FloatArray(cap)
         actB0 = BooleanArray(cap)
     }
 
@@ -747,13 +768,13 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     // Defer background asset building until AFTER Frame #1 presents so SurfaceSyncGroup resolves in <50ms.
 
     private fun startAsyncBuild() {
-        if (pendingVillage == null && stagingVillage == null && !villageUploaded) {
+        if (pendingVillage == null && stagingVillage == null && !villageUploaded && !prewarmVillageFailed) {
             val pre = claimPrewarmedVillage()
             if (pre != null) {
                 pendingVillage = pre
                 return
             }
-            if (!isBuildingVillage) {
+            if (!isBuildingVillage && !prewarmVillageBuilding) {
                 prewarmVillage(appContext, foreground = true)
             }
         }
@@ -767,22 +788,23 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private fun startConcurrentWorldPrebuild() {
         val gen = surfaceGen
         if (prebuildingGen == gen) return
+        val buildMode = targetMapMode
         // Claim any prewarmed stages finished since MainActivity.onCreate()
         if (worldStageUploaded == 0 && pendingCoreWorld == null) {
-            claimPrewarmedCoreWorld()?.let { pendingCoreWorld = it }
+            claimPrewarmedCoreWorld(buildMode)?.let { pendingCoreWorld = it }
         }
         if (worldStageUploaded <= 1 && pendingStage1Batch == null) {
-            claimPrewarmedStage1()?.let { pendingStage1Batch = it }
+            claimPrewarmedStage1(buildMode)?.let { pendingStage1Batch = it }
         }
         if (worldStageUploaded <= 2 && pendingStage2Batch == null) {
-            claimPrewarmedStage2()?.let { pendingStage2Batch = it }
+            claimPrewarmedStage2(buildMode)?.let { pendingStage2Batch = it }
         }
-        // Only wait for background prewarm if Stage 0 Core is still in flight; once Stage 0 is ready,
-        // immediately run full multi-core parallel Stage 1 + Stage 2 instead of waiting on background prewarm!
-        if (prewarmCoreBuilding && worldStageUploaded == 0 && pendingCoreWorld == null) return
+        // Only wait for background prewarm if Stage 0 Core is actively building the SAME map mode!
+        if (prewarmCoreBuilding && prewarmMapMode == buildMode && prewarmCoreThread != null &&
+            worldStageUploaded == 0 && pendingCoreWorld == null
+        ) return
         if (worldStageUploaded >= 3 || (pendingCoreWorld != null && pendingStage1Batch != null && pendingStage2Batch != null)) return
         prebuildingGen = gen
-        val buildMode = WorldGeography.currentMapMode
         Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
             try {
@@ -966,7 +988,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         if (stage == 1 && pendingStage1Batch != null) return
         if (stage >= 2 && pendingDetailBatch != null) return
         worldStageBuildingGen = gen
-        val buildMode = WorldGeography.currentMapMode
+        val buildMode = targetMapMode
         Thread({
             // Keep at full foreground priority so Android never throttles map loading
             Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
@@ -1021,7 +1043,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         }
     }
 
-    private fun currentMaxDistance(): Float = when (WorldGeography.currentMapMode) {
+    private fun currentMaxDistance(): Float = when (targetMapMode) {
         WorldMapMode.REAL_EARTH -> EARTH_MAX_DISTANCE
         WorldMapMode.SUPERCONTINENT -> SUPER_MAX_DISTANCE
         WorldMapMode.CENTRAL_SEA -> CENTRAL_SEA_MAX_DISTANCE
@@ -1443,6 +1465,8 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         beeVbo = 0; beeCount = 0
         fishSleekVbo = 0; fishSleekCount = 0
         fishDeepVbo = 0; fishDeepCount = 0
+        fishKoiVbo = 0; fishKoiCount = 0
+        fishSturgeonVbo = 0; fishSturgeonCount = 0
         fishRayVbo = 0; fishRayCount = 0
         fishWhaleVbo = 0; fishWhaleCount = 0
         fishSharkVbo = 0; fishSharkCount = 0
@@ -1456,10 +1480,14 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         firstFramePresented = false
         skyShadersReady = false
         villageShadersReady = false
+        expansionTerrainShadersReady = false
         expansionShadersReady = false
         villageUploaded = false
         expansionUploaded = false
         shadowRendered = false
+        isSceneReady = false
+        loadingProgress = 0.02f
+        loadingStageIndex = 0
         worldStageUploaded = 0
         worldStageUploadingIndex = -1
         stage2RequestedGen = -1
@@ -2071,13 +2099,13 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             claimPrewarmedWorldPbr()?.let { pendingWorldPbr = it }
         }
         if (worldStageUploaded == 0 && pendingCoreWorld == null) {
-            claimPrewarmedCoreWorld()?.let { pendingCoreWorld = it }
+            claimPrewarmedCoreWorld(targetMapMode)?.let { pendingCoreWorld = it }
         }
         if (worldStageUploaded <= 1 && pendingStage1Batch == null) {
-            claimPrewarmedStage1()?.let { pendingStage1Batch = it }
+            claimPrewarmedStage1(targetMapMode)?.let { pendingStage1Batch = it }
         }
         if (worldStageUploaded <= 2 && pendingStage2Batch == null) {
-            claimPrewarmedStage2()?.let { pendingStage2Batch = it }
+            claimPrewarmedStage2(targetMapMode)?.let { pendingStage2Batch = it }
         }
 
         // Start World PBR texture generation immediately on >=384MB heaps (or as soon as village uploads) so CPU never idles!
@@ -2097,7 +2125,8 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             worldStageUploaded = 4
         }
 
-        // Fast shader init: Frame #2 compiles sky + village + expansion shaders & launches ALL builders concurrently!
+        // Fast shader init right after Frame #1 has already cleared SurfaceSyncGroup:
+        // Frame #2 compiles sky + village + expansion shaders & launches ALL builders concurrently!
         if (!skyShadersReady) {
             initSkyShader()
             startAsyncBuild()
@@ -2108,21 +2137,33 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             if (!villageShadersReady) {
                 initVillageShaders()
             }
+            if (!expansionTerrainShadersReady) {
+                worldExpansion.initTerrainShaders()
+                expansionTerrainShadersReady = true
+            }
             if (!expansionShadersReady) {
-                worldExpansion.onSurfaceCreated()
+                worldExpansion.initOceanAndShadowShaders()
                 expansionShadersReady = true
             }
         } else {
             if (!villageShadersReady) {
                 initVillageShaders()
             }
+            if (!expansionTerrainShadersReady) {
+                worldExpansion.initTerrainShaders()
+                expansionTerrainShadersReady = true
+            }
             if (!expansionShadersReady) {
-                worldExpansion.onSurfaceCreated()
+                worldExpansion.initOceanAndShadowShaders()
                 expansionShadersReady = true
+            }
+            // Ensure village build retries cleanly if an earlier prewarm exited without producing data
+            if (!villageUploaded && stagingVillage == null && pendingVillage == null && !prewarmVillageBuilding && !prewarmVillageFailed) {
+                startAsyncBuild()
             }
 
             // Chained time-budgeted GPU upload loop:
-            // During the loading screen (!revealReadyNow), upload ALL ready village & world stages
+            // During initial load (!revealReadyNow), upload ALL ready village & world stages
             // back-to-back with a generous 240ms budget so ready CPU assets finish uploading in 1-2 frames!
             // Once live, drop Stage 3 background upload budget to 12ms for silky 60 FPS gameplay.
             val frameUploadStartNs = System.nanoTime()
@@ -2130,7 +2171,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             var stepCount = 0
             while (stepCount < 24) {
                 stepCount++
-                val vReadyNow = villageUploaded && (shadowFbo == 0 || shadowRendered)
+                val vReadyNow = (villageUploaded && (shadowFbo == 0 || shadowRendered)) || prewarmVillageFailed
                 val s1DoneNow = worldStageUploaded >= 2 || (worldStageFailMask and (1 shl 1)) != 0
                 val s2DoneNow = worldStageUploaded >= 3 || (worldStageFailMask and (1 shl 2)) != 0
                 val revealReadyNow = vReadyNow && ((expansionUploaded && s1DoneNow && s2DoneNow) || worldFatalFailNow)
@@ -2147,13 +2188,13 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                     claimPrewarmedWorldPbr()?.let { pendingWorldPbr = it }
                 }
                 if (worldStageUploaded == 0 && pendingCoreWorld == null) {
-                    claimPrewarmedCoreWorld()?.let { pendingCoreWorld = it }
+                    claimPrewarmedCoreWorld(targetMapMode)?.let { pendingCoreWorld = it }
                 }
                 if (worldStageUploaded <= 1 && pendingStage1Batch == null) {
-                    claimPrewarmedStage1()?.let { pendingStage1Batch = it }
+                    claimPrewarmedStage1(targetMapMode)?.let { pendingStage1Batch = it }
                 }
                 if (worldStageUploaded <= 2 && pendingStage2Batch == null) {
-                    claimPrewarmedStage2()?.let { pendingStage2Batch = it }
+                    claimPrewarmedStage2(targetMapMode)?.let { pendingStage2Batch = it }
                 }
 
                 if (!villageUploaded && (stagingVillage != null || pendingVillage != null)) {
@@ -2280,11 +2321,17 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                         worldStageUploaded < 3 && prebuildingGen != surfaceGen && worldStageBuildingGen != surfaceGen
                     ) {
                         startConcurrentWorldPrebuild()
-                    } else if (worldStageUploaded == 0 && !prewarmCoreBuilding && prebuildingGen != surfaceGen && (worldStageFailMask and 1) == 0) {
+                    } else if (worldStageUploaded == 0 && !(prewarmCoreBuilding && prewarmMapMode == targetMapMode && prewarmCoreThread != null) &&
+                        prebuildingGen != surfaceGen && (worldStageFailMask and 1) == 0
+                    ) {
                         startConcurrentWorldPrebuild()
-                    } else if (worldStageUploaded == 1 && !prewarmCoreBuilding && prebuildingGen != surfaceGen && worldStageBuildingGen != surfaceGen) {
+                    } else if (worldStageUploaded == 1 && !(prewarmCoreBuilding && prewarmMapMode == targetMapMode && prewarmCoreThread != null) &&
+                        prebuildingGen != surfaceGen && worldStageBuildingGen != surfaceGen
+                    ) {
                         startNextWorldStage(1)
-                    } else if (worldStageUploaded == 2 && !prewarmCoreBuilding && prebuildingGen != surfaceGen && worldStageBuildingGen != surfaceGen) {
+                    } else if (worldStageUploaded == 2 && !(prewarmCoreBuilding && prewarmMapMode == targetMapMode && prewarmCoreThread != null) &&
+                        prebuildingGen != surfaceGen && worldStageBuildingGen != surfaceGen
+                    ) {
                         startNextWorldStage(2)
                     } else if (vReadyNow && worldStageUploaded == 3 && worldStageBuildingGen != surfaceGen) {
                         startNextWorldStage(3)
@@ -2292,7 +2339,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                     break
                 }
                 // Stop looping immediately once the world becomes ready to present its first live frame!
-                if (!revealReadyNow && villageUploaded && (shadowFbo == 0 || shadowRendered) &&
+                if (!revealReadyNow && ((villageUploaded && (shadowFbo == 0 || shadowRendered)) || prewarmVillageFailed) &&
                     expansionUploaded && worldStageUploaded >= 3
                 ) {
                     break
@@ -2302,15 +2349,61 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         val worldFatalFail = (worldStageFailMask and 1) != 0 || worldPbrFailed
 
         // Synchronized reveal gate: reveal the locked central village AND the surrounding map
-        // (5-continent terrain, ocean, PBR textures, borderland woods/farms/24 towns, Aurelia zones/rivers)
-        // together on the exact same frame so neither lags behind the other!
-        val villageReady = villageUploaded && (shadowFbo == 0 || shadowRendered)
+        // together on the exact same frame, with automatic fallback if a non-fatal asset fails so it never deadlocks!
+        val villageReady = (villageUploaded && (shadowFbo == 0 || shadowRendered)) || prewarmVillageFailed
         val stage1Ready = worldStageUploaded >= 2 || (worldStageFailMask and (1 shl 1)) != 0
         val stage2Ready = worldStageUploaded >= 3 || (worldStageFailMask and (1 shl 2)) != 0
         val worldInitialReady = expansionUploaded && stage1Ready && stage2Ready
         val syncSceneReady = villageReady && (worldInitialReady || worldFatalFail)
-        val hasLockedCentralVillage = WorldGeography.hasLockedCentralVillage
-        val nearVillage = hasLockedCentralVillage && syncSceneReady && distance < 460f && abs(targetX) < 520f && abs(targetZ) < 520f
+
+        if (!isSceneReady) {
+            if (syncSceneReady) {
+                loadingProgress = 1f
+                loadingStageIndex = 4
+                isSceneReady = true
+            } else {
+                var p = 0.04f
+                if (skyShadersReady) p += 0.04f
+                if (villageShadersReady) p += 0.04f
+                if (expansionTerrainShadersReady) p += 0.04f
+                if (expansionShadersReady) p += 0.04f
+                if (villageReady) {
+                    p += 0.24f
+                } else if (stagingVillage != null || pendingVillage != null) {
+                    val matFrac = if (stagingVillage != null && stagingVillage!!.bitmaps.isNotEmpty()) {
+                        (stagingMatIdx.toFloat() / stagingVillage!!.bitmaps.size.toFloat()).coerceIn(0f, 1f)
+                    } else 0.35f
+                    p += 0.08f + 0.14f * matFrac
+                } else if (prewarmVillageBuilding) {
+                    p += 0.04f
+                }
+                if (worldStageUploaded >= 1) {
+                    p += 0.22f
+                } else if (pendingCoreWorld != null) {
+                    p += 0.14f
+                }
+                if (worldExpansion.hasPbrTextures || worldPbrFailed) {
+                    p += 0.18f
+                } else if (worldPbrUploading || pendingWorldPbr != null) {
+                    p += 0.09f
+                }
+                if (stage1Ready) p += 0.10f else if (pendingStage1Batch != null) p += 0.05f
+                if (stage2Ready) p += 0.06f else if (pendingStage2Batch != null) p += 0.03f
+                loadingProgress = max(loadingProgress, p.coerceIn(0.04f, 0.96f))
+                loadingStageIndex = when {
+                    !expansionShadersReady -> 0
+                    !villageReady && worldStageUploaded < 1 -> 1
+                    !worldExpansion.hasPbrTextures && !worldPbrFailed -> 2
+                    !stage1Ready || !stage2Ready -> 3
+                    else -> 4
+                }
+            }
+        }
+
+        val hasLockedCentralVillage = targetMapMode != WorldMapMode.CENTRAL_SEA &&
+            targetMapMode != WorldMapMode.FOUR_CONTINENTS &&
+            targetMapMode != WorldMapMode.DONUT_CONTINENT
+        val nearVillage = hasLockedCentralVillage && syncSceneReady && villageUploaded && distance < 460f && abs(targetX) < 520f && abs(targetZ) < 520f
         val nearAurelia = hasLockedCentralVillage && syncSceneReady && abs(targetX) < 1050f && abs(targetZ) < 1050f
 
         // Release startup direct ByteBuffer once initial village + unit VBO uploads complete
@@ -2885,6 +2978,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
 
         // Pass 2: Split cloven hooves, dewclaws, glossy dark eyes + catchlights, recessed nostrils & boar ivory tusks!
         bindMaterial(canvasMat)
+        GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
         var lastDetBreed = -1
         for (k in 0 until count) {
             val bIdx = breeds[k]
@@ -2894,7 +2988,6 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 bindMainVboPointers(pigDetailVbos[bIdx])
                 lastDetBreed = bIdx
             }
-            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
             GLES20.glUniform3f(uActorPos, pX[k], pY[k], pZ[k])
             GLES20.glUniform2f(uActorRot, pCos[k], pSin[k])
             GLES20.glUniform4f(uActorAnim, pGait[k], pWalk[k], pRoot[k], 7.0f + pSc[k])
@@ -3477,6 +3570,8 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         val fishMeshes = WorldAquaticLifeBuilder.buildAquaticUnitMeshes()
         if (fishMeshes.sleekVerts.isNotEmpty()) { fishSleekVbo = uploadFloatBuffer(fishMeshes.sleekVerts); fishSleekCount = fishMeshes.sleekVerts.size / 11 }
         if (fishMeshes.deepVerts.isNotEmpty()) { fishDeepVbo = uploadFloatBuffer(fishMeshes.deepVerts); fishDeepCount = fishMeshes.deepVerts.size / 11 }
+        if (fishMeshes.koiVerts.isNotEmpty()) { fishKoiVbo = uploadFloatBuffer(fishMeshes.koiVerts); fishKoiCount = fishMeshes.koiVerts.size / 11 }
+        if (fishMeshes.sturgeonVerts.isNotEmpty()) { fishSturgeonVbo = uploadFloatBuffer(fishMeshes.sturgeonVerts); fishSturgeonCount = fishMeshes.sturgeonVerts.size / 11 }
         if (fishMeshes.rayVerts.isNotEmpty()) { fishRayVbo = uploadFloatBuffer(fishMeshes.rayVerts); fishRayCount = fishMeshes.rayVerts.size / 11 }
         if (fishMeshes.whaleVerts.isNotEmpty()) { fishWhaleVbo = uploadFloatBuffer(fishMeshes.whaleVerts); fishWhaleCount = fishMeshes.whaleVerts.size / 11 }
         if (fishMeshes.sharkVerts.isNotEmpty()) { fishSharkVbo = uploadFloatBuffer(fishMeshes.sharkVerts); fishSharkCount = fishMeshes.sharkVerts.size / 11 }
@@ -3523,9 +3618,34 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         archaeologyActors = WorldArchaeologyAcademyBuilder.buildArchaeologyActors()
         tradingPostWorkerActors = WorldTradingPostBuilder.buildTradingPostWorkerActors()
         pollinatorSwarms = WorldFlowerMeadowsBuilder.buildPollinatorSwarms()
-        fishSchools = WorldAquaticLifeBuilder.buildFishSchools()
-        oceanMegafaunaSchools = WorldAquaticLifeBuilder.buildOceanMegafaunaSchools()
+        pollinatorSwarmBaseY = FloatArray(pollinatorSwarms.size) { i ->
+            val sw = pollinatorSwarms[i]
+            WorldGeography.renderedTerrainY(sw.cx, sw.cz)
+        }
+        fishSchools = WorldAquaticLifeBuilder.buildFishSchools().map { sc ->
+            if (sc.fish.size > 1) sc.copy(fish = sc.fish.sortedBy { it.species.shape.ordinal }) else sc
+        }
+        oceanMegafaunaSchools = WorldAquaticLifeBuilder.buildOceanMegafaunaSchools().map { sc ->
+            if (sc.fish.size > 1) sc.copy(fish = sc.fish.sortedBy { it.species.shape.ordinal }) else sc
+        }
+        oceanPodDeepEnough = BooleanArray(oceanMegafaunaSchools.size) { i ->
+            val pod = oceanMegafaunaSchools[i]
+            val safeDepth = pod.waterY - 14f
+            val r = pod.radius
+            WorldGeography.renderedTerrainY(pod.cx, pod.cz) < safeDepth &&
+                WorldGeography.renderedTerrainY(pod.cx + r, pod.cz) < safeDepth &&
+                WorldGeography.renderedTerrainY(pod.cx - r, pod.cz) < safeDepth &&
+                WorldGeography.renderedTerrainY(pod.cx, pod.cz + r) < safeDepth &&
+                WorldGeography.renderedTerrainY(pod.cx, pod.cz - r) < safeDepth
+        }
         wildlifeGroups = WorldWildlifeBuilder.buildWildlifeGroups()
+        wildlifeGroupBaseY = FloatArray(wildlifeGroups.size) { i ->
+            val g = wildlifeGroups[i]
+            WorldGeography.renderedTerrainY(g.cx, g.cz)
+        }
+        if (wildlifeVisGroupIdx.size < wildlifeGroups.size) {
+            wildlifeVisGroupIdx = IntArray(wildlifeGroups.size)
+        }
         val gateDoorMeshes = cachedGateDoorMeshes ?: CitadelGateSystem.buildGateDoorMeshes().also {
             cachedGateDoorMeshes = it
         }
@@ -3545,6 +3665,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
     private fun renderSpecializedMilitaryUnits(dt: Float, elapsed: Float, nearAurelia: Boolean) {
         if (distance > 740f) return
         val canvasMat = materials[MatId.CANVAS_COLOR] ?: return
+        var dirtyUniforms = false
         if (distance <= 580f) {
             if (nearAurelia) {
                 renderArcheryBarracksUnits(elapsed, canvasMat)
@@ -3564,17 +3685,24 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 renderPotteryCrew(elapsed, canvasMat)
                 renderMushroomFarmCrew(elapsed, canvasMat)
                 renderTextileChainCrews(elapsed, canvasMat)
+                dirtyUniforms = true
             }
-            renderBeesAndButterflies(elapsed, canvasMat)
+            if (renderBeesAndButterflies(elapsed, canvasMat)) {
+                dirtyUniforms = true
+            }
         }
-        renderUnderwaterFish(elapsed, canvasMat)
+        if (renderUnderwaterFish(elapsed, canvasMat)) {
+            dirtyUniforms = true
+        }
 
-        setIsGround(0f)
-        GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
-        GLES20.glUniform3f(uActorPos, 0f, 0f, 0f)
-        GLES20.glUniform2f(uActorRot, 1f, 0f)
-        GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
-        GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+        if (dirtyUniforms) {
+            setIsGround(0f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            GLES20.glUniform3f(uActorPos, 0f, 0f, 0f)
+            GLES20.glUniform2f(uActorRot, 1f, 0f)
+            GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+            GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+        }
     }
 
     /**
@@ -6945,10 +7073,10 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
             GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
             GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+            GLES20.glUniform2f(uActorRot, 1.30f * ls, 0f)
             bindMainVboPointers(villagerShadowVbo)
             for (i in 0 until count) {
                 GLES20.glUniform3f(uActorPos, pxArr[i] + 0.07f, pyArr[i] + 0.015f, pzArr[i] + 0.05f)
-                GLES20.glUniform2f(uActorRot, 1.30f * ls, 0f)
                 GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
             }
             GLES20.glDepthMask(true)
@@ -7212,29 +7340,35 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
      * foraging flower-to-flower across ALL 74 multi-continent Flower Meadows + Wildflower Meadow & Orchard!
      * Uses fast O(1) per-swarm distance + sphere frustum culling for locked 60fps everywhere.
      */
-    private fun renderBeesAndButterflies(elapsed: Float, canvasMat: MaterialGl) {
-        if (distance > 320f) return
+    private fun renderBeesAndButterflies(elapsed: Float, canvasMat: MaterialGl): Boolean {
+        if (distance > 320f) return false
         val swarms = pollinatorSwarms
-        if (swarms.isEmpty()) return
-        if (butterflyVbo == 0 && beeVbo == 0) return
+        if (swarms.isEmpty()) return false
+        if (butterflyVbo == 0 && beeVbo == 0) return false
 
-        bindMaterial(canvasMat)
-        setIsGround(0f)
         val focusX = targetX
         val focusZ = targetZ
         val exactGround = distance < 175f
+        val baseYArr = pollinatorSwarmBaseY
+        var matBound = false
 
-        for (sw in swarms) {
+        for (si in swarms.indices) {
+            val sw = swarms[si]
             val maxDist = 230f + sw.radius
             val sdx = sw.cx - focusX
             val sdz = sw.cz - focusZ
             if (sdx * sdx + sdz * sdz > maxDist * maxDist) continue
 
-            val baseY = WorldGeography.renderedTerrainY(sw.cx, sw.cz)
+            val baseY = if (si < baseYArr.size) baseYArr[si] else WorldGeography.renderedTerrainY(sw.cx, sw.cz)
             if (!worldExpansion.isSphereVisible(sw.cx, baseY + 2.5f, sw.cz, sw.radius + 12f)) continue
 
             // Pass 1: Fluttering Multi-Color 3D Butterflies (GPU Wing Flap mode 27.0)
             if (butterflyVbo != 0 && butterflyCount > 0 && sw.butterflies.isNotEmpty()) {
+                if (!matBound) {
+                    bindMaterial(canvasMat)
+                    setIsGround(0f)
+                    matBound = true
+                }
                 bindMainVboPointers(butterflyVbo)
                 for (b in sw.butterflies) {
                     val t = elapsed * b.orbitFreq + b.phase
@@ -7267,8 +7401,14 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
 
             // Pass 2: Foraging Golden-and-Black Striped 3D Honeybees (GPU Rapid Wing Buzz mode 28.0)
             if (distance <= 240f && beeVbo != 0 && beeCount > 0 && sw.bees.isNotEmpty()) {
+                if (!matBound) {
+                    bindMaterial(canvasMat)
+                    setIsGround(0f)
+                    matBound = true
+                }
                 bindMainVboPointers(beeVbo)
                 GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+                GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
                 for (bee in sw.bees) {
                     // Flower-to-flower foraging cycle: dwell & buzz tightly around flower A -> zip swiftly -> dwell over flower B!
                     val hopPhase = elapsed * bee.hoverFreq + bee.phase
@@ -7305,11 +7445,11 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                     GLES20.glUniform3f(uActorPos, px, py, pz)
                     GLES20.glUniform2f(uActorRot, vz * invSpeed, vx * invSpeed)
                     GLES20.glUniform4f(uActorAnim, buzzAng, pitchAng, bee.scale, 28.0f)
-                    GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
                     GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, beeCount)
                 }
             }
         }
+        return matBound
     }
 
     /**
@@ -7317,17 +7457,20 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
      * beneath the animated translucent water surface (with true Z-buffered breaches/leaps above water!).
      * Uses per-school sphere frustum culling + 3 distinct 3D fish meshes & GPU swimming kinematics (modes 29 & 30).
      */
-    private fun renderUnderwaterFish(elapsed: Float, canvasMat: MaterialGl, focusXOverride: Float = targetX) {
-        if (distance > 1050f) return
+    private fun renderUnderwaterFish(elapsed: Float, canvasMat: MaterialGl, focusXOverride: Float = targetX): Boolean {
+        if (distance > 1050f) return false
         val hotspotOnly = distance > 740f
         val schools = fishSchools
-        if (schools.isEmpty()) return
-        if (fishSleekVbo == 0 && fishDeepVbo == 0 && fishRayVbo == 0) return
+        if (schools.isEmpty()) return false
+        if (fishSleekVbo == 0 && fishDeepVbo == 0 && fishKoiVbo == 0 && fishSturgeonVbo == 0 && fishRayVbo == 0) return false
 
-        var matBound = false
+        val fishScalesMat = worldExpansion.getFishScalesMat() ?: canvasMat
+        var boundMat: MaterialGl? = null
+        var groundCleared = false
         var boundShape: FishBodyShape? = null
         val focusX = focusXOverride
         val focusZ = targetZ
+        val checkFreshwaterBed = distance <= 420f
 
         for (sc in schools) {
             val isHotspot = sc.hotspotType != null || sc.freshwaterHotspotType != null
@@ -7342,11 +7485,6 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             val dz = sc.cz - focusZ
             if (dx * dx + dz * dz > maxDist * maxDist) continue
             if (!worldExpansion.isSphereVisible(sc.cx, sc.waterY, sc.cz, sc.radius + 28f)) continue
-            if (!matBound) {
-                bindMaterial(canvasMat)
-                setIsGround(0f)
-                matBound = true
-            }
 
             for (f in sc.fish) {
                 val shape = f.species.shape
@@ -7355,11 +7493,22 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 when (shape) {
                     FishBodyShape.SLEEK_SWIMMER -> { vbo = fishSleekVbo; count = fishSleekCount }
                     FishBodyShape.DEEP_BODIED -> { vbo = fishDeepVbo; count = fishDeepCount }
+                    FishBodyShape.KOI -> { vbo = fishKoiVbo; count = fishKoiCount }
+                    FishBodyShape.STURGEON -> { vbo = fishSturgeonVbo; count = fishSturgeonCount }
                     FishBodyShape.MANTA_RAY -> { vbo = fishRayVbo; count = fishRayCount }
                     FishBodyShape.WHALE -> { vbo = fishWhaleVbo; count = fishWhaleCount }
                     FishBodyShape.SHARK -> { vbo = fishSharkVbo; count = fishSharkCount }
                 }
                 if (vbo == 0 || count <= 0) continue
+                val desiredMat = if (shape == FishBodyShape.MANTA_RAY) canvasMat else fishScalesMat
+                if (boundMat !== desiredMat) {
+                    bindMaterial(desiredMat)
+                    boundMat = desiredMat
+                    if (!groundCleared) {
+                        setIsGround(0f)
+                        groundCleared = true
+                    }
+                }
                 if (boundShape != shape) {
                     bindMainVboPointers(vbo)
                     boundShape = shape
@@ -7379,8 +7528,10 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 val invFishSpeed = 1f / max(1e-5f, sqrt(vx * vx + vz * vz))
 
                 // Natural submerged depth with riverbed/seabed clearance + graceful periodic breaching leaps!
-                var swimY = sc.waterY - f.depthBelowWater + sin(elapsed * 1.45f + f.phase * 2.1f) * 0.14f
-                var pitchAng = sin(elapsed * 1.45f + f.phase * 2.1f) * 0.08f
+                val bobPhase = elapsed * 1.45f + f.phase * 2.1f
+                val bobSin = sin(bobPhase)
+                var swimY = sc.waterY - f.depthBelowWater + bobSin * 0.14f
+                var pitchAng = bobSin * 0.08f
                 var speedBoost = 1.0f
 
                 if (f.leapPeriod > 0.1f) {
@@ -7403,8 +7554,8 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                     }
                 }
 
-                // Keep freshwater fish above riverbed without wasting per-frame terrain queries on deep ocean schools
-                if (!sc.isOcean && swimY < sc.waterY - 0.45f) {
+                // Keep freshwater fish above riverbed at close/medium range without wasting per-frame terrain queries far away or in deep ocean
+                if (checkFreshwaterBed && !sc.isOcean && swimY < sc.waterY - 0.45f) {
                     val bedY = WorldGeography.renderedTerrainY(px, pz)
                     val minFloorY = bedY + 0.28f * f.scale
                     if (swimY < minFloorY) {
@@ -7416,25 +7567,37 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 val animMode: Float
                 val animPhase: Float
                 val animAmp: Float
+                val finFlutterPhase: Float
+                val silkFactor: Float
                 if (shape == FishBodyShape.MANTA_RAY) {
                     animMode = 30.0f
                     animPhase = elapsed * 2.85f + f.phase * 3.0f
                     animAmp = 0.22f
+                    finFlutterPhase = 0f
+                    silkFactor = 1.0f
                 } else {
                     animMode = 29.0f
                     val tailHz = (5.2f + f.species.swimSpeed * 4.5f) * speedBoost
                     animPhase = elapsed * tailHz + f.phase * 5.0f
                     animAmp = (0.17f + 0.05f * speedBoost)
+                    finFlutterPhase = elapsed * (4.4f + f.species.swimSpeed * 3.2f) + f.phase * 6.0f
+                    silkFactor = when (shape) {
+                        FishBodyShape.KOI -> 1.38f
+                        FishBodyShape.DEEP_BODIED -> 1.18f
+                        FishBodyShape.STURGEON -> 0.88f
+                        else -> 1.0f
+                    }
                 }
 
                 GLES20.glUniform3f(uActorTint, f.tintR, f.tintG, f.tintB)
                 GLES20.glUniform3f(uActorPos, px, swimY, pz)
                 GLES20.glUniform2f(uActorRot, vz * invFishSpeed, vx * invFishSpeed)
                 GLES20.glUniform4f(uActorAnim, animPhase, animAmp, f.scale, animMode)
-                GLES20.glUniform4f(uActorLook, pitchAng, bankAng, 0f, 0f)
+                GLES20.glUniform4f(uActorLook, pitchAng, bankAng, finFlutterPhase, silkFactor)
                 GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, count)
             }
         }
+        return boundMat != null
     }
 
     /**
@@ -7451,10 +7614,12 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         if (fishWhaleVbo == 0 && fishSharkVbo == 0) return
         val canvasMat = materials[MatId.CANVAS_COLOR] ?: return
 
+        val deepFlags = oceanPodDeepEnough
         var matBound = false
         var boundShape: FishBodyShape? = null
 
-        for (sc in pods) {
+        for (pi in pods.indices) {
+            val sc = pods[pi]
             if (hotspotOnly && sc.hotspotType == null) continue
             val maxPodDist = (if (sc.hotspotType != null) 2850f else 2200f) + sc.radius
             val pdx = sc.cx - camXOverride
@@ -7466,6 +7631,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 setIsGround(0f)
                 matBound = true
             }
+            val skipBedQuery = pi < deepFlags.size && deepFlags[pi]
 
             for (f in sc.fish) {
                 val shape = f.species.shape
@@ -7502,8 +7668,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
 
                 if (shape == FishBodyShape.WHALE) {
                     // Majestic slow vertical surfacing rhythm so whales periodically break the sunlit waves
-                    val surfWave = sin(elapsed * 0.42f + f.phase * 2.3f)
-                    val surfDeriv = cos(elapsed * 0.42f + f.phase * 2.3f)
+                    val surfArg = elapsed * 0.42f + f.phase * 2.3f
+                    val surfWave = sin(surfArg)
+                    val surfDeriv = cos(surfArg)
                     swimY = sc.waterY - f.depthBelowWater + surfWave * 0.92f
                     pitchAng = -surfDeriv * 0.09f
 
@@ -7528,13 +7695,13 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                     }
                 } else {
                     // Predatory sharks cruise right beneath the ocean surface so their tall dorsal fin slices above waves!
-                    val patrolWave = sin(elapsed * 0.82f + f.phase * 2.1f)
-                    swimY = sc.waterY - f.depthBelowWater + patrolWave * 0.22f
-                    pitchAng = -cos(elapsed * 0.82f + f.phase * 2.1f) * 0.05f
+                    val patrolArg = elapsed * 0.82f + f.phase * 2.1f
+                    swimY = sc.waterY - f.depthBelowWater + sin(patrolArg) * 0.22f
+                    pitchAng = -cos(patrolArg) * 0.05f
                 }
 
-                // Keep submerged megafauna comfortably clear of the seabed (skip query while breaching above surface)
-                if (swimY < sc.waterY) {
+                // Keep submerged megafauna comfortably clear of shallow coastal seabeds (skip in verified deep open ocean)
+                if (!skipBedQuery && swimY < sc.waterY) {
                     val bedY = WorldGeography.renderedTerrainY(px, pz)
                     val minFloorY = bedY + (if (shape == FishBodyShape.WHALE) 0.44f else 0.48f) * f.scale
                     if (swimY < minFloorY) {
@@ -7565,17 +7732,20 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             }
         }
 
-        // Reset actor shader uniforms cleanly after megafauna pass
-        GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
-        GLES20.glUniform3f(uActorPos, 0f, 0f, 0f)
-        GLES20.glUniform2f(uActorRot, 1f, 0f)
-        GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
-        GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+        // Reset actor shader uniforms cleanly only if any megafauna pod was actually drawn
+        if (matBound) {
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            GLES20.glUniform3f(uActorPos, 0f, 0f, 0f)
+            GLES20.glUniform2f(uActorRot, 1f, 0f)
+            GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+            GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+        }
     }
 
     /**
      * Renders sculpted 3D Bear Territories (GPU mode 32.0 quadruped lumbering walk) and
      * Rabbit Warrens (GPU mode 33.0 energetic hopping & ear wiggle) across all 4 map modes.
+     * Uses a single unified culling + kinematics pass with batched Bear & Rabbit draws.
      */
     private fun renderTerrestrialWildlife(elapsed: Float, focusXOverride: Float = targetX) {
         if (distance > 920f) return
@@ -7584,74 +7754,177 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         if (wildlifeBearVbo == 0 && wildlifeRabbitVbo == 0) return
         val canvasMat = materials[MatId.CANVAS_COLOR] ?: return
 
-        bindMaterial(canvasMat)
-        setIsGround(0f)
-        var boundShape: WildlifeBodyShape? = null
         val focusX = focusXOverride
         val focusZ = targetZ
+        val baseYArr = wildlifeGroupBaseY
+        if (wildlifeVisGroupIdx.size < groups.size) {
+            wildlifeVisGroupIdx = IntArray(groups.size)
+        }
+        val visGroups = wildlifeVisGroupIdx
+        var visGroupCount = 0
+        var maxAnimals = 0
 
-        for (g in groups) {
+        for (gi in groups.indices) {
+            val g = groups[gi]
             val maxDist = 860f + g.radius
             val dx = g.cx - focusX
             val dz = g.cz - focusZ
             if (dx * dx + dz * dz > maxDist * maxDist) continue
-            val centerGroundY = WorldGeography.renderedTerrainY(g.cx, g.cz)
+            val centerGroundY = if (gi < baseYArr.size) baseYArr[gi] else WorldGeography.renderedTerrainY(g.cx, g.cz)
             if (!worldExpansion.isSphereVisible(g.cx, centerGroundY + 2f, g.cz, g.radius + 30f)) continue
+            visGroups[visGroupCount++] = gi
+            maxAnimals += g.animals.size
+        }
+        if (maxAnimals == 0) return
+
+        ensureActorScratch(maxAnimals)
+        val pxArr = actF0; val groundYArr = actF1; val pyArr = actF2; val pzArr = actF3
+        val cosArr = actF4; val sinArr = actF5; val shScArr = actF6
+        val animPhaseArr = actF7; val animAmpArr = actF8; val scaleArr = actF9
+        val pitchArr = actF10; val twitchArr = actF11; val restArr = actF12
+        val tintRArr = actF13; val tintGArr = actF14; val tintBArr = actF15
+        val isRabbitArr = actB0
+
+        val drawShadows = cowShadowVbo != 0 && distance < 380f
+        val allowRabbits = distance <= 760f && wildlifeRabbitVbo != 0 && wildlifeRabbitCount > 0
+        val allowBears = wildlifeBearVbo != 0 && wildlifeBearCount > 0
+        var visCount = 0
+        var shadowCount = 0
+        var bearCount = 0
+        var rabbitCount = 0
+
+        for (vi in 0 until visGroupCount) {
+            val g = groups[visGroups[vi]]
+            val gShadowEligible = if (drawShadows) {
+                val maxShDist = 420f + g.radius
+                val dx = g.cx - focusX
+                val dz = g.cz - focusZ
+                dx * dx + dz * dz <= maxShDist * maxShDist
+            } else false
 
             for (a in g.animals) {
-                val shape = a.species.shape
-                if (shape == WildlifeBodyShape.RABBIT && distance > 580f) continue
-                val vbo: Int
-                val count: Int
-                when (shape) {
-                    WildlifeBodyShape.BEAR -> { vbo = wildlifeBearVbo; count = wildlifeBearCount }
-                    WildlifeBodyShape.RABBIT -> { vbo = wildlifeRabbitVbo; count = wildlifeRabbitCount }
-                }
-                if (vbo == 0 || count <= 0) continue
-                if (boundShape != shape) {
-                    bindMainVboPointers(vbo)
-                    boundShape = shape
+                val isRabbit = a.species.shape == WildlifeBodyShape.RABBIT
+                if (isRabbit) {
+                    if (!allowRabbits) continue
+                } else {
+                    if (!allowBears) continue
                 }
 
                 val dir = a.clockwise
                 val t = elapsed * a.orbitFreq * dir + a.phase
                 val cosT = cos(t)
                 val sinT = sin(t)
-                val meander = sin(t * 2.0f + a.phase) * 0.24f
-                val dMeander = cos(t * 2.0f + a.phase) * 0.48f
+                val twoT = t * 2.0f + a.phase
+                val meander = sin(twoT) * 0.24f
+                val dMeander = cos(twoT) * 0.48f
                 val px = g.cx + a.localCx + cosT * a.orbitRx + meander * a.orbitRx * 0.30f
                 val pz = g.cz + a.localCz + sinT * a.orbitRz
                 val vx = (-sinT + dMeander * 0.30f) * a.orbitRx * a.orbitFreq * dir
-                val vz = (cosT) * a.orbitRz * a.orbitFreq * dir
+                val vz = cosT * a.orbitRz * a.orbitFreq * dir
                 val invSpeed = 1f / max(1e-5f, sqrt(vx * vx + vz * vz))
+                val groundY = WorldGeography.renderedTerrainY(px, pz)
 
-                var py = WorldGeography.renderedTerrainY(px, pz)
-                var pitchAng = 0f
-                val animMode: Float
-                val animPhase: Float
-                val animAmp: Float
-                if (shape == WildlifeBodyShape.BEAR) {
-                    animMode = 32.0f
-                    animPhase = elapsed * (2.6f + a.species.moveSpeed * 4.2f) + a.phase * 4.0f
-                    animAmp = 0.22f
-                } else {
-                    animMode = 33.0f
+                val idx = visCount++
+                pxArr[idx] = px
+                groundYArr[idx] = groundY
+                pzArr[idx] = pz
+                cosArr[idx] = vz * invSpeed
+                sinArr[idx] = vx * invSpeed
+                scaleArr[idx] = a.scale
+                tintRArr[idx] = a.tintR
+                tintGArr[idx] = a.tintG
+                tintBArr[idx] = a.tintB
+                isRabbitArr[idx] = isRabbit
+
+                if (isRabbit) {
+                    rabbitCount++
                     val hopCycle = ((elapsed + a.phase * 1.9f) % a.hopPeriod) / a.hopPeriod
-                    // Energetic parabolic rabbit hop on 62% of each cycle, brief pause on 38%
                     val hopU = (hopCycle / 0.62f).coerceIn(0f, 1f)
                     val hopArc = if (hopCycle < 0.62f) 4f * hopU * (1f - hopU) else 0f
-                    py += hopArc * (0.58f * a.scale)
-                    pitchAng = if (hopCycle < 0.62f) -(1f - 2f * hopU) * 0.32f else 0f
-                    animPhase = hopU * 3.1415927f
-                    animAmp = hopArc
+                    pyArr[idx] = groundY + hopArc * (0.52f * a.scale)
+                    pitchArr[idx] = if (hopCycle < 0.62f) -(1f - 2f * hopU) * 0.28f else 0f
+                    animPhaseArr[idx] = hopU * 3.1415927f
+                    animAmpArr[idx] = hopArc
+                    restArr[idx] = if (hopCycle >= 0.62f) 1f else 0f
+                    twitchArr[idx] = elapsed * 5.4f + a.phase * 7.3f
+                    if (gShadowEligible) {
+                        shScArr[idx] = a.scale * (0.34f - hopArc * 0.08f)
+                        shadowCount++
+                    } else {
+                        shScArr[idx] = 0f
+                    }
+                } else {
+                    bearCount++
+                    pyArr[idx] = groundY
+                    animPhaseArr[idx] = elapsed * (2.35f + a.species.moveSpeed * 3.8f) + a.phase * 4.0f
+                    animAmpArr[idx] = 0.23f
+                    val sniffWave = sin(elapsed * 0.52f + a.phase * 5.7f)
+                    val sniffNorm = ((sniffWave - 0.25f) / 0.75f).coerceIn(0f, 1f)
+                    pitchArr[idx] = sniffNorm * sniffNorm * 0.24f
+                    twitchArr[idx] = sin(elapsed * 0.85f + a.phase * 3.1f) * 0.11f
+                    restArr[idx] = elapsed * 2.1f + a.phase * 2.7f
+                    if (gShadowEligible) {
+                        shScArr[idx] = a.scale * 0.86f
+                        shadowCount++
+                    } else {
+                        shScArr[idx] = 0f
+                    }
                 }
+            }
+        }
+        if (visCount == 0) return
 
-                GLES20.glUniform3f(uActorTint, a.tintR, a.tintG, a.tintB)
-                GLES20.glUniform3f(uActorPos, px, py, pz)
-                GLES20.glUniform2f(uActorRot, vz * invSpeed, vx * invSpeed)
-                GLES20.glUniform4f(uActorAnim, animPhase, animAmp, a.scale, animMode)
-                GLES20.glUniform4f(uActorLook, pitchAng, 0f, 0f, 0f)
-                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, count)
+        // Pass 0: Soft gliding ground contact shadows beneath visible bears & hopping rabbits
+        if (shadowCount > 0) {
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            GLES20.glDepthMask(false)
+            setIsGround(-6f)
+            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
+            GLES20.glUniform4f(uActorAnim, 0f, 0f, 0f, 0f)
+            GLES20.glUniform4f(uActorLook, 0f, 0f, 0f, 0f)
+            bindMainVboPointers(cowShadowVbo)
+            for (i in 0 until visCount) {
+                val shSc = shScArr[i]
+                if (shSc <= 0f) continue
+                GLES20.glUniform3f(uActorPos, pxArr[i] + 0.08f * shSc, groundYArr[i] + 0.02f, pzArr[i] + 0.06f * shSc)
+                GLES20.glUniform2f(uActorRot, cosArr[i] * shSc, sinArr[i] * shSc)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
+            }
+            GLES20.glDepthMask(true)
+            GLES20.glDisable(GLES20.GL_BLEND)
+        }
+
+        // Pass 1a: Batched Bears (single bearFurMat + VBO bind!)
+        setIsGround(0f)
+        if (bearCount > 0) {
+            val bearFurMat = worldExpansion.getBearFurMat() ?: canvasMat
+            bindMaterial(bearFurMat)
+            bindMainVboPointers(wildlifeBearVbo)
+            for (i in 0 until visCount) {
+                if (isRabbitArr[i]) continue
+                GLES20.glUniform3f(uActorTint, tintRArr[i], tintGArr[i], tintBArr[i])
+                GLES20.glUniform3f(uActorPos, pxArr[i], pyArr[i], pzArr[i])
+                GLES20.glUniform2f(uActorRot, cosArr[i], sinArr[i])
+                GLES20.glUniform4f(uActorAnim, animPhaseArr[i], animAmpArr[i], scaleArr[i], 32.0f)
+                GLES20.glUniform4f(uActorLook, pitchArr[i], twitchArr[i], restArr[i], 0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, wildlifeBearCount)
+            }
+        }
+
+        // Pass 1b: Batched Rabbits (single rabbitFurMat + VBO bind!)
+        if (rabbitCount > 0) {
+            val rabbitFurMat = worldExpansion.getRabbitFurMat() ?: canvasMat
+            bindMaterial(rabbitFurMat)
+            bindMainVboPointers(wildlifeRabbitVbo)
+            for (i in 0 until visCount) {
+                if (!isRabbitArr[i]) continue
+                GLES20.glUniform3f(uActorTint, tintRArr[i], tintGArr[i], tintBArr[i])
+                GLES20.glUniform3f(uActorPos, pxArr[i], pyArr[i], pzArr[i])
+                GLES20.glUniform2f(uActorRot, cosArr[i], sinArr[i])
+                GLES20.glUniform4f(uActorAnim, animPhaseArr[i], animAmpArr[i], scaleArr[i], 33.0f)
+                GLES20.glUniform4f(uActorLook, pitchArr[i], twitchArr[i], restArr[i], 0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, wildlifeRabbitCount)
             }
         }
 
@@ -7726,6 +7999,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         // Pass 2: Wet glossy rhinarium muzzle, liquid dark eyes + catchlights, curved keratin horns, split hooves & teats!
         setIsGround(-9f)
         bindMaterial(canvasMat)
+        GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
         var lastDetBreed = -1
         for (k in 0 until count) {
             val bIdx = breeds[k]
@@ -7735,7 +8009,6 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 bindMainVboPointers(cowDetailVbos[bIdx])
                 lastDetBreed = bIdx
             }
-            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
             GLES20.glUniform3f(uActorPos, cX[k], cY[k], cZ[k])
             GLES20.glUniform2f(uActorRot, cCos[k], cSin[k])
             GLES20.glUniform4f(uActorAnim, cGait[k], cWalk[k], cDip[k], 10.0f + cSc[k])
@@ -7832,6 +8105,7 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         }
 
         // Pass 2: Bright scarlet serrated combs & wattles, curved golden beaks, glossy dark eyes & scaled 3-toed legs
+        GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
         var lastDetBreed = -1
         for (k in 0 until count) {
             val bIdx = breeds[k]
@@ -7841,7 +8115,6 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 bindMainVboPointers(chickenDetailVbos[bIdx])
                 lastDetBreed = bIdx
             }
-            GLES20.glUniform3f(uActorTint, 1f, 1f, 1f)
             GLES20.glUniform3f(uActorPos, cX[k], cY[k], cZ[k])
             GLES20.glUniform2f(uActorRot, cCos[k], cSin[k])
             GLES20.glUniform4f(uActorAnim, cGait[k], cWalk[k], cPeck[k], 16.0f + cSc[k])
@@ -8044,42 +8317,52 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
 
     private fun renderChimneySmoke(dt: Float, weather: WeatherState) {
         if (smokeUnitVertCount <= 0 || smokePuffs.isEmpty()) return
-        GLES20.glEnable(GLES20.GL_BLEND)
-        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
-        GLES20.glEnable(GLES20.GL_CULL_FACE)
-        GLES20.glDepthMask(false)
-
-        GLES20.glUseProgram(smokeProgram)
-        GLES20.glUniformMatrix4fv(uSmokeVp, 1, false, vpMat, 0)
-        GLES20.glUniform4f(uSmokeWeatherA, weather.overcast, weather.wetness, weather.snowAccum, weather.fogBoost)
-
-        val stride = 11 * 4
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, smokeUnitVbo)
-        GLES20.glEnableVertexAttribArray(aSmokePos)
-        GLES20.glVertexAttribPointer(aSmokePos, 3, GLES20.GL_FLOAT, false, stride, 0)
-        GLES20.glEnableVertexAttribArray(aSmokeNorm)
-        GLES20.glVertexAttribPointer(aSmokeNorm, 3, GLES20.GL_FLOAT, false, stride, 3 * 4)
 
         val driftMult = weather.windMult.coerceIn(0.7f, 2.6f)
         val windDrift = 2.60f * driftMult
+        val ageStep = dt * (1f + (driftMult - 1f) * 0.35f)
+        val riseScale = 4.5f / (1f + (driftMult - 1f) * 0.25f)
+        val rainAtten = 0.30f * (1f - weather.rainIntensity * 0.35f)
+        var glBound = false
+
         for (i in smokePuffs.indices) {
             val p = smokePuffs[i]
-            p.age = (p.age + dt * p.speed * (1f + (driftMult - 1f) * 0.35f)) % 1.0f
+            p.age = (p.age + ageStep * p.speed) % 1.0f
             val sx = p.origin.x + p.age * weather.windDirX * windDrift
-            val sy = p.origin.y + p.age * (4.5f / (1f + (driftMult - 1f) * 0.25f))
+            val sy = p.origin.y + p.age * riseScale
             val sz = p.origin.z + p.age * weather.windDirZ * windDrift
             val sc = 0.55f + p.age * 2.15f
             if (!worldExpansion.isSphereVisible(sx, sy, sz, sc * 1.35f)) continue
-            val fade = sin(p.age * PI.toFloat()).coerceIn(0f, 1f) * 0.30f * (1f - weather.rainIntensity * 0.35f)
+            if (!glBound) {
+                GLES20.glEnable(GLES20.GL_BLEND)
+                GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+                GLES20.glEnable(GLES20.GL_CULL_FACE)
+                GLES20.glDepthMask(false)
+
+                GLES20.glUseProgram(smokeProgram)
+                GLES20.glUniformMatrix4fv(uSmokeVp, 1, false, vpMat, 0)
+                GLES20.glUniform4f(uSmokeWeatherA, weather.overcast, weather.wetness, weather.snowAccum, weather.fogBoost)
+
+                val stride = 11 * 4
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, smokeUnitVbo)
+                GLES20.glEnableVertexAttribArray(aSmokePos)
+                GLES20.glVertexAttribPointer(aSmokePos, 3, GLES20.GL_FLOAT, false, stride, 0)
+                GLES20.glEnableVertexAttribArray(aSmokeNorm)
+                GLES20.glVertexAttribPointer(aSmokeNorm, 3, GLES20.GL_FLOAT, false, stride, 3 * 4)
+                glBound = true
+            }
+            val fade = sin(p.age * PI.toFloat()).coerceIn(0f, 1f) * rainAtten
             GLES20.glUniform3f(uSmokePos, sx, sy, sz)
             GLES20.glUniform3f(uSmokeScale, sc, sc * 0.82f, sc)
             GLES20.glUniform1f(uSmokeAlpha, fade)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, smokeUnitVertCount)
         }
 
-        GLES20.glDisableVertexAttribArray(aSmokePos)
-        GLES20.glDisableVertexAttribArray(aSmokeNorm)
-        GLES20.glDepthMask(true)
+        if (glBound) {
+            GLES20.glDisableVertexAttribArray(aSmokePos)
+            GLES20.glDisableVertexAttribArray(aSmokeNorm)
+            GLES20.glDepthMask(true)
+        }
     }
 
     private fun renderSkyDome(
@@ -8267,13 +8550,30 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, shadowFbo)
         GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, shadowColorTex, 0)
         GLES20.glFramebufferRenderbuffer(GLES20.GL_FRAMEBUFFER, GLES20.GL_DEPTH_ATTACHMENT, GLES20.GL_RENDERBUFFER, shadowDepthRb)
+        val status = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        if (status != GLES20.GL_FRAMEBUFFER_COMPLETE) {
+            android.util.Log.w("AnnoGlRenderer", "Shadow FBO incomplete (status=$status), disabling shadow pass")
+            if (shadowDepthRb != 0) {
+                GLES20.glDeleteRenderbuffers(1, intArrayOf(shadowDepthRb), 0)
+                shadowDepthRb = 0
+            }
+            if (shadowFbo != 0) {
+                GLES20.glDeleteFramebuffers(1, intArrayOf(shadowFbo), 0)
+                shadowFbo = 0
+            }
+        }
     }
 
     private fun compileShader(type: Int, src: String): Int {
         val id = GLES20.glCreateShader(type)
         GLES20.glShaderSource(id, src)
         GLES20.glCompileShader(id)
+        val status = IntArray(1)
+        GLES20.glGetShaderiv(id, GLES20.GL_COMPILE_STATUS, status, 0)
+        if (status[0] == 0) {
+            android.util.Log.e("AnnoGlRenderer", "Shader compile failed (type=$type): ${GLES20.glGetShaderInfoLog(id)}")
+        }
         return id
     }
 
@@ -8284,6 +8584,11 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         GLES20.glAttachShader(p, vsId)
         GLES20.glAttachShader(p, fsId)
         GLES20.glLinkProgram(p)
+        val status = IntArray(1)
+        GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, status, 0)
+        if (status[0] == 0) {
+            android.util.Log.e("AnnoGlRenderer", "Program link failed: ${GLES20.glGetProgramInfoLog(p)}")
+        }
         GLES20.glDeleteShader(vsId)
         GLES20.glDeleteShader(fsId)
         return p
@@ -8355,10 +8660,23 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
         @Volatile private var prewarmStage1Data: WorldDetailBatch? = null
         @Volatile private var prewarmStage2Data: WorldDetailBatch? = null
         @Volatile private var prewarmVillageBuilding = false
+        @Volatile private var prewarmVillageFailCount = 0
+        @Volatile private var prewarmVillageFailed = false
         @Volatile private var prewarmWorldPbrBuilding = false
         @Volatile private var prewarmWorldBuilding = false
         @Volatile private var prewarmCoreBuilding = false
         @Volatile private var prewarmWorldFailed = false
+
+        private fun detectEmulator(): Boolean {
+            val fp = android.os.Build.FINGERPRINT.lowercase()
+            val hw = android.os.Build.HARDWARE.lowercase()
+            val prod = android.os.Build.PRODUCT.lowercase()
+            val model = android.os.Build.MODEL.lowercase()
+            return fp.contains("generic") || fp.contains("emulator") ||
+                hw.contains("ranchu") || hw.contains("goldfish") || hw.contains("cutf") ||
+                prod.contains("sdk") || prod.contains("emulator") || prod.contains("cutf") ||
+                model.contains("emulator") || model.contains("android sdk built for")
+        }
 
         fun syncPrewarmForMapMode(mode: WorldMapMode, clearForeground: Boolean = true) {
             if (clearForeground) {
@@ -8393,11 +8711,26 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
          */
         fun isForegroundWorldActive(): Boolean = foregroundLoadingActive
 
+        fun requestMapModeNonBlocking(mode: WorldMapMode) {
+            if (WorldGeography.trySetMapModeNonBlocking(mode)) return
+            Thread({
+                try {
+                    WorldGeography.setMapMode(mode)
+                } catch (_: Throwable) {
+                }
+            }, "MapModeSwitchWorker").apply {
+                isDaemon = true
+                start()
+            }
+        }
+
         fun promotePrewarmToForeground(context: Context, mode: WorldMapMode) {
             val appCtx = context.applicationContext
             foregroundLoadingActive = true
+            prewarmVillageFailed = false
+            prewarmVillageFailCount = 0
             syncPrewarmForMapMode(mode, clearForeground = false)
-            WorldGeography.setMapMode(mode)
+            requestMapModeNonBlocking(mode)
             try {
                 prewarmCoreThread?.priority = Thread.NORM_PRIORITY
                 prewarmVillageThread?.priority = Thread.NORM_PRIORITY
@@ -8630,11 +8963,20 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                     val village = builtVillage ?: cachedVillageMesh ?: AnnoVillageBuilder().buildVillage().also { cachedVillageMesh = it }
                     synchronized(prewarmLock) {
                         prewarmVillageData = PreparedVillage(village, bitmaps)
+                        prewarmVillageFailCount = 0
+                        prewarmVillageFailed = false
                     }
                     // Immediately start prewarming World PBR textures (reusing the cached meadow PBR!)
                     prewarmWorldPbr(appCtx, foreground = isFg || foregroundLoadingActive)
                 } catch (t: Throwable) {
                     android.util.Log.e("AnnoGlRenderer", "Village build failed", t)
+                    synchronized(prewarmLock) {
+                        prewarmVillageFailCount++
+                        if (prewarmVillageFailCount >= 2) {
+                            prewarmVillageFailed = true
+                        }
+                    }
+                    System.gc()
                 } finally {
                     prewarmVillageThread = null
                     synchronized(prewarmLock) {
@@ -8706,22 +9048,22 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
             w
         }
 
-        private fun claimPrewarmedCoreWorld(): WorldCoreData? = synchronized(prewarmLock) {
-            if (prewarmMapMode != WorldGeography.currentMapMode) return@synchronized null
+        private fun claimPrewarmedCoreWorld(expectedMode: WorldMapMode = WorldGeography.currentMapMode): WorldCoreData? = synchronized(prewarmLock) {
+            if (prewarmMapMode != expectedMode) return@synchronized null
             val c = prewarmCoreWorldData
             prewarmCoreWorldData = null
             c
         }
 
-        private fun claimPrewarmedStage1(): WorldDetailBatch? = synchronized(prewarmLock) {
-            if (prewarmMapMode != WorldGeography.currentMapMode) return@synchronized null
+        private fun claimPrewarmedStage1(expectedMode: WorldMapMode = WorldGeography.currentMapMode): WorldDetailBatch? = synchronized(prewarmLock) {
+            if (prewarmMapMode != expectedMode) return@synchronized null
             val b = prewarmStage1Data
             prewarmStage1Data = null
             b
         }
 
-        private fun claimPrewarmedStage2(): WorldDetailBatch? = synchronized(prewarmLock) {
-            if (prewarmMapMode != WorldGeography.currentMapMode) return@synchronized null
+        private fun claimPrewarmedStage2(expectedMode: WorldMapMode = WorldGeography.currentMapMode): WorldDetailBatch? = synchronized(prewarmLock) {
+            if (prewarmMapMode != expectedMode) return@synchronized null
             val b = prewarmStage2Data
             prewarmStage2Data = null
             b
@@ -10352,18 +10694,41 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                         lp = rotX(lp, pitchAng); ln = rotX(ln, pitchAng);
                         lp *= sc;
                     } else if (uActorAnim.w < 29.5) {
-                        // Sculpted 3D Swimming Freshwater & Saltwater Fish (29.0): traveling S-wave tail undulation!
+                        // Ultra-Precision 3D Swimming Lake & Ocean Fish (29.0): carangiform S-wave, head counter-yaw, silk caudal lag & pectoral sculling!
                         float swimPhase = uActorAnim.x;
                         float tailAmp = uActorAnim.y;
                         float sc = uActorAnim.z;
                         float pitchAng = uActorLook.x;
                         float bankAng = uActorLook.y;
-                        float tailT = clamp((0.36 - aPos.z) / 1.12, 0.0, 1.0);
-                        float tailCurve = tailT * tailT;
-                        float wave = sin(swimPhase - aPos.z * 5.0) * tailAmp * tailCurve;
-                        lp.x += wave;
-                        float dWaveDz = -cos(swimPhase - aPos.z * 5.0) * 5.0 * tailAmp * tailCurve;
-                        ln = normalize(vec3(ln.x - ln.z * dWaveDz * 0.32, ln.y, ln.z + ln.x * dWaveDz * 0.32));
+                        float finPhase = uActorLook.z;
+                        float silkFlex = (uActorLook.w > 0.05) ? uActorLook.w : 1.0;
+
+                        float tailT = clamp((0.46 - aPos.z) / 1.28, 0.0, 1.0);
+                        float tailCurve = tailT * tailT * (0.86 + 0.14 * silkFlex);
+                        float caudalLag = smoothstep(-0.28, -0.82, aPos.z) * 0.65 * silkFlex;
+                        float waveArg = swimPhase - aPos.z * 5.2 - caudalLag;
+                        float wave = sin(waveArg) * tailAmp * tailCurve;
+                        float headW = smoothstep(0.22, 0.56, aPos.z);
+                        float headCounter = -sin(swimPhase) * tailAmp * 0.11 * headW;
+                        lp.x += wave + headCounter;
+
+                        float finTipY = smoothstep(0.14, 0.34, abs(aPos.y)) * tailT;
+                        lp.x += cos(waveArg - 0.55) * tailAmp * 0.22 * finTipY * silkFlex;
+
+                        if (finPhase > 0.001) {
+                            float pecZoneZ = smoothstep(-0.26, -0.02, aPos.z) * (1.0 - smoothstep(0.20, 0.36, aPos.z));
+                            float pecOut = smoothstep(0.135, 0.34, abs(aPos.x)) * pecZoneZ;
+                            if (pecOut > 0.001) {
+                                float sideSign = (aPos.x >= 0.0) ? 1.0 : -1.0;
+                                float rowWave = sin(finPhase - abs(aPos.x) * 4.2 + sideSign * 0.35);
+                                lp.y += rowWave * 0.042 * pecOut * silkFlex;
+                                lp.z += cos(finPhase - abs(aPos.x) * 4.2 + sideSign * 0.35) * 0.030 * pecOut * silkFlex;
+                                ln = normalize(ln + vec3(0.0, rowWave * 0.22 * pecOut, 0.0));
+                            }
+                        }
+
+                        float dWaveDz = -cos(waveArg) * 5.2 * tailAmp * tailCurve;
+                        ln = normalize(vec3(ln.x - ln.z * dWaveDz * 0.36, ln.y, ln.z + ln.x * dWaveDz * 0.36));
                         lp = rotX(lp, pitchAng); ln = rotX(ln, pitchAng);
                         lp = rotZ(lp, bankAng);  ln = rotZ(ln, bankAng);
                         lp *= sc;
@@ -10402,34 +10767,86 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                         lp = rotZ(lp, bankAng);  ln = rotZ(ln, bankAng);
                         lp *= sc;
                     } else if (uActorAnim.w < 32.5) {
-                        // Sculpted 3D Terrestrial Bears (32.0): heavy quadruped diagonal leg gait + shoulder sway!
+                        // Ultra-Precision 3D Terrestrial Bears (32.0): lifelike heavy ursine lumbering walk,
+                        // articulated plantigrade paw lift, shoulder-hump roll, breathing chest & foraging sniff!
                         float walkPhase = uActorAnim.x;
                         float walkAmp = uActorAnim.y;
                         float sc = uActorAnim.z;
-                        float legWeight = smoothstep(0.64, 0.08, aPos.y);
+                        float sniffDip = uActorLook.x;
+                        float headYaw = uActorLook.y;
+                        float breathPhase = uActorLook.z;
+                        // Heavy plantigrade diagonal stride + articulated paw lift
+                        float legWeight = smoothstep(0.74, 0.06, aPos.y);
                         float diagSign = ((aPos.x * aPos.z) >= 0.0) ? 1.0 : -1.0;
                         float stride = sin(walkPhase) * diagSign;
+                        float pawLift = max(0.0, cos(walkPhase) * diagSign);
                         lp.z += stride * walkAmp * legWeight;
-                        lp.y += max(0.0, cos(walkPhase) * diagSign) * 0.085 * legWeight;
-                        // Lumbering shoulder roll & gentle head bob
-                        float roll = sin(walkPhase) * 0.055 * smoothstep(0.50, 1.35, aPos.y);
+                        lp.y += pawLift * 0.095 * legWeight;
+                        lp.x += sign(aPos.x) * pawLift * 0.024 * legWeight;
+                        // Heavy shoulder-hump & lumbar roll
+                        float roll = sin(walkPhase) * 0.058 * smoothstep(0.42, 1.45, aPos.y);
                         lp = rotZ(lp, roll); ln = rotZ(ln, roll);
-                        if (aPos.z > 0.70) {
-                            lp.y += sin(walkPhase * 2.0) * 0.045;
+                        // Subtle deep chest breathing
+                        float chestW = smoothstep(0.48, 1.24, aPos.y) * smoothstep(-0.78, 0.30, aPos.z) * smoothstep(0.86, 0.34, aPos.z);
+                        float breath = sin(breathPhase);
+                        lp.x *= (1.0 + breath * 0.018 * chestW);
+                        lp.y += breath * 0.014 * chestW;
+                        // Head bob, curious left-right head scan & ground-foraging sniff dip around neck pivot
+                        float headW = smoothstep(0.66, 0.96, aPos.z);
+                        if (headW > 0.001) {
+                            vec3 neckPivot = vec3(0.0, 1.10, 0.78);
+                            float hPitch = (sniffDip + sin(walkPhase * 2.0) * 0.032) * headW;
+                            float hYaw = headYaw * headW;
+                            vec3 hp = lp - neckPivot;
+                            hp = rotX(hp, hPitch);
+                            hp = rotY(hp, hYaw);
+                            lp = hp + neckPivot;
+                            ln = normalize(rotY(rotX(ln, hPitch), hYaw));
+                            if (aPos.y > 1.36 && abs(aPos.x) > 0.14) {
+                                float earW = smoothstep(1.36, 1.56, aPos.y);
+                                float earFlick = sin(breathPhase * 2.4 + sign(aPos.x) * 1.3) * 0.018 * earW;
+                                lp.y += earFlick;
+                            }
                         }
                         lp *= sc;
                     } else {
-                        // Sculpted 3D Terrestrial Rabbits (33.0): energetic hop stretch + floppy twin ear bob!
+                        // Ultra-Precision 3D Terrestrial Rabbits (33.0): lifelike bounding hop,
+                        // hind-leg kick & forepaw tuck, aerodynamic ear sweep, alert ear twitch & clover nibble!
                         float hopPhase = uActorAnim.x;
                         float hopArc = uActorAnim.y;
                         float sc = uActorAnim.z;
                         float pitchAng = uActorLook.x;
-                        // Stretch body along Z mid-hop and kick hind legs back
+                        float twitchPhase = uActorLook.y;
+                        float restWeight = uActorLook.z;
+                        // Natural lagomorph mid-air spine stretch & gentle crouch compression
                         lp.z *= (1.0 + hopArc * 0.16);
-                        lp.y *= (1.0 - hopArc * 0.06);
+                        lp.y *= (1.0 - hopArc * 0.055);
+                        // Articulated hind-leg launch kick (cos(hopPhase) > 0 at launch -> kick back, < 0 at landing -> tuck forward)
+                        float hindMask = smoothstep(-0.02, -0.14, aPos.z) * smoothstep(0.38, 0.04, aPos.y);
+                        if (hindMask > 0.001 && hopArc > 0.001) {
+                            float kick = cos(hopPhase) * hopArc;
+                            lp.z -= kick * 0.24 * hindMask;
+                            lp.y += max(0.0, -kick) * 0.10 * hindMask;
+                        }
+                        // Forelegs reach forward during leap and tuck gently at apex
+                        float foreMask = smoothstep(0.14, 0.28, aPos.z) * smoothstep(0.38, 0.04, aPos.y);
+                        if (foreMask > 0.001 && hopArc > 0.001) {
+                            lp.z += (0.14 * hopArc - cos(hopPhase) * 0.08 * hopArc) * foreMask;
+                            lp.y += hopArc * 0.08 * foreMask;
+                        }
+                        // Curved spoon ears sweep smoothly back on leap & perform alert independent twitch while resting
                         if (aPos.y > 0.78) {
                             float earT = clamp((aPos.y - 0.78) / 0.65, 0.0, 1.0);
-                            lp.z -= (hopArc * 0.24 + sin(hopPhase * 2.0) * 0.05) * earT;
+                            float earSign = (aPos.x >= 0.0) ? 1.0 : -0.75;
+                            float restTwitch = sin(twitchPhase * 1.15) * sin(twitchPhase * 0.37) * restWeight;
+                            lp.z -= (hopArc * 0.22 + sin(hopPhase * 2.0) * 0.04) * earT;
+                            lp.x += restTwitch * 0.052 * earSign * earT;
+                            lp.z += restTwitch * 0.032 * earT;
+                        }
+                        // Gentle clover-nibbling head bob & nose wiggle during calm rest pauses
+                        float headMask = smoothstep(0.32, 0.56, aPos.z) * smoothstep(0.42, 0.66, aPos.y);
+                        if (headMask > 0.001 && restWeight > 0.01) {
+                            lp.y -= (0.025 + 0.022 * sin(twitchPhase * 1.6)) * restWeight * headMask;
                         }
                         lp = rotX(lp, pitchAng); ln = rotX(ln, pitchAng);
                         lp *= sc;
@@ -10959,7 +11376,9 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                         + vec3(2.04, 1.48, 0.96) * sAutumn
                         + vec3(1.56, 1.66, 1.88) * sWinter;
                 }
-                vec3 sunCol = mix(baseSunCol, vec3(0.38, 0.43, 0.52), wOvercast * 0.82);
+                vec3 sunCol = (wOvercast > 0.001)
+                    ? mix(baseSunCol, vec3(0.38, 0.43, 0.52), wOvercast * 0.82)
+                    : baseSunCol;
                 vec3 diffLight = vec3(ndotl);
                 if (skinWrapMask > 0.5) {
                     // Pre-integrated RGB human skin wrap diffuse (soft warm capillary red wrap across shadow terminator)
@@ -10988,7 +11407,8 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                 vec3 sss = vec3(0.0);
                 if (uTranslucency > 0.01) {
                     vec3 backDir = normalize(-L + N * 0.38);
-                    float backGlow = pow(clamp(dot(V, backDir), 0.0, 1.0), 2.8);
+                    float bg = clamp(dot(V, backDir), 0.0, 1.0);
+                    float backGlow = (bg * bg) * sqrt(bg * sqrt(bg));
                     float sunSide = 0.35 + 0.65 * shadow;
                     sss = albedo * sssTint * (backGlow * uTranslucency * sunSide * 0.72 * (1.0 - wOvercast * 0.72));
                 }
@@ -11007,45 +11427,64 @@ class AnnoGlRenderer(private val appContext: Context) : GLSurfaceView.Renderer {
                         + vec3(0.15, 0.10, 0.05) * sAutumn
                         + vec3(0.22, 0.26, 0.33) * sWinter;
                 }
-                vec3 overcastSkyFill = mix(vec3(0.30, 0.35, 0.42), vec3(0.46, 0.52, 0.60), wSnowFall * 0.75 + wFogBoost * 0.35);
-                vec3 skyFill = mix(baseSkyFill, overcastSkyFill, wOvercast);
-                vec3 overcastGroundB = mix(vec3(0.11, 0.12, 0.14), vec3(0.26, 0.30, 0.36), effSnow * 0.85);
-                vec3 groundBounce = mix(baseGroundB, overcastGroundB, max(wOvercast, effSnow));
+                vec3 skyFill = baseSkyFill;
+                vec3 envCol = vec3(0.32, 0.40, 0.52);
+                if (wOvercast > 0.001) {
+                    vec3 overcastSkyFill = mix(vec3(0.30, 0.35, 0.42), vec3(0.46, 0.52, 0.60), wSnowFall * 0.75 + wFogBoost * 0.35);
+                    skyFill = mix(baseSkyFill, overcastSkyFill, wOvercast);
+                    envCol = mix(envCol, vec3(0.42, 0.48, 0.56), wOvercast);
+                }
+                vec3 groundBounce = baseGroundB;
+                float gbMix = max(wOvercast, effSnow);
+                if (gbMix > 0.001) {
+                    vec3 overcastGroundB = mix(vec3(0.11, 0.12, 0.14), vec3(0.26, 0.30, 0.36), effSnow * 0.85);
+                    groundBounce = mix(baseGroundB, overcastGroundB, gbMix);
+                }
                 vec3 hemiAmbient = mix(groundBounce, skyFill, hemiT) * albedo;
                 float nv1 = clamp(1.0 - ndotv, 0.0, 1.0);
                 float nv2 = nv1 * nv1;
                 float skyFresnel = (nv2 * nv2) * (1.0 - roughness) * 0.28 * (1.0 + wWet * 1.15);
-                vec3 envCol = mix(vec3(0.32, 0.40, 0.52), vec3(0.42, 0.48, 0.56), wOvercast);
                 vec3 envGlaze = mix(envCol, albedo, metalness) * skyFresnel * (0.45 + 0.55 * hemiT);
                 vec3 rim = albedo * vec3(0.11, 0.13, 0.17) * max(dot(N, vec3(0.648, 0.432, 0.627)), 0.0);
-                vec3 clothSheen = albedo * vec3(0.42, 0.39, 0.35) * (nv2 * nv1) * woolSheenMask * (0.35 + 0.65 * hemiT);
-                vec3 grassSheenTint = (uSeason.y < 0.999)
-                    ? (vec3(0.28, 0.36, 0.14) * sSpring + vec3(0.26, 0.32, 0.14) * uSeason.y + vec3(0.36, 0.24, 0.08) * sAutumn + vec3(0.18, 0.22, 0.26) * sWinter)
-                    : vec3(0.26, 0.32, 0.14);
-                vec3 grassSheen = albedo * grassSheenTint * (nv2 * nv1) * grassSheenMask * (0.30 + 0.70 * ndotl * shadow);
-                vec3 lightningLight = vec3(0.85, 0.94, 1.25) * wFlash * (0.42 + 0.58 * hemiT) * albedo;
-
-                vec3 hdr = hemiAmbient + envGlaze + diffuse + specular + sss + rim + clothSheen + grassSheen + lightningLight + moltenEmit;
+                vec3 hdr = hemiAmbient + envGlaze + diffuse + specular + sss + rim + moltenEmit;
+                if (woolSheenMask > 0.001) {
+                    hdr += albedo * vec3(0.42, 0.39, 0.35) * (nv2 * nv1) * woolSheenMask * (0.35 + 0.65 * hemiT);
+                }
+                if (grassSheenMask > 0.001) {
+                    vec3 grassSheenTint = (uSeason.y < 0.999)
+                        ? (vec3(0.28, 0.36, 0.14) * sSpring + vec3(0.26, 0.32, 0.14) * uSeason.y + vec3(0.36, 0.24, 0.08) * sAutumn + vec3(0.18, 0.22, 0.26) * sWinter)
+                        : vec3(0.26, 0.32, 0.14);
+                    hdr += albedo * grassSheenTint * (nv2 * nv1) * grassSheenMask * (0.30 + 0.70 * ndotl * shadow);
+                }
+                if (wFlash > 0.001) {
+                    hdr += vec3(0.85, 0.94, 1.25) * wFlash * (0.42 + 0.58 * hemiT) * albedo;
+                }
 
                 // Warm sunlit European aerial perspective haze matching sky horizon (+ unified dynamic weather fog, cleared cleanly from planetary orbit)
                 float orbitalClear = smoothstep(8500.0, 68000.0, uCamPos.y);
-                float effFogScale = fogScale * (1.0 + wFogBoost * 2.55);
-                float fogDist = dist * effFogScale;
+                float fogDist = dist * fogScale * (1.0 + wFogBoost * 2.55);
                 float maxFog = mix(0.36, 0.86, wFogBoost) * (1.0 - orbitalClear * 0.94);
-                float fogAmt = clamp(1.0 - exp(-(fogDist * fogDist)), 0.0, maxFog);
-                vec3 weatherFog = mix(vec3(0.64, 0.68, 0.72), vec3(0.34, 0.39, 0.46), clamp(wRain * 1.15, 0.0, 1.0));
-                weatherFog = mix(weatherFog, vec3(0.70, 0.75, 0.82), clamp(wSnowFall * 1.15, 0.0, 1.0));
-                weatherFog += vec3(0.34, 0.40, 0.54) * wFlash;
-                vec3 baseFogCol = vec3(0.60, 0.58, 0.50);
-                if (uSeason.y < 0.999) {
-                    baseFogCol = vec3(0.62, 0.65, 0.70) * sSpring
-                        + baseFogCol * uSeason.y
-                        + vec3(0.68, 0.54, 0.40) * sAutumn
-                        + vec3(0.66, 0.73, 0.82) * sWinter;
+                if (maxFog > 0.001 && fogDist > 0.01) {
+                    float fogAmt = clamp(1.0 - exp(-(fogDist * fogDist)), 0.0, maxFog);
+                    vec3 fogCol = vec3(0.60, 0.58, 0.50);
+                    if (uSeason.y < 0.999) {
+                        fogCol = vec3(0.62, 0.65, 0.70) * sSpring
+                            + fogCol * uSeason.y
+                            + vec3(0.68, 0.54, 0.40) * sAutumn
+                            + vec3(0.66, 0.73, 0.82) * sWinter;
+                    }
+                    float wfBlend = clamp(max(wOvercast, wFogBoost), 0.0, 1.0);
+                    if (wfBlend > 0.001) {
+                        vec3 weatherFog = mix(vec3(0.64, 0.68, 0.72), vec3(0.34, 0.39, 0.46), clamp(wRain * 1.15, 0.0, 1.0));
+                        weatherFog = mix(weatherFog, vec3(0.70, 0.75, 0.82), clamp(wSnowFall * 1.15, 0.0, 1.0));
+                        weatherFog += vec3(0.34, 0.40, 0.54) * wFlash;
+                        fogCol = mix(fogCol, weatherFog, wfBlend);
+                    }
+                    if (orbitalClear > 0.001) {
+                        fogCol = mix(fogCol, vec3(0.36, 0.52, 0.76), orbitalClear * 0.65);
+                    }
+                    hdr = mix(hdr, fogCol, fogAmt);
                 }
-                vec3 fogCol = mix(baseFogCol, weatherFog, clamp(max(wOvercast, wFogBoost), 0.0, 1.0));
-                fogCol = mix(fogCol, vec3(0.36, 0.52, 0.76), orbitalClear * 0.65);
-                hdr = mix(hdr, fogCol, fogAmt);
 
                 vec3 mapped = acesFilm(hdr * 0.96);
                 float luma = dot(mapped, vec3(0.299, 0.587, 0.114));

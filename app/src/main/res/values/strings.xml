@@ -59,4 +59,10 @@
     <string name="season_toggle_open_cd">계절 설정 열기</string>
     <string name="season_toggle_close_cd">계절 설정 닫기</string>
     <string name="season_option_cd_format">%1$s 계절 선택</string>
+    <string name="world_loading_title_format">%1$s 입장 준비 중</string>
+    <string name="world_loading_stage_shaders">그래픽 셰이더 초기화 중…</string>
+    <string name="world_loading_stage_terrain">대륙 지형과 중앙 영지 생성 중…</string>
+    <string name="world_loading_stage_textures">고해상도 PBR 텍스처 업로드 중…</string>
+    <string name="world_loading_stage_world">건축물·숲·강물 배치 중…</string>
+    <string name="world_loading_stage_finalizing">영지 시점 동기화 중…</string>
 </resources>

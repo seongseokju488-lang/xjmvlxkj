@@ -7,8 +7,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -115,16 +113,42 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+    private var prewarmScheduledRunnable: Runnable? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        // Immediately begin prewarming village geometry, PBR textures & default world in background during cover screen
-        AnnoGlRenderer.prewarm(applicationContext)
         setContent {
             WeightOfTheCrownTheme {
                 WeightOfTheCrownApp()
             }
         }
+        // Defer heavy background village/texture prewarming until AFTER MainActivity's first frame
+        // commits so SurfaceSyncGroup(wmsSync-VRI[MainActivity]#0) completes well under 1000ms
+        // without CPU, class-loading, or ART GC contention on cold start.
+        val appCtx = applicationContext
+        val decor = window.decorView
+        val startPrewarm = Runnable {
+            if (!isFinishing && !isDestroyed) {
+                AnnoGlRenderer.prewarm(appCtx)
+            }
+        }
+        prewarmScheduledRunnable = startPrewarm
+        decor.post {
+            if (!isFinishing && !isDestroyed) {
+                android.view.Choreographer.getInstance().postFrameCallback {
+                    if (!isFinishing && !isDestroyed) {
+                        decor.postDelayed(startPrewarm, 250L)
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        prewarmScheduledRunnable?.let { window?.decorView?.removeCallbacks(it) }
+        prewarmScheduledRunnable = null
+        super.onDestroy()
     }
 }
 
@@ -142,74 +166,69 @@ private fun WeightOfTheCrownApp() {
     var openAtlasOnEntry by rememberSaveable { mutableStateOf(false) }
     var customTargetEntry by rememberSaveable { mutableStateOf(false) }
 
-    val activeLaunch = remember(selectedMapId, selectedWeatherName, openAtlasOnEntry, customTargetEntry) {
-        val savedMap = SavedMapCatalog.findById(selectedMapId)
-        val weather = WeatherType.entries.firstOrNull { it.name == selectedWeatherName } ?: savedMap.defaultWeather
-        MapLaunchRequest(
-            savedMap = savedMap,
-            weather = weather,
-            customTarget = if (customTargetEntry) Triple(255f, -155f, 340f) else null,
-            openAtlasImmediately = openAtlasOnEntry
-        )
-    }
-
     val appContext = LocalContext.current.applicationContext
-    Crossfade(
-        targetState = currentScreen,
-        animationSpec = tween(durationMillis = 180),
-        label = "app_screen_transition"
-    ) { screen ->
-        when (screen) {
-            AppScreen.COVER -> {
-                GameCoverScreen(
-                    onEnterWorld = { mode ->
-                        when (mode) {
-                            CoverEntryMode.ROYAL_VILLAGE -> {
-                                currentScreen = AppScreen.MAP_SELECT
-                            }
-                            CoverEntryMode.FORTRESS_WALL -> {
-                                selectedMapId = SavedMapCatalog.NINE_CONTINENTS_ID
-                                selectedWeatherName = WeatherType.CLEAR.name
-                                customTargetEntry = true
-                                openAtlasOnEntry = false
-                                AnnoGlRenderer.promotePrewarmToForeground(appContext, com.example.anno3d.WorldMapMode.NINE_CONTINENTS)
-                                currentScreen = AppScreen.WORLD
-                            }
-                            CoverEntryMode.WORLD_ATLAS -> {
-                                selectedMapId = SavedMapCatalog.NINE_CONTINENTS_ID
-                                selectedWeatherName = WeatherType.CLEAR.name
-                                customTargetEntry = false
-                                openAtlasOnEntry = true
-                                AnnoGlRenderer.promotePrewarmToForeground(appContext, com.example.anno3d.WorldMapMode.NINE_CONTINENTS)
-                                currentScreen = AppScreen.WORLD
-                            }
+    // Direct screen dispatch (never wrap native GLSurfaceView inside Compose Crossfade alpha transitions,
+    // which trigger 1000ms SurfaceSyncGroup stalls and black surface holes on Android 14-16).
+    when (currentScreen) {
+        AppScreen.COVER -> {
+            GameCoverScreen(
+                onEnterWorld = { mode ->
+                    when (mode) {
+                        CoverEntryMode.ROYAL_VILLAGE -> {
+                            currentScreen = AppScreen.MAP_SELECT
+                        }
+                        CoverEntryMode.FORTRESS_WALL -> {
+                            selectedMapId = SavedMapCatalog.NINE_CONTINENTS_ID
+                            selectedWeatherName = WeatherType.CLEAR.name
+                            customTargetEntry = true
+                            openAtlasOnEntry = false
+                            AnnoGlRenderer.promotePrewarmToForeground(appContext, com.example.anno3d.WorldMapMode.NINE_CONTINENTS)
+                            currentScreen = AppScreen.WORLD
+                        }
+                        CoverEntryMode.WORLD_ATLAS -> {
+                            selectedMapId = SavedMapCatalog.NINE_CONTINENTS_ID
+                            selectedWeatherName = WeatherType.CLEAR.name
+                            customTargetEntry = false
+                            openAtlasOnEntry = true
+                            AnnoGlRenderer.promotePrewarmToForeground(appContext, com.example.anno3d.WorldMapMode.NINE_CONTINENTS)
+                            currentScreen = AppScreen.WORLD
                         }
                     }
-                )
-            }
+                }
+            )
+        }
 
-            AppScreen.MAP_SELECT -> {
-                MapSelectionScreen(
-                    initialSelectedMapId = selectedMapId,
-                    onBackToCover = { currentScreen = AppScreen.COVER },
-                    onLaunchMap = { request ->
-                        selectedMapId = request.savedMap.id
-                        selectedWeatherName = request.weather.name
-                        customTargetEntry = request.customTarget != null
-                        openAtlasOnEntry = request.openAtlasImmediately
-                        AnnoGlRenderer.promotePrewarmToForeground(appContext, request.savedMap.mapMode)
-                        currentScreen = AppScreen.WORLD
-                    }
-                )
-            }
+        AppScreen.MAP_SELECT -> {
+            MapSelectionScreen(
+                initialSelectedMapId = selectedMapId,
+                onBackToCover = { currentScreen = AppScreen.COVER },
+                onLaunchMap = { request ->
+                    selectedMapId = request.savedMap.id
+                    selectedWeatherName = request.weather.name
+                    customTargetEntry = request.customTarget != null
+                    openAtlasOnEntry = request.openAtlasImmediately
+                    AnnoGlRenderer.promotePrewarmToForeground(appContext, request.savedMap.mapMode)
+                    currentScreen = AppScreen.WORLD
+                }
+            )
+        }
 
-            AppScreen.WORLD -> {
-                AnnoDioramaScreen(
-                    launchRequest = activeLaunch,
-                    onReturnToMapSelect = { currentScreen = AppScreen.MAP_SELECT },
-                    onReturnToCover = { currentScreen = AppScreen.COVER }
+        AppScreen.WORLD -> {
+            val activeLaunch = remember(selectedMapId, selectedWeatherName, openAtlasOnEntry, customTargetEntry) {
+                val savedMap = SavedMapCatalog.findById(selectedMapId)
+                val weather = WeatherType.entries.firstOrNull { it.name == selectedWeatherName } ?: savedMap.defaultWeather
+                MapLaunchRequest(
+                    savedMap = savedMap,
+                    weather = weather,
+                    customTarget = if (customTargetEntry) Triple(255f, -155f, 340f) else null,
+                    openAtlasImmediately = openAtlasOnEntry
                 )
             }
+            AnnoDioramaScreen(
+                launchRequest = activeLaunch,
+                onReturnToMapSelect = { currentScreen = AppScreen.MAP_SELECT },
+                onReturnToCover = { currentScreen = AppScreen.COVER }
+            )
         }
     }
 }
@@ -310,7 +329,7 @@ private fun AnnoDioramaScreen(
 
     // Poll lightweight camera coordinates & world atlas bitmap at ~5Hz, keeping geography queries off the main thread
     LaunchedEffect(glViewRef, launchRequest) {
-        delay(350L)
+        delay(250L)
         var lastX = Float.NaN
         var lastZ = Float.NaN
         var lastDist = Float.NaN
@@ -396,9 +415,9 @@ private fun AnnoDioramaScreen(
                     .fillMaxSize()
                     .testTag("native_opengl_view"),
                 factory = { context ->
-                    WorldGeography.setMapMode(launchRequest.savedMap.mapMode)
                     AnnoGlRenderer.syncPrewarmForMapMode(launchRequest.savedMap.mapMode, clearForeground = false)
-                    AnnoGlView(context).also { glViewRef = it }
+                    AnnoGlRenderer.requestMapModeNonBlocking(launchRequest.savedMap.mapMode)
+                    AnnoGlView(context, launchRequest.savedMap.mapMode).also { glViewRef = it }
                 },
                 onRelease = { view ->
                     view.renderer.shutdownForScreenExit()
@@ -870,7 +889,14 @@ private fun AnnoDioramaScreen(
                                 2 -> activeLandmarks.filter { it.isWildlifeHotspot }
                                 3 -> activeLandmarks.filter { it.isFreshwaterHotspot }
                                 4 -> activeLandmarks.filter { it.isOceanHotspot }
-                                else -> activeLandmarks
+                                else -> {
+                                    val hasHeroRabbitLand = activeLandmarks.any { it.id == "rabbit_region" }
+                                    if (hasHeroRabbitLand) {
+                                        activeLandmarks.filter { it.id != "wildlife_rabbit_hero" }
+                                    } else {
+                                        activeLandmarks
+                                    }
+                                }
                             }
                         }
                         LazyRow(

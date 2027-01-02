@@ -4,28 +4,31 @@ import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontLoadingStrategy
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
+// Use FontLoadingStrategy.Async so large CJK .ttf files never block the UI thread during
+// MainActivity's initial SurfaceSyncGroup (wmsSync-VRI[MainActivity]#0) frame window.
 val RoyalSerifFamily = FontFamily(
-    Font(R.font.noto_serif_kr, FontWeight.Normal),
-    Font(R.font.noto_serif_kr, FontWeight.Medium),
-    Font(R.font.noto_serif_kr, FontWeight.SemiBold),
-    Font(R.font.noto_serif_kr, FontWeight.Bold)
+    Font(R.font.noto_serif_kr, FontWeight.Normal, loadingStrategy = FontLoadingStrategy.Async),
+    Font(R.font.noto_serif_kr, FontWeight.Medium, loadingStrategy = FontLoadingStrategy.Async),
+    Font(R.font.noto_serif_kr, FontWeight.SemiBold, loadingStrategy = FontLoadingStrategy.Async),
+    Font(R.font.noto_serif_kr, FontWeight.Bold, loadingStrategy = FontLoadingStrategy.Async)
 )
 
 val RoyalSansFamily = FontFamily(
-    Font(R.font.noto_sans_kr, FontWeight.Normal),
-    Font(R.font.noto_sans_kr, FontWeight.Medium),
-    Font(R.font.noto_sans_kr, FontWeight.SemiBold),
-    Font(R.font.noto_sans_kr, FontWeight.Bold)
+    Font(R.font.noto_sans_kr, FontWeight.Normal, loadingStrategy = FontLoadingStrategy.Async),
+    Font(R.font.noto_sans_kr, FontWeight.Medium, loadingStrategy = FontLoadingStrategy.Async),
+    Font(R.font.noto_sans_kr, FontWeight.SemiBold, loadingStrategy = FontLoadingStrategy.Async),
+    Font(R.font.noto_sans_kr, FontWeight.Bold, loadingStrategy = FontLoadingStrategy.Async)
 )
 
 val ImperialLatinFamily = FontFamily(
-    Font(R.font.cinzel, FontWeight.Normal),
-    Font(R.font.cinzel, FontWeight.SemiBold),
-    Font(R.font.cinzel, FontWeight.Bold)
+    Font(R.font.cinzel, FontWeight.Normal, loadingStrategy = FontLoadingStrategy.Async),
+    Font(R.font.cinzel, FontWeight.SemiBold, loadingStrategy = FontLoadingStrategy.Async),
+    Font(R.font.cinzel, FontWeight.Bold, loadingStrategy = FontLoadingStrategy.Async)
 )
 
 val Typography = Typography(
